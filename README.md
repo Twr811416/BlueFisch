@@ -10,9 +10,11 @@ A Fisch macro for rod, spear and harpoon fishing. BlueFisch by 816, based on Dee
 
 That's it. You don't need to install AutoHotkey or anything else. On the first launch, BlueFisch adds itself to the desktop and the Start menu.
 
-Every time BlueFisch starts, it checks this repo, updates itself and repairs any damaged files. Your settings stay on your PC.
+Every time BlueFisch starts, it checks this repo, updates itself and repairs any damaged files.
 
-Already using BlueFisch? Extract the zip into the folder where your `Settings.ini` and `Profiles` are, and your settings carry over.
+Each PC keeps its own settings and profiles in **Documents\BlueFisch**. They stay there if you delete, move or download the app folder again. To open that folder, right-click the BlueFisch tray icon and choose **Open settings folder**.
+
+Already using BlueFisch? On its first start, BlueFisch copies the `Settings.ini` and `Profiles` from the app folder into Documents\BlueFisch.
 
 ## For the maintainer
 

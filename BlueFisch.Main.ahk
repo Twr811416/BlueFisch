@@ -61,8 +61,22 @@ if (!QpcFreq)
 LineHitsFn()
 
 
-ProfilesDir := A_ScriptDir . "\Profiles"
-SettingsFile := A_ScriptDir . "\Settings.ini"
+; Settings and profiles live in Documents\BlueFisch on each PC, so they stay with that PC
+; when the app folder is replaced, moved or downloaded again. Older installs kept them next to
+; the script: those are copied over once (the originals are left where they are).
+DataDir := A_MyDocuments . "\BlueFisch"
+if !InStr(FileExist(DataDir), "D")
+	FileCreateDir, %DataDir%
+if !InStr(FileExist(DataDir), "D")
+	DataDir := A_ScriptDir
+if (DataDir != A_ScriptDir and !FileExist(DataDir . "\Settings.ini") and FileExist(A_ScriptDir . "\Settings.ini"))
+	{
+	FileCopy, %A_ScriptDir%\Settings.ini, %DataDir%\Settings.ini
+	if InStr(FileExist(A_ScriptDir . "\Profiles"), "D")
+		FileCopyDir, %A_ScriptDir%\Profiles, %DataDir%\Profiles, 1
+	}
+ProfilesDir := DataDir . "\Profiles"
+SettingsFile := DataDir . "\Settings.ini"
 DefaultProfileFile := ProfilesDir . "\Default.ini"
 
 ProfileFields := []
@@ -493,6 +507,7 @@ Hotkey, IfWinActive
 Menu, Tray, Tip, BlueFisch
 Menu, Tray, Add, Show BlueFisch, ShowGuiFromTray
 Menu, Tray, Default, Show BlueFisch
+Menu, Tray, Add, Open settings folder, OpenDataDir
 Menu, Tray, Click, 1
 
 gosub, BuildGui
@@ -21056,6 +21071,10 @@ gosub, RefreshGuiFields
 gosub, RefreshSwatches
 GuiControl, 1:, SaveStatusText, ↶ undone
 settimer, RestoreSaveButton, -1500
+return
+
+OpenDataDir:
+Run, %DataDir%
 return
 
 ShowGuiFromTray:
