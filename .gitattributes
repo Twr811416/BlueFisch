@@ -1,0 +1,5 @@
+# Ship files byte-for-byte: the launcher checks each file's SHA-256, so Git must not
+# change line endings on the way in or out.
+*.ahk -text
+*.txt -text
+*.ini -text

@@ -1,0 +1,7 @@
+# per-PC files - never shared
+Settings.ini
+Profiles/
+*.bak
+*.new
+BlueFisch.exe
+LauncherState.ini
