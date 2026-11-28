@@ -490,6 +490,7 @@ IniRead, SwitchRodKey, %SettingsFile%, Hotkeys, SwitchRod, F5
 IniRead, SwitchSpearKey, %SettingsFile%, Hotkeys, SwitchSpear, F6
 IniRead, SwitchHarpoonKey, %SettingsFile%, Hotkeys, SwitchHarpoon, F7
 IniRead, PanelToggleKey, %SettingsFile%, Hotkeys, PanelToggle, F8
+IniRead, ReportKey, %SettingsFile%, Hotkeys, ProblemReport, F12
 Hotkey, IfWinActive, ahk_group BfRoblox
 ; "/" opens the Roblox chat; Enter or Esc closes it. While it is open the macro pauses and
 ; its keys type normally. The tilde lets these keys reach Roblox as usual.
@@ -497,7 +498,7 @@ Hotkey, ~/, ChatOpened, On UseErrorLevel
 Hotkey, ~Enter, ChatClosed, On UseErrorLevel
 Hotkey, ~NumpadEnter, ChatClosed, On UseErrorLevel
 Hotkey, ~Esc, ChatClosed, On UseErrorLevel
-for SwI, SwD in [[SwitchRodKey, "SwitchToRod"], [SwitchSpearKey, "SwitchToSpear"], [SwitchHarpoonKey, "SwitchToHarpoon"], [PanelToggleKey, "PanelToggle"]]
+for SwI, SwD in [[SwitchRodKey, "SwitchToRod"], [SwitchSpearKey, "SwitchToSpear"], [SwitchHarpoonKey, "SwitchToHarpoon"], [PanelToggleKey, "PanelToggle"], [ReportKey, "BfMakeReport"]]
 	{
 	if (SwD[1] != "" and SwD[1] != "ERROR")
 		Hotkey, % "$" . SwD[1], % SwD[2], On UseErrorLevel
@@ -508,9 +509,17 @@ Menu, Tray, Tip, BlueFisch
 Menu, Tray, Add, Show BlueFisch, ShowGuiFromTray
 Menu, Tray, Default, Show BlueFisch
 Menu, Tray, Add, Open settings folder, OpenDataDir
+Menu, Tray, Add, Save problem report, BfMakeReport
 Menu, Tray, Click, 1
 
 gosub, BuildGui
+
+BfRuntimeStart()
+OnExit("BfOnExit")
+SetTimer, BfLogFlush, 30000
+BfLog("BlueFisch started" . (A_Args.Length() ? " (" . A_Args[1] . ")" : ""))
+if (A_Args[1] = "/resume")
+	SetTimer, BfAutoResume, -5000
 
 return
 
@@ -527,9 +536,18 @@ return
 ;====================================================================================================;
 
 Tip(n, txt := "") {
-	global TipLines, TipClassic, PnlTimerOn, TooltipX, PnlSeenT
+	global TipLines, TipClassic, PnlTimerOn, TooltipX, PnlSeenT, BfWatchT
+	static lastTxt := {}
 	global Tooltip1, Tooltip2, Tooltip3, Tooltip4, Tooltip5, Tooltip6, Tooltip7, Tooltip8, Tooltip9, Tooltip10
 	global Tooltip11, Tooltip12, Tooltip13, Tooltip14, Tooltip15, Tooltip16, Tooltip17, Tooltip18, Tooltip19, Tooltip20
+	; every status change goes into the problem log; a new task counts as progress for the watchdog
+	if (txt != "" and n != 1 and n != 3 and n != 20 and (n != 2 or InStr(txt, "Paused")) and lastTxt[n] != txt)
+		{
+		BfLog("[" . n . "] " . txt, n)
+		if (n = 7)
+			BfWatchT := A_TickCount
+		}
+	lastTxt[n] := txt
 	if (n = 3 or n = 20 or TipClassic)
 		{
 		if (txt = "")
@@ -1259,6 +1277,7 @@ if GetKeyState("Shift")
 	send {shift up}
 PrecisionDown := false
 MacroPaused := true
+BfLog(BfTyping() ? "Paused - typing in chat" : "Paused - Roblox not in front")
 while (MacroRunning and (!WinActive("ahk_id " . RobloxHwnd) or BfTyping()))
 	{
 	Tip(2, BfTyping() ? "Paused - typing in chat (Enter or Esc to carry on)" : "Paused - click back into Roblox to carry on")
@@ -1268,6 +1287,8 @@ while (MacroRunning and (!WinActive("ahk_id " . RobloxHwnd) or BfTyping()))
 	}
 MacroPaused := false
 FocusWaiting := false
+BfLog("Resumed")
+BfWatchT := A_TickCount
 return
 
 ChatOpened:
@@ -1373,12 +1394,14 @@ if (!MacroRunning and !ReadThisAccepted)
 	}
 if (MacroRunning)
 	{
+	BfLog("Stopped by the player")
 	MacroRunning := false
 	MacroPreview := false
 	GuiControl, 1:, StartStopDisplay, ▶ Start
 	gosub, RefreshRunChip
 	settimer, runtime, off
 settimer, FocusGuard, off
+settimer, BfWatchdog, off
 	settimer, NavigationShakeFailsafe, off
 	settimer, BarCalculationFailsafe, off
 	send {lbutton up}
@@ -1391,6 +1414,10 @@ settimer, FocusGuard, off
 	return
 	}
 MacroRunning := true
+BfLog("Started - " . FishingMethod)
+BfRuntimeRunning(true)
+BfWatchT := A_TickCount
+BfWatchKicks := 0
 LastAutoStop := 0
 RodEquippedOnce := false
 KbCatches := 0
@@ -1541,6 +1568,7 @@ WinMaximize, ahk_id %RobloxHwnd%
 gosub, Calculations
 settimer, runtime, 1000
 settimer, FocusGuard, 100
+settimer, BfWatchdog, 5000
 if (HiResTimer and !HiResOn)
 	{
 	DllCall("winmm\timeBeginPeriod", "UInt", 1)
@@ -2023,6 +2051,7 @@ BarMinigameSingle:
 
 MgFightMode := true
 MgRealSeenT := A_TickCount
+BfFightT := A_TickCount
 BarCalcFailsafeCounter := 0
 Tip(10, "")
 MgCastCharged := false
@@ -2257,6 +2286,8 @@ PfPrev := PfA
 sleep 0
 DllCall("QueryPerformanceCounter", "Int64*", PfB)
 gosub, CaptureFishBar
+if (BfAutoCalibOn and !BfCalibDone and MgFightMode and (A_TickCount - BfFightT) > 1500)
+	BfAutoCalib()
 DllCall("QueryPerformanceCounter", "Int64*", PfC)
 PfSleep := Round((PfB - PfA) * 1000.0 / QpcFreq, 1)
 PfCap := Round((PfC - PfB) * 1000.0 / QpcFreq, 1)
@@ -3112,6 +3143,9 @@ send {lbutton up}
 send {rbutton up}
 PrecisionDown := false
 MgInPlay := false
+BfLog("Rod minigame over (" . (MgOverWhy = "" ? "bar gone" : MgOverWhy) . ")")
+BfWatchT := A_TickCount
+BfWatchKicks := 0
 WhCatches := WhCatches + 1
 PnlNoteCatch()
 KbCatches := KbCatches + 1
@@ -3436,6 +3470,7 @@ goto HarpoonAimLoop
 ;----------------------------------------------------------------------------------------------------
 
 SpCountCatch:
+BfLog(FishingMethod . " minigame finished")
 WhCatches := WhCatches + 1
 PnlNoteCatch()
 WhLastCatchTick := A_TickCount
@@ -3878,6 +3913,307 @@ HpDotRed(list, tol, rad, cx, cy) {
 ;====================================================================================================;
 
 
+;====================================================================================================;
+;
+;   RELIABILITY
+;     Problem log     every status change, catch, pause and recovery, time-stamped, kept in
+;                     memory and written to Documents\BlueFisch\Logs\last-session.log
+;     Problem report  F12 in Roblox (or the tray menu) saves a screenshot, the log and your
+;                     settings into Documents\BlueFisch\Reports\<date time> and opens it
+;     Watchdog        rod fishing stuck on the same step for minutes is reset automatically;
+;                     three resets in a row without a catch stop the macro
+;     Auto-calibrate  during a rod fight the bar and fish line are found by shape, and their
+;                     exact colours on this screen are added to the colour lists if missing
+;     Crash restart   Documents\BlueFisch\Runtime.ini tells the launcher whether BlueFisch
+;                     closed on purpose; if it did not, the launcher starts it again
+;
+;====================================================================================================;
+
+BfLog(msg, slot := 0) {
+	global BfLogLines, BfLogSlotIdx, BfLogSlotT
+	if (!IsObject(BfLogLines))
+		{
+		BfLogLines := []
+		BfLogSlotIdx := {}
+		BfLogSlotT := {}
+		}
+	FormatTime, ts, , HH:mm:ss
+	ms := SubStr("00" . Mod(A_TickCount, 1000), -2)
+	line := ts . "." . ms . "  " . msg
+	; a status slot that changes several times a second (counters) overwrites its own last
+	; line instead of flooding the log
+	if (slot and BfLogSlotIdx.HasKey(slot) and BfLogSlotIdx[slot] = BfLogLines.MaxIndex()
+		and A_TickCount - BfLogSlotT[slot] < 1000)
+		BfLogLines[BfLogLines.MaxIndex()] := line
+	else
+		BfLogLines.Push(line)
+	if (slot)
+		{
+		BfLogSlotIdx[slot] := BfLogLines.MaxIndex()
+		BfLogSlotT[slot] := A_TickCount
+		}
+	if (BfLogLines.MaxIndex() > 1500)
+		{
+		BfLogLines.RemoveAt(1, 300)
+		BfLogSlotIdx := {}
+		}
+}
+
+BfLogText() {
+	global BfLogLines
+	out := ""
+	if (IsObject(BfLogLines))
+		for i, l in BfLogLines
+			out .= l . "`r`n"
+	return out
+}
+
+BfLogFlush:
+if (!IsObject(BfLogLines) or !BfLogLines.MaxIndex())
+	return
+if !InStr(FileExist(DataDir . "\Logs"), "D")
+	FileCreateDir, %DataDir%\Logs
+BfLogF := FileOpen(DataDir . "\Logs\last-session.log", "w", "UTF-8")
+if (IsObject(BfLogF))
+	{
+	BfLogF.Write(BfReportHeader() . "`r`n" . BfLogText())
+	BfLogF.Close()
+	}
+return
+
+BfReportHeader() {
+	global FishingMethod, SpecialRod, ControlMode, CastMode, ShakeMode, WindowWidth, WindowHeight
+	global ActiveProfile, MacroRunning, WhCatches, BfWatchKicks, BfCalibLog
+	IniRead, ver, %A_ScriptDir%\LauncherState.ini, Update, InstalledVersion, unknown
+	h := "BlueFisch report  -  version " . ver . "`r`n"
+	FormatTime, now, , yyyy-MM-dd HH:mm:ss
+	h .= "Time: " . now . "    Windows " . A_OSVersion . (A_Is64bitOS ? " 64-bit" : "") . "    AHK " . A_AhkVersion . "`r`n"
+	h .= "Screen: " . A_ScreenWidth . "x" . A_ScreenHeight . " @ " . A_ScreenDPI . " DPI    Roblox client: " . WindowWidth . "x" . WindowHeight . "`r`n"
+	h .= "Method: " . FishingMethod . "    Rod: " . SpecialRod . "    Control: " . ControlMode . "    Cast: " . CastMode . "    Shake: " . ShakeMode . "`r`n"
+	h .= "Profile: " . ActiveProfile . "    Running: " . (MacroRunning ? "yes" : "no") . "    Catches this run: " . (WhCatches + 0)
+		. "    Watchdog resets: " . (BfWatchKicks + 0) . "`r`n"
+	if (BfCalibLog != "")
+		h .= "Auto-calibration: " . BfCalibLog . "`r`n"
+	return h
+}
+
+BfMakeReport:
+if (BfTyping())
+	{
+	BfPassKey()
+	return
+	}
+FormatTime, BfRepStamp, , yyyy-MM-dd_HH-mm-ss
+BfRepDir := DataDir . "\Reports\" . BfRepStamp
+FileCreateDir, %BfRepDir%
+BfLog("Problem report saved")
+BfShotOk := BfSaveScreenshot(BfRepDir . "\screenshot.png")
+BfRepF := FileOpen(BfRepDir . "\log.txt", "w", "UTF-8")
+if (IsObject(BfRepF))
+	{
+	BfRepF.Write(BfReportHeader() . "`r`n" . BfLogText())
+	BfRepF.Close()
+	}
+FileCopy, %SettingsFile%, %BfRepDir%\Settings.ini, 1
+FileCopy, %ActiveProfileFile%, %BfRepDir%\Profile-%ActiveProfile%.ini, 1
+; the webhook address is private: blank it in the copy
+IniWrite, %A_Space%, %BfRepDir%\Settings.ini, Webhook, URL
+Run, %BfRepDir%
+Tip(9, "Problem report saved" . (BfShotOk ? "" : " (screenshot failed)") . " - send me the folder that just opened")
+return
+
+; Saves the Roblox window (or the whole screen if Roblox is not found) as a PNG.
+BfSaveScreenshot(path) {
+	global RobloxHwnd, pSpBits, SpStride
+	if (!HudGdipStart())
+		return false
+	x := 0, y := 0, w := A_ScreenWidth, h := A_ScreenHeight
+	if (RobloxHwnd and WinExist("ahk_id " . RobloxHwnd))
+		RobloxClientRect(RobloxHwnd, x, y, w, h)
+	if (w < 50 or h < 50)
+		return false
+	hdcS := DllCall("GetDC", "Ptr", 0, "Ptr")
+	hdcM := DllCall("CreateCompatibleDC", "Ptr", hdcS, "Ptr")
+	hbm := DllCall("CreateCompatibleBitmap", "Ptr", hdcS, "Int", w, "Int", h, "Ptr")
+	old := DllCall("SelectObject", "Ptr", hdcM, "Ptr", hbm, "Ptr")
+	DllCall("BitBlt", "Ptr", hdcM, "Int", 0, "Int", 0, "Int", w, "Int", h, "Ptr", hdcS, "Int", x, "Int", y, "UInt", 0x00CC0020)
+	DllCall("SelectObject", "Ptr", hdcM, "Ptr", old)
+	DllCall("DeleteDC", "Ptr", hdcM)
+	DllCall("ReleaseDC", "Ptr", 0, "Ptr", hdcS)
+	ok := false
+	if (DllCall("gdiplus\GdipCreateBitmapFromHBITMAP", "Ptr", hbm, "Ptr", 0, "Ptr*", pBmp) = 0)
+		{
+		VarSetCapacity(clsid, 16, 0)
+		DllCall("ole32\CLSIDFromString", "WStr", "{557CF406-1A04-11D3-9A73-0000F81EF32E}", "Ptr", &clsid)
+		ok := (DllCall("gdiplus\GdipSaveImageToFile", "Ptr", pBmp, "WStr", path, "Ptr", &clsid, "Ptr", 0) = 0)
+		DllCall("gdiplus\GdipDisposeImage", "Ptr", pBmp)
+		}
+	DllCall("DeleteObject", "Ptr", hbm)
+	return ok
+}
+
+;----------------------------------------------------------------------------------------------------
+
+; Every 5 s while running. Rod fishing normally moves between steps (cast, shake, bar, fight)
+; within a minute; the same step for longer than WatchdogSec means something is stuck.
+BfWatchdog:
+if (!MacroRunning or MacroPaused or FishingMethod != "Rod" or AqBusy or KbBusy)
+	{
+	BfWatchT := A_TickCount
+	return
+	}
+; a fight has its own 5-minute limit, and a wanted-time totem wait its own 40 s
+if (MgInPlay and MgFightMode)
+	{
+	BfWatchT := A_TickCount
+	return
+	}
+if (!BfWatchT)
+	BfWatchT := A_TickCount
+if ((A_TickCount - BfWatchT) < BfWatchSec * 1000)
+	return
+BfWatchKicks++
+BfWatchT := A_TickCount
+BfLog("Watchdog: no progress for " . BfWatchSec . " s on """ . (TipLines.HasKey(7) ? TipLines[7] : "?") . """ - resetting (" . BfWatchKicks . ")")
+if (BfWatchKicks >= 3 and (!WhLastCatchTick or A_TickCount - WhLastCatchTick > BfWatchSec * 3000))
+	{
+	BfLog("Watchdog: 3 resets without a catch - stopping")
+	Tip(7, "Current Task: Stopped - stuck 3 times (F12 saves a problem report)")
+	WhEvent("stall")
+	MacroRunning := false
+	return
+	}
+send {lbutton up}
+send {rbutton up}
+CastFailCount++
+ForceReEquip := true
+ForceReset := true
+return
+
+;----------------------------------------------------------------------------------------------------
+
+; Called once per fight, 1.5 s in, until it has learned something this session. Finds the
+; bar and the fish line by shape (StructBar / FindFishBand, which need no colours) and adds
+; their exact colours on this screen to the lists when the current lists miss them.
+BfAutoCalib() {
+	global RunLeft, RunWidth, BarScanRow, BarRowAgreement, pCaptureBits, CaptureW, CaptureH, FishBarLeft
+	global BarLeftColor, BarRightColor, BarColorTolerance, FishColor, FishBarColorTolerance
+	global SpecialRod, BfCalibDone, BfCalibTries, BfCalibLog
+	BfCalibTries++
+	if (BfCalibTries > 8)
+		{
+		BfCalibDone := true
+		return
+		}
+	if (SpecialRod != "None" and SpecialRod != "Splitbranch Twig")
+		{
+		BfCalibDone := true
+		return
+		}
+	sL := RunLeft, sW := RunWidth, sR := BarScanRow, sA := BarRowAgreement
+	found := StructBar()
+	bl := RunLeft - FishBarLeft
+	bw := RunWidth
+	row := BarScanRow
+	RunLeft := sL, RunWidth := sW, BarScanRow := sR, BarRowAgreement := sA
+	if (!found or bw < 20 or row < 0 or row >= CaptureH)
+		return
+	learned := ""
+	rowOff := row * CaptureW * 4
+	for i, side in [["BarLeftColor", bl + 3], ["BarRightColor", bl + bw - 4]]
+		{
+		key := side[1]
+		x := side[2]
+		if (x < 0 or x >= CaptureW)
+			continue
+		px := NumGet(pCaptureBits + 0, rowOff + x * 4, "UInt")
+		lum := ((px & 0xFF) + ((px >> 8) & 0xFF) + ((px >> 16) & 0xFF)) // 3
+		if (lum < 120)
+			continue
+		cur := %key%
+		if (ColCount(cur) and ColorListHitPx(ColorListParse(cur), px, BarColorTolerance))
+			continue
+		hex := Format("0x{:06X}", px & 0xFFFFFF)
+		CMStore(key, ColListAdd(cur, hex))
+		learned .= key . "=" . hex . " "
+		}
+	fx := FindFishBand(bl - 20, bl + bw + 20, true)
+	if (fx >= 0)
+		{
+		cx := fx - FishBarLeft
+		samples := []
+		for j, f in [0.35, 0.5, 0.65]
+			{
+			yy := Round(CaptureH * f)
+			if (yy >= 0 and yy < CaptureH and cx >= 0 and cx < CaptureW)
+				samples.Push(NumGet(pCaptureBits + 0, yy * CaptureW * 4 + cx * 4, "UInt") & 0xFFFFFF)
+			}
+		if (samples.MaxIndex() >= 3)
+			{
+			; the middle of the three by brightness (an odd count, so MedianOf returns one of
+			; them rather than an average), so one odd pixel does not decide it
+			lums := []
+			for j, p in samples
+				lums.Push(((p & 0xFF) + ((p >> 8) & 0xFF) + ((p >> 16) & 0xFF)) * 1000 + j)
+			pick := samples[Mod(MedianOf(lums), 1000)]
+			if (!ColCount(FishColor) or !ColorListHitPx(ColorListParse(FishColor), pick, FishBarColorTolerance))
+				{
+				hex := Format("0x{:06X}", pick)
+				CMStore("FishColor", ColListAdd(FishColor, hex))
+				learned .= "FishColor=" . hex . " "
+				}
+			}
+		}
+	BfCalibDone := true
+	if (learned != "")
+		{
+		BfCalibLog := Trim(learned)
+		BfLog("Auto-calibration learned " . BfCalibLog)
+		Tip(9, "Learned this screen's minigame colours")
+		}
+	else
+		BfLog("Auto-calibration: current colours already match this screen")
+}
+
+;----------------------------------------------------------------------------------------------------
+
+; Runtime.ini: Pid, Clean (1 = closed on purpose, reload = restarting itself, 0 = still running
+; or crashed) and WasRunning, read by the launcher to restart BlueFisch after a crash.
+BfRuntimeStart() {
+	global DataDir
+	f := DataDir . "\Runtime.ini"
+	IniWrite, % DllCall("GetCurrentProcessId"), %f%, Run, Pid
+	IniWrite, 0, %f%, Run, Clean
+}
+
+BfRuntimeRunning(on) {
+	global DataDir
+	IniWrite, % (on ? 1 : 0), %DataDir%\Runtime.ini, Run, WasRunning
+}
+
+BfOnExit(reason, code) {
+	global DataDir
+	BfLog("BlueFisch closing (" . reason . ")")
+	gosub, BfLogFlush
+	IniWrite, % (reason = "Reload" ? "reload" : 1), %DataDir%\Runtime.ini, Run, Clean
+}
+
+; started by the launcher after a crash: carry on fishing if it was fishing before
+BfAutoResume:
+IniRead, BfWasRunning, %DataDir%\Runtime.ini, Run, WasRunning, 0
+if (BfWasRunning != 1 or MacroRunning or !ReadThisAccepted)
+	return
+gosub, ResolveRoblox
+if (!RobloxHwnd)
+	return
+WinActivate, ahk_id %RobloxHwnd%
+WinWaitActive, ahk_id %RobloxHwnd%, , 3
+if (!WinActive("ahk_id " . RobloxHwnd))
+	return
+BfLog("Restarted after a crash - resuming")
+gosub, ToggleMacro
+return
+
 ;----------------------------------------------------------------------------------------------------
 ;   Switching method while running. The hotkeys only ask for a switch; the fishing loops take it
 ;   at a safe moment (between catches, never in the middle of a minigame).
@@ -3952,6 +4288,7 @@ ApplyMethod(m) {
 }
 
 MethodSwitch:
+BfLog("Switching method to " . SwitchPending)
 send {lbutton up}
 send {rbutton up}
 PrecisionDown := false
@@ -4366,6 +4703,7 @@ AqBusy := false
 KbBusy := false
 MacroPreview := false
 MgInPlay := false
+BfRuntimeRunning(false)
 if (HiResOn)
 	{
 	DllCall("winmm\timeEndPeriod", "UInt", 1)
@@ -4382,6 +4720,7 @@ if (WhStartTick)
 WhStartTick := 0
 settimer, runtime, off
 settimer, FocusGuard, off
+settimer, BfWatchdog, off
 settimer, NavigationShakeFailsafe, off
 settimer, BarCalculationFailsafe, off
 
@@ -4507,6 +4846,19 @@ IniRead, MgOverlayOn, %SettingsFile%, GUI, MinigameOverlay, 1
 MgOverlayOn := (MgOverlayOn = 0) ? 0 : 1
 IniRead, HiResTimer, %SettingsFile%, GUI, HighPrecisionTiming, 1
 HiResTimer := (HiResTimer = 0) ? 0 : 1
+IniRead, BfAutoCalibOn, %SettingsFile%, GUI, AutoCalibrate, 1
+BfAutoCalibOn := (BfAutoCalibOn = 0) ? 0 : 1
+IniRead, BfWatchSec, %SettingsFile%, GUI, WatchdogSeconds, 240
+if BfWatchSec is not integer
+	BfWatchSec := 240
+if (BfWatchSec < 60)
+	BfWatchSec := 60
+BfWatchT := 0
+BfWatchKicks := 0
+BfCalibDone := false
+BfCalibTries := 0
+BfCalibLog := ""
+BfFightT := 0
 HiResOn := false
 PnlHidden := false
 IniRead, TipClassic, %SettingsFile%, GUI, ClassicTips, 0
@@ -16911,7 +17263,7 @@ hC := AddPanel(CARDX, 282, CARDW, 168)
 GeneralCtrls.Push(hC)
 hC := AddPanel(CARDX, 460, CARDW, 152)
 GeneralCtrls.Push(hC)
-hC := AddPanel(CARDX, 622, CARDW, 164)
+hC := AddPanel(CARDX, 622, CARDW, 188)
 GeneralCtrls.Push(hC)
 
 Gui, Font, s8 Bold c%ColorMuted%, Segoe UI
@@ -17050,8 +17402,12 @@ hrtChk := HiResTimer ? "Checked" : ""
 Gui, Add, CheckBox, x%CX% y730 w400 h20 c%ColorText% vHiResTimer %hrtChk% gPanelSettingChanged HwndhC, High-precision timing (1 ms) while running
 GeneralCtrls.Push(hC)
 IconTips[hC] := "Makes the rod minigame's short waits exact instead`nof being rounded up to ~15 ms. Turn off if a rod`nsteers worse than before."
+acChk := BfAutoCalibOn ? "Checked" : ""
+Gui, Add, CheckBox, x%CX% y754 w400 h20 c%ColorText% vBfAutoCalibOn %acChk% gPanelSettingChanged HwndhC, Learn this screen's minigame colours automatically
+GeneralCtrls.Push(hC)
+IconTips[hC] := "During your first rod fight each session, BlueFisch finds the`nbar and fish line by shape and adds their exact colours on`nyour screen to the Color Manager lists if they are missing."
 Gui, Font, s8 Norm c%ColorMuted%, Segoe UI
-Gui, Add, Text, x%CX% y756 w%TXW% h20 HwndhL, %PanelToggleKey% in Roblox hides or shows the panel.
+Gui, Add, Text, x%CX% y780 w%TXW% h20 HwndhL, %PanelToggleKey% hides or shows the panel  ·  %ReportKey% saves a problem report (both in Roblox).
 GeneralCtrls.Push(hL)
 Gui, Font, s9 Norm c%ColorMuted%, Segoe UI
 return
@@ -21035,6 +21391,8 @@ IniWrite, %PnlPos%, %SettingsFile%, GUI, PanelPosition
 IniWrite, %PnlAlpha%, %SettingsFile%, GUI, PanelOpacity
 IniWrite, %MgOverlayOn%, %SettingsFile%, GUI, MinigameOverlay
 IniWrite, %HiResTimer%, %SettingsFile%, GUI, HighPrecisionTiming
+GuiControlGet, BfAutoCalibOn, 1:, BfAutoCalibOn
+IniWrite, %BfAutoCalibOn%, %SettingsFile%, GUI, AutoCalibrate
 if (!MgOverlayOn)
 	gosub, HideHud
 PnlWake()

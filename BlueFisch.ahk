@@ -9,7 +9,9 @@
 ;        with its SHA-256 fingerprint.
 ;     2. Any file that is missing, out of date or damaged (fingerprint does not match) is
 ;        downloaded again, checked, and swapped in. The old copy is kept as <file>.bak.
-;     3. Starts BlueFisch.Main.ahk.
+;     3. Starts BlueFisch.Main.ahk, then stays in the background (no tray icon). If BlueFisch
+;        closes without having said it was closing on purpose, it is started again and carries
+;        on fishing - at most 3 times in 10 minutes.
 ;   Offline: starts the local copy if it is intact, or the last good backup if it is not.
 ;
 ;   Standalone: BlueFisch.exe is AutoHotkey v1.1 (AutoHotkeyU64.exe) renamed. Running it runs
@@ -18,6 +20,7 @@
 ;====================================================================================================;
 
 #NoEnv
+#NoTrayIcon
 #SingleInstance Force
 #Requires AutoHotkey v1.1.33+
 SetWorkingDir %A_ScriptDir%
@@ -147,20 +150,60 @@ if (ExeName = "BlueFisch.exe" and ShortcutsMade != 1)
 	}
 
 Status("Starting BlueFisch...", 100)
-Run, "%A_AhkPath%" "%MainFile%", %A_ScriptDir%, UseErrorLevel
+Run, "%A_AhkPath%" "%MainFile%", %A_ScriptDir%, UseErrorLevel, MainPid
 if (ErrorLevel)
 	{
 	Gui, L:Destroy
 	MsgBox, 0x1010, BlueFisch, Could not start BlueFisch.Main.ahk.
 	ExitApp
 	}
-if (Problems != "")
-	{
-	Gui, L:Destroy
-	MsgBox, 0x1030, BlueFisch, % "BlueFisch started, but:" . Problems
-	}
 Sleep, 400
-ExitApp
+Gui, L:Destroy
+if (Problems != "")
+	MsgBox, 0x1030, BlueFisch, % "BlueFisch started, but:" . Problems
+
+;---- crash restart -----------------------------------------------------------------------------
+; BlueFisch writes Runtime.ini: its process id, and Clean = 1 when it closes on purpose or
+; "reload" when it restarts itself.
+RuntimeIni := A_MyDocuments . "\BlueFisch\Runtime.ini"
+if (!FileExist(RuntimeIni) and FileExist(A_ScriptDir . "\Runtime.ini"))
+	RuntimeIni := A_ScriptDir . "\Runtime.ini"
+Restarts := []
+Loop
+	{
+	Process, WaitClose, %MainPid%
+	Sleep, 1500
+	IniRead, Clean, %RuntimeIni%, Run, Clean, 1
+	IniRead, NewPid, %RuntimeIni%, Run, Pid, 0
+	; it reloaded itself, or was replaced by a newer copy: keep watching the new process
+	if (NewPid and NewPid != MainPid)
+		{
+		Process, Exist, %NewPid%
+		if (ErrorLevel)
+			{
+			MainPid := NewPid
+			continue
+			}
+		}
+	if (Clean != 0)
+		ExitApp
+	; it closed without saying so: a crash
+	keep := []
+	for i, t in Restarts
+		if (A_TickCount - t < 600000)
+			keep.Push(t)
+	Restarts := keep
+	if (Restarts.MaxIndex() >= 3)
+		{
+		MsgBox, 0x1010, BlueFisch, % "BlueFisch closed unexpectedly 3 times in 10 minutes, so it was not restarted again."
+			. "`n`nOpen it again to keep going. If it keeps happening, start it, then press F12 in Roblox to save a problem report."
+		ExitApp
+		}
+	Restarts.Push(A_TickCount)
+	Run, "%A_AhkPath%" "%MainFile%" /resume, %A_ScriptDir%, UseErrorLevel, MainPid
+	if (ErrorLevel)
+		ExitApp
+	}
 
 ;====================================================================================================;
 
