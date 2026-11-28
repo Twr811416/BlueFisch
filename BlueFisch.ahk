@@ -1,4 +1,4 @@
-﻿;====================================================================================================;
+;====================================================================================================;
 ;
 ;   BlueFisch launcher  -  keeps BlueFisch up to date and repaired, then starts it.
 ;
@@ -90,7 +90,7 @@ if (Manifest != "")
 		Status((have = "" ? "Installing " : "Updating ") . f.path . "...")
 		if (!UpdateFile(BaseUrl . f.path, dest, f.sha))
 			{
-			Problems .= "`n- " . f.path . " could not be downloaded"
+			Problems .= "`n- " . f.path . ": " . UpdErr
 			continue
 			}
 		IniWrite, % f.sha, %StateIni%, Good, % f.path
@@ -190,21 +190,29 @@ ParseManifest(txt, ByRef ver) {
 
 ; Download to <file>.new, check its fingerprint, keep the old file as <file>.bak, swap in.
 UpdateFile(url, dest, wantSha) {
+	global UpdErr
+	UpdErr := ""
 	SplitPath, dest, , dir
 	if (dir != "" and !InStr(FileExist(dir), "D"))
 		FileCreateDir, %dir%
 	tmp := dest . ".new"
 	FileDelete, %tmp%
 	if (!HttpDownload(StrReplace(url, "\", "/"), tmp))
+		{
+		UpdErr := "download failed (" . HttpLastError . ")"
 		return false
+		}
 	if (Sha256File(tmp) != wantSha)
 		{
 		FileDelete, %tmp%
+		UpdErr := "downloaded copy did not match its fingerprint"
 		return false
 		}
 	if (FileExist(dest))
 		FileCopy, %dest%, %dest%.bak, 1
 	FileMove, %tmp%, %dest%, 1
+	if (ErrorLevel)
+		UpdErr := "could not replace the old file (is it open somewhere?)"
 	return !ErrorLevel
 }
 
@@ -225,6 +233,8 @@ HttpGetText(url, accept := "") {
 }
 
 HttpDownload(url, path) {
+	global HttpLastError
+	HttpLastError := "no response"
 	try
 		{
 		req := ComObjCreate("WinHttp.WinHttpRequest.5.1")
@@ -233,26 +243,38 @@ HttpDownload(url, path) {
 		req.SetRequestHeader("User-Agent", "BlueFisch-Launcher")
 		req.Send()
 		if (req.Status != 200)
+			{
+			HttpLastError := "HTTP " . req.Status
 			return false
+			}
 		st := ComObjCreate("ADODB.Stream")
 		st.Type := 1
 		st.Open()
 		st.Write(req.ResponseBody)
 		st.SaveToFile(path, 2)
 		st.Close()
+		HttpLastError := "could not save the file"
 		return FileExist(path) != ""
 		}
+	catch e
+		HttpLastError := "network error"
 	return false
 }
 
 Sha256File(path) {
-	f := FileOpen(path, "r")
-	if (!IsObject(f))
+	; FileRead *c gives the file's exact bytes. (FileOpen skips a UTF-8 BOM when reading, so
+	; hashing through it never matched the manifest for .ahk files that start with one.)
+	FileGetSize, got, %path%
+	if (ErrorLevel)
 		return ""
-	n := f.Length
-	VarSetCapacity(buf, n > 0 ? n : 1, 0)
-	got := (n > 0) ? f.RawRead(buf, n) : 0
-	f.Close()
+	if (got > 0)
+		{
+		FileRead, buf, *c %path%
+		if (ErrorLevel)
+			return ""
+		}
+	else
+		VarSetCapacity(buf, 1, 0)
 	if (DllCall("bcrypt\BCryptOpenAlgorithmProvider", "Ptr*", hAlg, "WStr", "SHA256", "Ptr", 0, "UInt", 0) != 0)
 		return ""
 	if (DllCall("bcrypt\BCryptCreateHash", "Ptr", hAlg, "Ptr*", hHash, "Ptr", 0, "UInt", 0, "Ptr", 0, "UInt", 0, "UInt", 0) != 0)
