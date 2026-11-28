@@ -12,8 +12,8 @@
 ;     3. Starts BlueFisch.Main.ahk.
 ;   Offline: starts the local copy if it is intact, or the last good backup if it is not.
 ;
-;   Standalone: copy AutoHotkeyU64.exe (AutoHotkey v1.1) into this folder and rename it to
-;   BlueFisch.exe. Running BlueFisch.exe then runs this file - no AutoHotkey install needed.
+;   Standalone: BlueFisch.exe is AutoHotkey v1.1 (AutoHotkeyU64.exe) renamed. Running it runs
+;   this file, the .ahk with the same name - no AutoHotkey install needed.
 ;
 ;====================================================================================================;
 
@@ -28,12 +28,12 @@ LauncherIni := A_ScriptDir . "\Launcher.ini"
 StateIni := A_ScriptDir . "\LauncherState.ini"
 MainFile := A_ScriptDir . "\BlueFisch.Main.ahk"
 
-IniRead, Repo, %LauncherIni%, Update, Repo, %A_Space%
+IniRead, Repo, %LauncherIni%, Update, Repo, Twr811416/BlueFisch
 IniRead, Branch, %LauncherIni%, Update, Branch, main
 IniRead, AutoUpdate, %LauncherIni%, Update, AutoUpdate, 1
 Repo := Trim(Repo)
-if (Repo = "ERROR")
-	Repo := ""
+if (Repo = "ERROR" or Repo = "")
+	Repo := "Twr811416/BlueFisch"
 if (Branch = "" or Branch = "ERROR")
 	Branch := "main"
 BaseUrl := "https://raw.githubusercontent.com/" . Repo . "/" . Branch . "/"
@@ -126,9 +126,18 @@ if (SelfUpdated and !JustUpdatedSelf)
 if (!FileExist(MainFile))
 	{
 	Gui, L:Destroy
-	MsgBox, 0x1010, BlueFisch, % "BlueFisch.Main.ahk is missing and could not be downloaded."
-		. (Repo = "" ? "`n`nSet Repo= in Launcher.ini to your GitHub repo (owner/name)." : "`n`nCheck your internet connection and try again.")
+	MsgBox, 0x1010, BlueFisch, BlueFisch.Main.ahk is missing and could not be downloaded.`n`nCheck your internet connection and try again.
 	ExitApp
+	}
+
+; first launch from BlueFisch.exe: add Desktop and Start menu shortcuts
+SplitPath, A_AhkPath, ExeName
+IniRead, ShortcutsMade, %StateIni%, Setup, Shortcuts, 0
+if (ExeName = "BlueFisch.exe" and ShortcutsMade != 1)
+	{
+	FileCreateShortcut, %A_AhkPath%, %A_Desktop%\BlueFisch.lnk, %A_ScriptDir%, , BlueFisch
+	FileCreateShortcut, %A_AhkPath%, %A_Programs%\BlueFisch.lnk, %A_ScriptDir%, , BlueFisch
+	IniWrite, 1, %StateIni%, Setup, Shortcuts
 	}
 
 Status("Starting BlueFisch...", 100)

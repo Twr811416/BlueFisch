@@ -3,3 +3,5 @@
 *.ahk -text
 *.txt -text
 *.ini -text
+*.zip binary
+*.exe binary

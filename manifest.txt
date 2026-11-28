@@ -1,3 +1,3 @@
-version=1.0.0
-file=BlueFisch.ahk|9a50c980b517fdd4104653cf30c560043cf64e3c066730b64047f883be8f113b
+version=1.0.1
+file=BlueFisch.ahk|56b5dd64df19d22e928755ae6c6b3274f341e88478493f22c747ce0a96ee3005
 file=BlueFisch.Main.ahk|95a0ecf81b3d1731caa579664bd88fc281fbfa092e9ee93c748badd1d98137b5
