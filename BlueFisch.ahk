@@ -64,6 +64,12 @@ Manifest := ""
 if (AutoUpdate and Repo != "")
 	{
 	Status("Checking for updates...", 10)
+	; Ask GitHub for the newest commit and download everything from exactly that commit.
+	; Branch links are cached by GitHub for up to 5 minutes after a push, which could mix an
+	; old manifest with new files; a commit link never changes.
+	Sha := Trim(HttpGetText("https://api.github.com/repos/" . Repo . "/commits/" . Branch, "application/vnd.github.sha"))
+	if (RegExMatch(Sha, "^[0-9a-f]{40}$"))
+		BaseUrl := "https://raw.githubusercontent.com/" . Repo . "/" . Sha . "/"
 	Manifest := HttpGetText(BaseUrl . "manifest.txt")
 	}
 
@@ -202,13 +208,15 @@ UpdateFile(url, dest, wantSha) {
 	return !ErrorLevel
 }
 
-HttpGetText(url) {
+HttpGetText(url, accept := "") {
 	try
 		{
 		req := ComObjCreate("WinHttp.WinHttpRequest.5.1")
 		req.SetTimeouts(4000, 4000, 6000, 8000)
-		; the query string dodges GitHub's 5-minute cache right after an update is pushed
-		req.Open("GET", url . "?t=" . A_TickCount, false)
+		req.Open("GET", url, false)
+		req.SetRequestHeader("User-Agent", "BlueFisch-Launcher")
+		if (accept != "")
+			req.SetRequestHeader("Accept", accept)
 		req.Send()
 		if (req.Status = 200)
 			return req.ResponseText
@@ -221,7 +229,8 @@ HttpDownload(url, path) {
 		{
 		req := ComObjCreate("WinHttp.WinHttpRequest.5.1")
 		req.SetTimeouts(5000, 5000, 15000, 30000)
-		req.Open("GET", url . "?t=" . A_TickCount, false)
+		req.Open("GET", url, false)
+		req.SetRequestHeader("User-Agent", "BlueFisch-Launcher")
 		req.Send()
 		if (req.Status != 200)
 			return false
