@@ -510,6 +510,7 @@ Menu, Tray, Add, Show BlueFisch, ShowGuiFromTray
 Menu, Tray, Default, Show BlueFisch
 Menu, Tray, Add, Open settings folder, OpenDataDir
 Menu, Tray, Add, Save problem report, BfMakeReport
+Menu, Tray, Add, Setup wizard, WizOpen
 Menu, Tray, Click, 1
 
 gosub, BuildGui
@@ -517,9 +518,14 @@ gosub, BuildGui
 BfRuntimeStart()
 OnExit("BfOnExit")
 SetTimer, BfLogFlush, 30000
+SetTimer, BfUpdCheck, 1200000
+SetTimer, BfUpdFirst, -60000
 BfLog("BlueFisch started" . (A_Args.Length() ? " (" . A_Args[1] . ")" : ""))
 if (A_Args[1] = "/resume")
 	SetTimer, BfAutoResume, -5000
+IniRead, WizDone, %SettingsFile%, Meta, WizardDone, 0
+if (ReadThisAccepted and WizDone != 1 and A_Args[1] != "/resume")
+	SetTimer, WizOpen, -1500
 
 return
 
@@ -733,7 +739,7 @@ PnlRender() {
 	global PnlChipFrom, PnlChipTo, PnlChipQ0, PnlChipP, QpcFreq
 	global TipLines, MacroRunning, MacroPaused, MgInPlay, MgFightMode, FishingMethod, SwitchPending
 	global WhCatches, WhStartTick, RobloxHwnd, WindowHeight, PnlPos, PnlAlpha
-	global SwitchRodKey, SwitchSpearKey, SwitchHarpoonKey
+	global SwitchRodKey, SwitchSpearKey, SwitchHarpoonKey, PnlTh, PnlToast, BfCatchCards, BfVerText, BfUpdateReady
 	if (!PnlEnsure())
 		return false
 	g := pPnlGfx
@@ -768,6 +774,10 @@ PnlRender() {
 	wantH := bodyTop + (26 * s) + (lines.MaxIndex() ? lines.MaxIndex() : 0) * 19 * s
 	if (SwitchPending != "")
 		wantH += 22 * s
+	nCards := IsObject(BfCatchCards) ? BfCatchCards.MaxIndex() : 0
+	nCards := nCards ? nCards : 0
+	if (nCards)
+		wantH += 22 * s + nCards * 21 * s
 	wantH += 30 * s
 	if (wantH > PnlMaxH)
 		wantH := PnlMaxH
@@ -784,13 +794,13 @@ PnlRender() {
 
 	; ---- card ------------------------------------------------------------------------------------
 	PnlFillRR(g, 3 * s, 5 * s, W - 6 * s, H - 6 * s, 18 * s, 0x40000000)
-	PnlFillRRGrad(g, 0, 0, W - 2 * s, H - 4 * s, 16 * s, 0xF2132542, 0xF2081224)
-	PnlLineRR(g, 0.5 * s, 0.5 * s, W - 3 * s, H - 5 * s, 16 * s, 0x663BA8FF, 1.2 * s)
-	PnlFillRR(g, 16 * s, 1 * s, W - 34 * s, 2 * s, 1 * s, 0x553BA8FF)
+	PnlFillRRGrad(g, 0, 0, W - 2 * s, H - 4 * s, 16 * s, PnlTh.cardTop, PnlTh.cardBot)
+	PnlLineRR(g, 0.5 * s, 0.5 * s, W - 3 * s, H - 5 * s, 16 * s, PnlTh.edge, 1.2 * s)
+	PnlFillRR(g, 16 * s, 1 * s, W - 34 * s, 2 * s, 1 * s, PnlTh.edge)
 
 	; ---- header ----------------------------------------------------------------------------------
-	PnlFish(g, pad, 16 * s, s, 0xFF3BA8FF)
-	PnlText(g, "BlueFisch", pad + 30 * s, 10 * s, 160 * s, 26 * s, 17 * s, 0xFFEAF3FF, 1)
+	PnlFish(g, pad, 16 * s, s, PnlTh.accent)
+	PnlText(g, "BlueFisch", pad + 30 * s, 10 * s, 160 * s, 26 * s, 17 * s, PnlTh.text, 1)
 	if (MacroPaused)
 		{
 		st := "PAUSED"
@@ -804,7 +814,7 @@ PnlRender() {
 	else
 		{
 		st := "IDLE"
-		sc := 0xFF7E9AC4
+		sc := PnlTh.muted
 		}
 	pw := 92 * s
 	px := W - pad - pw
@@ -822,7 +832,7 @@ PnlRender() {
 	cy := 48 * s
 	ch := 30 * s
 	cw := (W - 2 * pad) / 3
-	PnlFillRR(g, pad, cy, W - 2 * pad, ch, ch / 2, 0x1FD3E4FF)
+	PnlFillRR(g, pad, cy, W - 2 * pad, ch, ch / 2, PnlTh.track)
 	mIdx := (FishingMethod = "Spear") ? 1 : ((FishingMethod = "Harpoon") ? 2 : 0)
 	tgt := pad + mIdx * cw
 	; time-based ease-out (not per frame), so uneven timer ticks don't make it jump
@@ -855,7 +865,7 @@ PnlRender() {
 		}
 	; the pill stretches a little mid-slide and settles back
 	stretch := (PnlChipP < 1) ? Sin(PnlChipP * 3.14159) * 16 * s : 0
-	PnlFillRRGrad(g, PnlChipX + 2 * s - stretch / 2, cy + 2 * s, cw - 4 * s + stretch, ch - 4 * s, (ch - 4 * s) / 2, 0xFF4DB5FF, 0xFF2386E8)
+	PnlFillRRGrad(g, PnlChipX + 2 * s - stretch / 2, cy + 2 * s, cw - 4 * s + stretch, ch - 4 * s, (ch - 4 * s) / 2, PnlTh.pillTop, PnlTh.pillBot)
 	names := ["Rod", "Spear", "Harpoon"]
 	keys := [SwitchRodKey, SwitchSpearKey, SwitchHarpoonKey]
 	for i, nm in names
@@ -871,8 +881,8 @@ PnlRender() {
 			PnlLineRR(g, cx + 2 * s, cy + 2 * s, cw - 4 * s, ch - 4 * s, (ch - 4 * s) / 2, 0xF59E0B | (Round(90 + 160 * blink) << 24), 1.6 * s)
 			slow := true
 			}
-		PnlText(g, nm, cx, cy, cw, ch - 1 * s, 13 * s, PnlMix(0xFFB7CCEB, 0xFF06101F, ov), on, 1)
-		PnlText(g, keys[i], cx + cw - 30 * s, cy, 24 * s, ch - 1 * s, 9 * s, PnlMix(0x667E9AC4, 0x9906101F, ov), 0, 2)
+		PnlText(g, nm, cx, cy, cw, ch - 1 * s, 13 * s, PnlMix(PnlTh.chipTxt, PnlTh.dark, ov), on, 1)
+		PnlText(g, keys[i], cx + cw - 30 * s, cy, 24 * s, ch - 1 * s, 9 * s, PnlMix((PnlTh.muted & 0xFFFFFF) | 0x66000000, (PnlTh.dark & 0xFFFFFF) | 0x99000000, ov), 0, 2)
 		}
 
 	; ---- stats -----------------------------------------------------------------------------------
@@ -887,8 +897,8 @@ PnlRender() {
 	for i, v in vals
 		{
 		sx := pad + (i - 1) * sw
-		PnlText(g, v, sx, sy, sw, 26 * s, 20 * s, 0xFFEAF3FF, 1, 1)
-		PnlText(g, labs[i], sx, sy + 25 * s, sw, 16 * s, 10 * s, 0xFF7E9AC4, 0, 1)
+		PnlText(g, v, sx, sy, sw, 26 * s, 20 * s, PnlTh.text, 1, 1)
+		PnlText(g, labs[i], sx, sy + 25 * s, sw, 16 * s, 10 * s, PnlTh.muted, 0, 1)
 		}
 
 	; ---- last hour, 12 bars of 5 minutes ----------------------------------------------------------
@@ -916,19 +926,22 @@ PnlRender() {
 	for i, v in bins
 		{
 		bx := pad + (i - 1) * bw
-		PnlFillRR(g, bx + 2 * s, gy, bw - 4 * s, gh, 3 * s, 0x14D3E4FF)
+		PnlFillRR(g, bx + 2 * s, gy, bw - 4 * s, gh, 3 * s, (PnlTh.track & 0xFFFFFF) | 0x14000000)
 		if (v > 0)
 			{
 			bh := (gh - 2 * s) * v / mx
 			if (bh < 3 * s)
 				bh := 3 * s
-			PnlFillRR(g, bx + 2 * s, gy + gh - bh, bw - 4 * s, bh, 3 * s, (i = 12) ? 0xFF4DB5FF : 0xB32386E8)
+			PnlFillRR(g, bx + 2 * s, gy + gh - bh, bw - 4 * s, bh, 3 * s, (i = 12) ? PnlTh.barNow : PnlTh.barDim)
 			}
 		}
-	PnlText(g, "last hour", W - pad - 80 * s, gy + gh + 1 * s, 80 * s, 14 * s, 9 * s, 0x807E9AC4, 0, 2)
+	PnlText(g, "last hour", W - pad - 80 * s, gy + gh + 1 * s, 80 * s, 14 * s, 9 * s, (PnlTh.muted & 0xFFFFFF) | 0x80000000, 0, 2)
+	bestH := BfBestHour()
+	if (bestH > 0)
+		PnlText(g, "best hour  " . bestH, pad, gy + gh + 1 * s, 120 * s, 14 * s, 9 * s, (PnlTh.muted & 0xFFFFFF) | 0xB3000000, 0, 0)
 
 	; ---- what it is doing --------------------------------------------------------------------------
-	PnlFillRR(g, pad, 184 * s, W - 2 * pad, 1 * s, 0.5 * s, 0x333BA8FF)
+	PnlFillRR(g, pad, 184 * s, W - 2 * pad, 1 * s, 0.5 * s, PnlTh.divider)
 	ty := bodyTop
 	fa := 255
 	if (PnlSeenT.HasKey(7) and !calm)
@@ -940,11 +953,11 @@ PnlRender() {
 			fast := true
 			}
 		}
-	PnlText(g, "▸  " . task, pad, ty, W - 2 * pad, 22 * s, 14 * s, (fa << 24) | 0xEAF3FF, 1)
+	PnlText(g, "▸  " . task, pad, ty, W - 2 * pad, 22 * s, 14 * s, (fa << 24) | (PnlTh.text & 0xFFFFFF), 1)
 	ty += 26 * s
 	for i, ln in lines
 		{
-		PnlText(g, ln, pad + 14 * s, ty, W - 2 * pad - 14 * s, 18 * s, 12 * s, 0xFFA9BEDD)
+		PnlText(g, ln, pad + 14 * s, ty, W - 2 * pad - 14 * s, 18 * s, 12 * s, PnlTh.sub)
 		ty += 19 * s
 		}
 	if (SwitchPending != "")
@@ -952,9 +965,54 @@ PnlRender() {
 		PnlText(g, "Switching to " . SwitchPending . " at the next safe moment…", pad, ty, W - 2 * pad, 18 * s, 12 * s, 0xFFF59E0B, 1)
 		ty += 22 * s
 		}
+	if (nCards)
+		{
+		ty += 4 * s
+		PnlText(g, "RECENT", pad, ty, 120 * s, 14 * s, 9 * s, (PnlTh.muted & 0xFFFFFF) | 0xB3000000, 1, 0)
+		ty += 18 * s
+		for i, cd in BfCatchCards
+			{
+			age := t - cd.t
+			ca := 255
+			dx := 0
+			if (i = 1 and age < 420 and !calm)
+				{
+				e := 1 - (1 - age / 420) ** 3
+				ca := Round(255 * e)
+				dx := (1 - e) * 40 * s
+				fast := true
+				}
+			col := cd.col ? cd.col : PnlTh.sub
+			PnlFillRR(g, pad + dx, ty, W - 2 * pad, 19 * s, 6 * s, ((ca * 0x10 // 255) << 24) | (col & 0xFFFFFF))
+			PnlFillRR(g, pad + dx, ty + 3 * s, 3 * s, 13 * s, 1.5 * s, (ca << 24) | (col & 0xFFFFFF))
+			PnlText(g, cd.clock, pad + 10 * s + dx, ty, 44 * s, 19 * s, 10 * s, (ca << 24) | (PnlTh.muted & 0xFFFFFF), 0, 0)
+			PnlText(g, cd.text, pad + 52 * s + dx, ty, W - 2 * pad - 58 * s, 19 * s, 11 * s, (ca << 24) | (col & 0xFFFFFF), (cd.col != 0), 0)
+			ty += 21 * s
+			}
+		}
 	if (hint = "")
 		hint := "switch  " . SwitchRodKey . " / " . SwitchSpearKey . " / " . SwitchHarpoonKey
-	PnlText(g, hint, pad, H - 28 * s, W - 2 * pad, 16 * s, 10 * s, 0xB37E9AC4, 0, 1)
+	PnlText(g, hint, pad, H - 28 * s, W - 2 * pad - 110 * s, 16 * s, 10 * s, (PnlTh.muted & 0xFFFFFF) | 0xB3000000, 0, 0)
+	; which build is running (GitHub version and commit), amber when a newer one is waiting
+	PnlText(g, BfUpdateReady ? "update ready" : BfVerText, W - pad - 108 * s, H - 28 * s, 108 * s, 16 * s, 9 * s
+		, BfUpdateReady ? 0xFFF59E0B : ((PnlTh.muted & 0xFFFFFF) | 0x99000000), BfUpdateReady, 2)
+
+	; ---- toast: slides down over the top of the card, then back up --------------------------------
+	if (IsObject(PnlToast) and (t - PnlToast.t0) < PnlToast.dur)
+		{
+		age := t - PnlToast.t0
+		inE := (age < 260) ? 1 - (1 - age / 260) ** 3 : 1
+		outE := (PnlToast.dur - age < 300) ? (PnlToast.dur - age) / 300 : 1
+		vis := (inE < outE) ? inE : outE
+		tc := (PnlToast.kind = "ok") ? 0xFF22C55E : ((PnlToast.kind = "warn") ? 0xFFF59E0B : PnlTh.accent)
+		toY := -34 * s + vis * 42 * s
+		ta := Round(255 * vis)
+		PnlFillRR(g, pad - 4 * s, toY, W - 2 * pad + 8 * s, 30 * s, 10 * s, (Round(0xF2 * vis) << 24) | (PnlTh.toastBg & 0xFFFFFF))
+		PnlLineRR(g, pad - 4 * s, toY, W - 2 * pad + 8 * s, 30 * s, 10 * s, (ta << 24) | (tc & 0xFFFFFF), 1.4 * s)
+		PnlCircle(g, pad + 10 * s, toY + 15 * s, 4 * s, (ta << 24) | (tc & 0xFFFFFF))
+		PnlText(g, PnlToast.text, pad + 20 * s, toY, W - 2 * pad - 24 * s, 30 * s, 11.5 * s, (ta << 24) | (PnlTh.text & 0xFFFFFF), 1, 0)
+		fast := true
+		}
 
 	; ---- put it on screen, top-left of the Roblox window -------------------------------------------
 	RobloxClientRect(RobloxHwnd, rx, ry, rw, rh)
@@ -1415,6 +1473,7 @@ settimer, BfWatchdog, off
 	}
 MacroRunning := true
 BfLog("Started - " . FishingMethod)
+BfSessT := []
 BfRuntimeRunning(true)
 BfWatchT := A_TickCount
 BfWatchKicks := 0
@@ -3144,6 +3203,7 @@ send {rbutton up}
 PrecisionDown := false
 MgInPlay := false
 BfLog("Rod minigame over (" . (MgOverWhy = "" ? "bar gone" : MgOverWhy) . ")")
+BfAddCatch("Rod", BfFightT ? (A_TickCount - BfFightT) / 1000 : 0)
 BfWatchT := A_TickCount
 BfWatchKicks := 0
 WhCatches := WhCatches + 1
@@ -3471,6 +3531,7 @@ goto HarpoonAimLoop
 
 SpCountCatch:
 BfLog(FishingMethod . " minigame finished")
+BfAddCatch(FishingMethod, (FishingMethod = "Spear") ? (SpLastSeen - SpGameStart) / 1000 : (A_TickCount - HpGameStart) / 1000)
 WhCatches := WhCatches + 1
 PnlNoteCatch()
 WhLastCatchTick := A_TickCount
@@ -4020,6 +4081,7 @@ FileCopy, %ActiveProfileFile%, %BfRepDir%\Profile-%ActiveProfile%.ini, 1
 IniWrite, %A_Space%, %BfRepDir%\Settings.ini, Webhook, URL
 Run, %BfRepDir%
 Tip(9, "Problem report saved" . (BfShotOk ? "" : " (screenshot failed)") . " - send me the folder that just opened")
+BfToast("Problem report saved - the folder is open", "ok")
 return
 
 ; Saves the Roblox window (or the whole screen if Roblox is not found) as a PNG.
@@ -4057,6 +4119,7 @@ BfSaveScreenshot(path) {
 ; Every 5 s while running. Rod fishing normally moves between steps (cast, shake, bar, fight)
 ; within a minute; the same step for longer than WatchdogSec means something is stuck.
 BfWatchdog:
+BfCheckLimits()
 if (!MacroRunning or MacroPaused or FishingMethod != "Rod" or AqBusy or KbBusy)
 	{
 	BfWatchT := A_TickCount
@@ -4083,6 +4146,7 @@ if (BfWatchKicks >= 3 and (!WhLastCatchTick or A_TickCount - WhLastCatchTick > B
 	MacroRunning := false
 	return
 	}
+BfToast("Stuck for " . BfWatchSec . " s - resetting", "warn")
 send {lbutton up}
 send {rbutton up}
 CastFailCount++
@@ -4170,6 +4234,7 @@ BfAutoCalib() {
 		BfCalibLog := Trim(learned)
 		BfLog("Auto-calibration learned " . BfCalibLog)
 		Tip(9, "Learned this screen's minigame colours")
+		BfToast("Learned this screen's minigame colours", "ok")
 		}
 	else
 		BfLog("Auto-calibration: current colours already match this screen")
@@ -4212,6 +4277,493 @@ if (!WinActive("ahk_id " . RobloxHwnd))
 	return
 BfLog("Restarted after a crash - resuming")
 gosub, ToggleMacro
+return
+
+;====================================================================================================;
+;
+;   CATCH LOG, SESSION LIMITS, TOASTS, THEMES, VERSION
+;
+;====================================================================================================;
+
+; Fisch rarity and mutation colours for the catch log (ARGB). Matched case-insensitively.
+BfRarityColour(r) {
+	static c := {trash: 0xFF8C8C8C, common: 0xFFD9D9D9, uncommon: 0xFF6BE36B, unusual: 0xFFB97CFF
+		, rare: 0xFF4DA6FF, legendary: 0xFFFF9A3C, mythical: 0xFFFF4D6D, exotic: 0xFFFFE066
+		, secret: 0xFF3DF2E0, relic: 0xFFC9A26B, limited: 0xFFFF7BD5, "divine secret": 0xFFFFF3B0}
+	StringLower, k, r
+	return c.HasKey(k) ? c[k] : 0
+}
+
+BfMutationColour(m) {
+	static c := {shiny: 0xFFFFF59D, sparkling: 0xFFB3E5FC, albino: 0xFFF5F5F5, darkened: 0xFF9E9E9E
+		, glossy: 0xFFE1F5FE, frozen: 0xFF81D4FA, electric: 0xFFFFEB3B, mosaic: 0xFFFF80AB
+		, midas: 0xFFFFD54F, royal: 0xFFCE93D8, coral: 0xFFFF8A65, withered: 0xFFA1887F
+		, aurora: 0xFF80CBC4, abyssal: 0xFF5C6BC0, lunar: 0xFFE0E0FF, solarblaze: 0xFFFFB74D}
+	StringLower, k, m
+	return c.HasKey(k) ? c[k] : 0
+}
+
+; One finished minigame: panel card, CSV row, best-hour stats.
+;   name / rarity / mutation stay empty until catch pop-ups can be read.
+BfAddCatch(method, secs, name := "", rarity := "", mutation := "") {
+	global BfCatchCards, BfSessT, DataDir, SpecialRod, PnlTh
+	if (!IsObject(BfCatchCards))
+		BfCatchCards := []
+	if (!IsObject(BfSessT))
+		BfSessT := []
+	BfSessT.Push(A_TickCount)
+	FormatTime, clock, , HH:mm
+	if (name != "")
+		{
+		text := "You caught " . (rarity != "" ? Format("{:U}", rarity) . " " : "") . (mutation != "" ? mutation . " " : "") . name
+		col := BfMutationColour(mutation)
+		if (!col)
+			col := BfRarityColour(rarity)
+		}
+	else
+		{
+		text := "Caught a fish  ·  " . method . (secs > 0 ? "  ·  " . Round(secs) . " s" : "")
+		col := 0
+		}
+	BfCatchCards.InsertAt(1, {t: A_TickCount, clock: clock, text: text, col: col})
+	while (BfCatchCards.MaxIndex() > 4)
+		BfCatchCards.Pop()
+	; catches.csv in Documents\BlueFisch\Logs
+	dir := DataDir . "\Logs"
+	if !InStr(FileExist(dir), "D")
+		FileCreateDir, %dir%
+	f := dir . "\catches.csv"
+	if (!FileExist(f))
+		FileAppend, Date`,Time`,Method`,Rod`,Seconds`,Fish`,Rarity`,Mutation`r`n, %f%, UTF-8
+	FormatTime, d, , yyyy-MM-dd
+	FormatTime, tm, , HH:mm:ss
+	rod := (method = "Rod") ? SpecialRod : ""
+	row := d . "," . tm . "," . method . "," . rod . "," . Round(secs, 1) . "," . BfCsv(name) . "," . BfCsv(rarity) . "," . BfCsv(mutation) . "`r`n"
+	FileAppend, %row%, %f%, UTF-8
+	PnlKick()
+}
+
+BfCsv(v) {
+	if (InStr(v, ",") or InStr(v, """"))
+		return """" . StrReplace(v, """", """""") . """"
+	return v
+}
+
+; most catches in any 60-minute window of this run
+BfBestHour() {
+	global BfSessT
+	if (!IsObject(BfSessT) or !BfSessT.MaxIndex())
+		return 0
+	best := 0
+	j := 1
+	for i, t in BfSessT
+		{
+		while (t - BfSessT[j] > 3600000)
+			j++
+		n := i - j + 1
+		if (n > best)
+			best := n
+		}
+	return best
+}
+
+; Stop after N minutes / N catches (General tab, 0 = off). Called every 5 s while running.
+BfCheckLimits() {
+	global MacroRunning, WhStartTick, WhCatches, BfStopMin, BfStopCatches
+	if (!MacroRunning)
+		return
+	why := ""
+	if (BfStopMin > 0 and WhStartTick and (A_TickCount - WhStartTick) >= BfStopMin * 60000)
+		why := "time limit (" . BfStopMin . " min) reached"
+	else if (BfStopCatches > 0 and WhCatches >= BfStopCatches)
+		why := BfStopCatches . " catches reached"
+	if (why = "")
+		return
+	BfLog("Stopping: " . why)
+	BfToast("Stopped - " . why, "ok", 8000)
+	MacroRunning := false
+}
+
+;----------------------------------------------------------------------------------------------------
+
+; A short message that slides into the top of the panel. kind: info | ok | warn
+BfToast(text, kind := "info", ms := 3500) {
+	global PnlToast
+	PnlToast := {text: text, kind: kind, t0: A_TickCount, dur: ms}
+	BfLog("Toast: " . text)
+	PnlKick()
+}
+
+;----------------------------------------------------------------------------------------------------
+
+; Themes: the panel switches at once, the settings window on the next start.
+BfThemeNames() {
+	return "Blue|Midnight|Ocean|Ember"
+}
+
+BfThemeLoad(name) {
+	global PnlTh, BfThemeName
+	static th := ""
+	if (!IsObject(th))
+		{
+		th := {}
+		th.Blue := {cardTop: 0xF2132542, cardBot: 0xF2081224, edge: 0x663BA8FF, accent: 0xFF3BA8FF
+			, pillTop: 0xFF4DB5FF, pillBot: 0xFF2386E8, text: 0xFFEAF3FF, sub: 0xFFA9BEDD, muted: 0xFF7E9AC4
+			, chipTxt: 0xFFB7CCEB, dark: 0xFF06101F, track: 0x1FD3E4FF, barNow: 0xFF4DB5FF, barDim: 0xB32386E8
+			, divider: 0x333BA8FF, toastBg: 0xF20B1526
+			, gui: {BG: "0A1222", Panel: "0E1A2F", Card: "112039", Input: "081020", Accent: "3BA8FF"
+				, Text: "D3E4FF", Muted: "7E9AC4", Border: "1D3152", SbTrack: "0D1830", SbThumb: "3A5A8A"}}
+		th.Midnight := {cardTop: 0xF2201838, cardBot: 0xF20E0A1C, edge: 0x669B7BFF, accent: 0xFF9B7BFF
+			, pillTop: 0xFFB49BFF, pillBot: 0xFF7C5BEA, text: 0xFFF1ECFF, sub: 0xFFBDB2E0, muted: 0xFF9388C0
+			, chipTxt: 0xFFCBC0EE, dark: 0xFF120C24, track: 0x1FE4DCFF, barNow: 0xFFB49BFF, barDim: 0xB37C5BEA
+			, divider: 0x339B7BFF, toastBg: 0xF2160F2A
+			, gui: {BG: "100C1E", Panel: "17112B", Card: "1C1536", Input: "0C0918", Accent: "9B7BFF"
+				, Text: "E4DCFF", Muted: "9388C0", Border: "2E2452", SbTrack: "140F26", SbThumb: "53468A"}}
+		th.Ocean := {cardTop: 0xF2103A40, cardBot: 0xF2061A1E, edge: 0x6622C7B8, accent: 0xFF22C7B8
+			, pillTop: 0xFF3FDCCB, pillBot: 0xFF139E92, text: 0xFFE6FFFB, sub: 0xFFA6D6CF, muted: 0xFF79AFA8
+			, chipTxt: 0xFFB8E6E0, dark: 0xFF04191B, track: 0x1FD2F4EF, barNow: 0xFF3FDCCB, barDim: 0xB3139E92
+			, divider: 0x3322C7B8, toastBg: 0xF2082226
+			, gui: {BG: "07161A", Panel: "0B2026", Card: "0E2A31", Input: "061216", Accent: "22C7B8"
+				, Text: "D2F4EF", Muted: "79AFA8", Border: "18414A", SbTrack: "0A1C21", SbThumb: "2F6E6A"}}
+		th.Ember := {cardTop: 0xF2402512, cardBot: 0xF21E1008, edge: 0x66FF8A3D, accent: 0xFFFF8A3D
+			, pillTop: 0xFFFFA563, pillBot: 0xFFE96D1E, text: 0xFFFFF1E8, sub: 0xFFE6C2AA, muted: 0xFFC09A80
+			, chipTxt: 0xFFF0CDB6, dark: 0xFF1E0F06, track: 0x1FFFE6D5, barNow: 0xFFFFA563, barDim: 0xB3E96D1E
+			, divider: 0x33FF8A3D, toastBg: 0xF2261509
+			, gui: {BG: "1A0F08", Panel: "25160C", Card: "2D1B0F", Input: "140B06", Accent: "FF8A3D"
+				, Text: "FFE6D5", Muted: "C09A80", Border: "4A2E1A", SbTrack: "1F1209", SbThumb: "7A4F33"}}
+		}
+	if (!th.HasKey(name))
+		name := "Blue"
+	BfThemeName := name
+	PnlTh := th[name]
+	return PnlTh
+}
+
+;----------------------------------------------------------------------------------------------------
+
+; Which build is installed (written by the launcher), and whether GitHub has a newer one.
+BfVersionLoad() {
+	global BfVer, BfCommit, BfVerText
+	IniRead, BfVer, %A_ScriptDir%\LauncherState.ini, Update, InstalledVersion, %A_Space%
+	IniRead, BfCommit, %A_ScriptDir%\LauncherState.ini, Update, Commit, %A_Space%
+	if (BfVer = "ERROR")
+		BfVer := ""
+	if (BfCommit = "ERROR")
+		BfCommit := ""
+	BfVerText := (BfVer != "" ? "v" . BfVer : "dev") . (BfCommit != "" ? "  ·  " . SubStr(BfCommit, 1, 7) : "")
+}
+
+; every 20 minutes, never during a rod fight; the request runs in the background
+BfUpdCheck:
+if (MgInPlay or BfCommit = "" or BfUpdateReady)
+	return
+try
+	{
+	BfUpdReq := ComObjCreate("WinHttp.WinHttpRequest.5.1")
+	BfUpdReq.Open("GET", "https://api.github.com/repos/Twr811416/BlueFisch/commits/main", true)
+	BfUpdReq.SetRequestHeader("User-Agent", "BlueFisch")
+	BfUpdReq.SetRequestHeader("Accept", "application/vnd.github.sha")
+	BfUpdReq.Send()
+	BfUpdPolls := 0
+	SetTimer, BfUpdPoll, 500
+	}
+return
+
+BfUpdPoll:
+BfUpdPolls++
+BfUpdDone := false
+try
+	BfUpdDone := BfUpdReq.WaitForResponse(0)
+if (!BfUpdDone)
+	{
+	if (BfUpdPolls > 30)
+		SetTimer, BfUpdPoll, Off
+	return
+	}
+SetTimer, BfUpdPoll, Off
+try
+	{
+	if (BfUpdReq.Status = 200)
+		{
+		BfUpdSha := Trim(BfUpdReq.ResponseText)
+		if (RegExMatch(BfUpdSha, "^[0-9a-f]{40}$") and BfUpdSha != BfCommit)
+			{
+			BfUpdateReady := true
+			BfLog("Update available: " . SubStr(BfUpdSha, 1, 7))
+			BfToast("Update available - reopen BlueFisch to install it", "info", 7000)
+			}
+		}
+	}
+return
+
+;====================================================================================================;
+;
+;   SETUP WIZARD  -  shown once after READ THIS is accepted, and from General / the tray menu.
+;   1 method   2 hotbar keys   3 Roblox window check   4 detection test   5 keys overview
+;   Every field starts from the current settings, so finishing without changes changes nothing.
+;
+;====================================================================================================;
+
+WizOpen:
+if (!ReadThisAccepted)
+	{
+	gosub, ReadThisLockedNotice
+	return
+	}
+if (WizBuilt)
+	{
+	Gui, Wiz:Show
+	return
+	}
+WizPage := 1
+WizPages := {1: [], 2: [], 3: [], 4: [], 5: []}
+Gui, Wiz:New, +Owner1 +AlwaysOnTop -MinimizeBox +HwndhWizGui, BlueFisch Setup
+Gui, Wiz:Color, %ColorBG%, %ColorInput%
+Gui, Wiz:Margin, 0, 0
+Gui, Wiz:Font, s9 Norm c%ColorMuted%, Segoe UI
+Gui, Wiz:Add, Text, x24 y16 w400 h18 vWizStep, Step 1 of 5
+
+; ---- 1: method ----
+Gui, Wiz:Font, s15 Bold c%ColorText%, Segoe UI
+WizAdd(1, "Text", "x24 y38 w472 h30", "Welcome to BlueFisch")
+Gui, Wiz:Font, s10 Norm c%ColorText%, Segoe UI
+WizAdd(1, "Text", "x24 y78 w472 h60", "A minute of setup and you're fishing. Everything here can be changed later in the main window.`n`nWhat will you fish with most?")
+WizMethodList := "Rod|Spear|Harpoon"
+WizAdd(1, "DropDownList", "x24 y150 w200 h100 vWizMethod", WizMethodList)
+GuiControl, Wiz:ChooseString, WizMethod, %FishingMethod%
+Gui, Wiz:Font, s9 Norm c%ColorMuted%, Segoe UI
+WizAdd(1, "Text", "x24 y186 w472 h60", "Rod: cast, shake and the reeling bar.`nSpear: strike fish you can see in the water.`nHarpoon: shoot roaming fish and play the PULL minigame.")
+
+; ---- 2: hotbar keys ----
+Gui, Wiz:Font, s15 Bold c%ColorText%, Segoe UI
+WizAdd(2, "Text", "x24 y38 w472 h30", "Your hotbar")
+Gui, Wiz:Font, s10 Norm c%ColorText%, Segoe UI
+WizAdd(2, "Text", "x24 y78 w472 h40", "Which number key is each tool on in Roblox? Leave one blank if you don't use it.")
+WizKeyDefs := [["Rod", "WizRodKey", RodSlotKey], ["Spear", "WizSpearKey", SpearSlotKey]
+	, ["Harpoon gun", "WizHarpoonKey", HarpoonSlotKey], ["Equipment bag", "WizBagKey", BagSlotKey]]
+WizY := 128
+for WizI, WizD in WizKeyDefs
+	{
+	WizAdd(2, "Text", "x24 y" . WizY . " w180 h22 +0x200", WizD[1] . ":")
+	WizAdd(2, "Edit", "x210 y" . WizY . " w80 h22 Limit2 v" . WizD[2], WizD[3])
+	WizY += 32
+	}
+Gui, Wiz:Font, s9 Norm c%ColorMuted%, Segoe UI
+WizAdd(2, "Text", "x24 y262 w472 h40", "The equipment bag key is used to swap tools reliably (bag, then the tool) so a tool never gets unequipped by accident.")
+
+; ---- 3: Roblox window ----
+Gui, Wiz:Font, s15 Bold c%ColorText%, Segoe UI
+WizAdd(3, "Text", "x24 y38 w472 h30", "Check Roblox")
+Gui, Wiz:Font, s10 Norm c%ColorText%, Segoe UI
+WizAdd(3, "Text", "x24 y78 w472 h40", "Open Fisch, then press the button. BlueFisch reads the screen, so the window size matters.")
+Gui, Wiz:Font, s10 Bold c%ColorAccent%, Segoe UI
+WizAdd(3, "Button", "x24 y124 w160 h30 gWizCheckRoblox", "Check Roblox")
+Gui, Wiz:Font, s10 Norm c%ColorText%, Segoe UI
+WizAdd(3, "Text", "x24 y166 w472 h130 vWizChkOut", "")
+
+; ---- 4: detection test ----
+Gui, Wiz:Font, s15 Bold c%ColorText%, Segoe UI
+WizAdd(4, "Text", "x24 y38 w472 h30", "Test detection")
+Gui, Wiz:Font, s10 Norm c%ColorText%, Segoe UI
+WizAdd(4, "Text", "x24 y78 w472 h44 vWizTestHow", "")
+Gui, Wiz:Font, s10 Bold c%ColorAccent%, Segoe UI
+WizAdd(4, "Button", "x24 y128 w160 h30 gWizTestToggle vWizTestBtn", "Start test")
+Gui, Wiz:Font, s10 Norm c%ColorText%, Segoe UI
+WizAdd(4, "Text", "x24 y170 w472 h120 vWizTestOut", "")
+
+; ---- 5: keys ----
+Gui, Wiz:Font, s15 Bold c%ColorText%, Segoe UI
+WizAdd(5, "Text", "x24 y38 w472 h30", "You're set")
+Gui, Wiz:Font, s10 Norm c%ColorText%, Segoe UI
+WizKeysTxt := "These keys work while Roblox is in front:`n`n"
+	. StartStopKey . "`tstart / stop fishing`n"
+	. SwitchRodKey . " / " . SwitchSpearKey . " / " . SwitchHarpoonKey . "`tswitch to Rod / Spear / Harpoon`n"
+	. PanelToggleKey . "`thide or show the panel`n"
+	. ReportKey . "`tsave a problem report`n"
+	. ReloadKey . " / " . ExitKey . "`treload / quit BlueFisch`n`n"
+	. "Typing in chat? Press / to open it and the keys type normally."
+WizAdd(5, "Text", "x24 y78 w472 h200", WizKeysTxt)
+
+; ---- buttons ----
+Gui, Wiz:Font, s10 Norm c%ColorText%, Segoe UI
+Gui, Wiz:Add, Button, x24 y318 w90 h30 gWizBack vWizBackBtn, Back
+Gui, Wiz:Add, Button, x406 y318 w90 h30 gWizNext vWizNextBtn Default, Next
+Gui, Wiz:Show, w520 h366
+WizBuilt := true
+gosub, WizShowPage
+Gui, 1:Default
+return
+
+WizAdd(page, type, opts, text := "") {
+	; assume-global: the controls' v-variables (WizMethod, WizRodKey, ...) must be global
+	global
+	Gui, Wiz:Add, %type%, %opts% HwndhW, %text%
+	WizPages[page].Push(hW)
+	return hW
+}
+
+WizShowPage:
+for WizP, WizList in WizPages
+	for WizJ, WizH in WizList
+		GuiControl, % "Wiz:" . (WizP = WizPage ? "Show" : "Hide"), %WizH%
+GuiControl, Wiz:, WizStep, Step %WizPage% of 5
+GuiControl, % "Wiz:" . (WizPage = 1 ? "Disable" : "Enable"), WizBackBtn
+GuiControl, Wiz:, WizNextBtn, % (WizPage = 5 ? "Finish" : "Next")
+if (WizPage = 4)
+	{
+	GuiControlGet, WizM, Wiz:, WizMethod
+	WizHow := (WizM = "Spear") ? "Start a spear minigame (strike a fish), then press Start test while it is on screen."
+		: ((WizM = "Harpoon") ? "Hit a roaming fish so PULL buttons appear, then press Start test."
+		: "Cast and wait for the reeling bar, then press Start test while you play it.")
+	GuiControl, Wiz:, WizTestHow, %WizHow%
+	}
+return
+
+WizBack:
+if (WizPage > 1)
+	WizPage--
+gosub, WizStopTest
+gosub, WizShowPage
+return
+
+WizNext:
+gosub, WizStopTest
+if (WizPage < 5)
+	{
+	WizPage++
+	gosub, WizShowPage
+	return
+	}
+; Finish: save
+Gui, Wiz:Submit, NoHide
+FishingMethod := WizMethod
+RodSlotKey := Trim(WizRodKey)
+SpearSlotKey := Trim(WizSpearKey)
+HarpoonSlotKey := Trim(WizHarpoonKey)
+BagSlotKey := Trim(WizBagKey)
+IniWrite, %FishingMethod%, %ActiveProfileFile%, Spear, FishingMethod
+IniWrite, %RodSlotKey%, %ActiveProfileFile%, General, RodSlotKey
+IniWrite, %BagSlotKey%, %ActiveProfileFile%, General, BagSlotKey
+IniWrite, %SpearSlotKey%, %ActiveProfileFile%, Spear, SpearSlotKey
+IniWrite, %HarpoonSlotKey%, %ActiveProfileFile%, Spear, HarpoonSlotKey
+for WizI, WizK in ["RodSlotKey", "BagSlotKey", "SpearSlotKey", "HarpoonSlotKey"]
+	GuiControl, 1:, %WizK%, % %WizK%
+GuiControl, 1:ChooseString, FishingMethod, %FishingMethod%
+IniWrite, 1, %SettingsFile%, Meta, WizardDone
+BfLog("Setup wizard finished: " . FishingMethod . ", keys rod=" . RodSlotKey . " spear=" . SpearSlotKey . " harpoon=" . HarpoonSlotKey . " bag=" . BagSlotKey)
+Gui, Wiz:Destroy
+WizBuilt := false
+BfToast("All set - press " . StartStopKey . " in Roblox to start", "ok", 6000)
+return
+
+WizGuiClose:
+WizGuiEscape:
+gosub, WizStopTest
+IniWrite, 1, %SettingsFile%, Meta, WizardDone
+Gui, Wiz:Destroy
+WizBuilt := false
+return
+
+WizCheckRoblox:
+gosub, ResolveRoblox
+if (!RobloxHwnd)
+	{
+	GuiControl, Wiz:, WizChkOut, ✘  Roblox isn't open. Start Fisch and press Check again.
+	return
+	}
+RobloxClientRect(RobloxHwnd, WizRx, WizRy, WizRw, WizRh)
+WinGet, WizMM, MinMax, ahk_id %RobloxHwnd%
+WizFull := (WizRw >= A_ScreenWidth and WizRh >= A_ScreenHeight)
+WizOut := "✔  Roblox found: " . WizRw . " x " . WizRh . (WizFull ? " (fullscreen)" : "") . "`n"
+if (WizRw < 1280 or WizRh < 720)
+	WizOut .= "⚠  The window is small. Maximise Roblox (or press F11 for fullscreen) - small windows make detection unreliable.`n"
+else
+	WizOut .= "✔  Size is fine.`n"
+if (Abs(WizRw / WizRh - 16 / 9) > 0.12)
+	WizOut .= "⚠  Not widescreen (" . Round(WizRw / WizRh, 2) . ":1). The search areas are tuned for 16:9; detection may miss.`n"
+if (!WizFull and WizMM != 1)
+	WizOut .= "ℹ  Not maximised - BlueFisch maximises it when you start fishing.`n"
+if (A_ScreenDPI != 96)
+	WizOut .= "ℹ  Windows display scaling is " . Round(A_ScreenDPI / 96 * 100) . "%. That's fine; the panel scales with it.`n"
+GuiControl, Wiz:, WizChkOut, %WizOut%
+return
+
+WizTestToggle:
+if (WizTesting)
+	{
+	gosub, WizStopTest
+	return
+	}
+if (MacroRunning)
+	{
+	GuiControl, Wiz:, WizTestOut, Stop fishing first (%StartStopKey%) - the test needs the screen to itself.
+	return
+	}
+GuiControlGet, WizTestMethod, Wiz:, WizMethod
+WizTesting := true
+WizTestHits := 0
+WizTestN := 0
+DetTesting := true
+GuiControl, Wiz:, WizTestBtn, Stop test
+SetTimer, WizTestTick, 250
+return
+
+WizStopTest:
+if (!WizTesting)
+	return
+WizTesting := false
+DetTesting := false
+SetTimer, WizTestTick, Off
+GuiControl, Wiz:, WizTestBtn, Start test
+return
+
+WizTestTick:
+WizTestN++
+if (WizTestN > 120)
+	{
+	gosub, WizStopTest
+	return
+	}
+gosub, ResolveRoblox
+if (!RobloxHwnd)
+	{
+	GuiControl, Wiz:, WizTestOut, ✘  Roblox isn't open.
+	return
+	}
+gosub, Calculations
+WizSeen := false
+if (WizTestMethod = "Spear")
+	{
+	SpDefaults(SpearBarColor, SpearBarTolerance, SpearAreaTopPct, SpearAreaBottomPct, WizCol, WizTol, WizTop, WizBot)
+	WizX1 := Round(WindowWidth * ClampPct(SpearAreaLeftPct, 0, 99) / 100)
+	WizX2 := Round(WindowWidth * ClampPct(SpearAreaRightPct, 1, 100) / 100) - 1
+	WizSeen := SpFindBlob(WizCol, WizTol, WizX1, Round(WindowHeight * WizTop / 100), WizX2, Round(WindowHeight * WizBot / 100) - 1, 30, 20, WizBX, WizBY)
+		or SpTrackSeen(WizX1, WizX2)
+	WizWhat := "spear minigame bar"
+	}
+else if (WizTestMethod = "Harpoon")
+	{
+	WizSeen := HpFindPull(WizBX, WizBY)
+	WizWhat := "PULL button"
+	}
+else
+	{
+	gosub, CaptureFishBar
+	WizConf := MgDetect()
+	WizSeen := (MgSawBar and MgSawFish)
+	WizWhat := "reeling bar and fish line"
+	}
+if (WizSeen)
+	WizTestHits++
+WizMsg := (WizSeen ? "✔  I can see the " . WizWhat . " right now." : "…  Looking for the " . WizWhat . " - not on screen yet.") . "`n`n"
+if (WizTestHits >= 4)
+	WizMsg .= "Detection works. Press Next."
+else if (WizTestN > 40 and !WizTestHits)
+	WizMsg .= "Nothing seen for 10 seconds. Make sure the minigame is on screen and Roblox isn't covered. If it is and this still fails, press "
+		. ReportKey . " in Roblox to save a problem report and send it."
+if (WizTestMethod = "Rod" and !WizSeen and WizTestN > 8)
+	WizMsg .= "`nBar " . (MgSawBar ? "✔" : "✘") . "   Fish line " . (MgSawFish ? "✔" : "✘")
+GuiControl, Wiz:, WizTestOut, %WizMsg%
 return
 
 ;----------------------------------------------------------------------------------------------------
@@ -4289,6 +4841,8 @@ ApplyMethod(m) {
 
 MethodSwitch:
 BfLog("Switching method to " . SwitchPending)
+if (SwitchPending != "")
+	BfToast("Switched to " . SwitchPending)
 send {lbutton up}
 send {rbutton up}
 PrecisionDown := false
@@ -4846,6 +5400,16 @@ IniRead, MgOverlayOn, %SettingsFile%, GUI, MinigameOverlay, 1
 MgOverlayOn := (MgOverlayOn = 0) ? 0 : 1
 IniRead, HiResTimer, %SettingsFile%, GUI, HighPrecisionTiming, 1
 HiResTimer := (HiResTimer = 0) ? 0 : 1
+IniRead, BfThemeSet, %SettingsFile%, GUI, Theme, Blue
+BfThemeLoad(BfThemeSet)
+IniRead, BfStopMin, %SettingsFile%, GUI, StopAfterMinutes, 0
+IniRead, BfStopCatches, %SettingsFile%, GUI, StopAfterCatches, 0
+if BfStopMin is not integer
+	BfStopMin := 0
+if BfStopCatches is not integer
+	BfStopCatches := 0
+BfVersionLoad()
+BfUpdateReady := false
 IniRead, BfAutoCalibOn, %SettingsFile%, GUI, AutoCalibrate, 1
 BfAutoCalibOn := (BfAutoCalibOn = 0) ? 0 : 1
 IniRead, BfWatchSec, %SettingsFile%, GUI, WatchdogSeconds, 240
@@ -16868,14 +17432,14 @@ RoundCtrl(h, w, ht, r) {
 
 BuildGui:
 
-ColorBG := "0A1222"
-ColorPanel := "0E1A2F"
-ColorCard := "112039"
-ColorInput := "081020"
-ColorAccent := "3BA8FF"
-ColorText := "D3E4FF"
-ColorMuted := "7E9AC4"
-ColorBorder := "1D3152"
+ColorBG := PnlTh.gui.BG
+ColorPanel := PnlTh.gui.Panel
+ColorCard := PnlTh.gui.Card
+ColorInput := PnlTh.gui.Input
+ColorAccent := PnlTh.gui.Accent
+ColorText := PnlTh.gui.Text
+ColorMuted := PnlTh.gui.Muted
+ColorBorder := PnlTh.gui.Border
 ColorGreen := "22C55E"
 ColorRed := "EF4444"
 ColorAmber := "F59E0B"
@@ -16902,8 +17466,8 @@ hBrushInput := DllCall("CreateSolidBrush", "UInt", BGR(ColorInput), "Ptr")
 hBrushGreen := DllCall("CreateSolidBrush", "UInt", BGR(ColorGreen), "Ptr")
 hBrushRed := DllCall("CreateSolidBrush", "UInt", BGR(ColorRed), "Ptr")
 hBrushBorder := DllCall("CreateSolidBrush", "UInt", BGR(ColorBorder), "Ptr")
-hBrushSbTrack := DllCall("CreateSolidBrush", "UInt", BGR("0D1830"), "Ptr")
-hBrushSbThumb := DllCall("CreateSolidBrush", "UInt", BGR("3A5A8A"), "Ptr")
+hBrushSbTrack := DllCall("CreateSolidBrush", "UInt", BGR(PnlTh.gui.SbTrack), "Ptr")
+hBrushSbThumb := DllCall("CreateSolidBrush", "UInt", BGR(PnlTh.gui.SbThumb), "Ptr")
 hBrushAmber := DllCall("CreateSolidBrush", "UInt", BGR(ColorAmber), "Ptr")
 hBrushAccent := DllCall("CreateSolidBrush", "UInt", BGR(ColorAccent), "Ptr")
 
@@ -16966,7 +17530,7 @@ Gui, Margin, 0, 0
 Gui, Font, s14 Bold c%ColorText%, Segoe UI
 Gui, Add, Text, x20 y13 w320 h28, 🐟 BlueFisch
 Gui, Font, s8 Norm c%ColorMuted%, Segoe UI
-Gui, Add, Text, x22 y42 w320 h16 HwndhSubtitle, BlueFisch %BlueFischVersion%  •  by 816  •  based on DeepFish 1.0.4 by Yato
+Gui, Add, Text, x22 y42 w320 h16 HwndhSubtitle, BlueFisch %BfVerText%  •  by 816  •  based on DeepFish 1.0.4 by Yato
 SpecialBrushes[hSubtitle] := {brush: hBrushBG, text: ColorMutedBGR}
 
 Gui, Font, s9 Bold c%ColorMuted%, Segoe UI
@@ -17408,6 +17972,38 @@ GeneralCtrls.Push(hC)
 IconTips[hC] := "During your first rod fight each session, BlueFisch finds the`nbar and fish line by shape and adds their exact colours on`nyour screen to the Color Manager lists if they are missing."
 Gui, Font, s8 Norm c%ColorMuted%, Segoe UI
 Gui, Add, Text, x%CX% y780 w%TXW% h20 HwndhL, %PanelToggleKey% hides or shows the panel  ·  %ReportKey% saves a problem report (both in Roblox).
+GeneralCtrls.Push(hL)
+
+hC := AddPanel(CARDX, 820, CARDW, 150)
+GeneralCtrls.Push(hC)
+Gui, Font, s8 Bold c%ColorMuted%, Segoe UI
+Gui, Add, Text, x%CX% y830 w%TXW% h16 HwndhL, SESSION & LOOK
+GeneralCtrls.Push(hL)
+Gui, Font, s9 Norm c%ColorMuted%, Segoe UI
+Gui, Add, Text, x%CX% y852 w%LW% h20 HwndhL, Theme:
+GeneralCtrls.Push(hL)
+BfThemeList := BfThemeNames()
+Gui, Add, DropDownList, x%IX% y852 w%IW% h120 vBfThemeChoice gSessionSettingChanged HwndhC, %BfThemeList%
+GuiControl, 1:ChooseString, BfThemeChoice, %BfThemeName%
+GeneralCtrls.Push(hC)
+ThemedCtrls.Push(hC)
+Gui, Add, Text, x%CX% y878 w%LW% h20 HwndhL, Stop after (minutes, 0 = never):
+GeneralCtrls.Push(hL)
+Gui, Add, Edit, x%IX% y878 w%IW% h20 vBfStopMin gSessionSettingChanged HwndhC +Number, %BfStopMin%
+GeneralCtrls.Push(hC)
+ThemedCtrls.Push(hC)
+Gui, Add, Text, x%CX% y904 w%LW% h20 HwndhL, Stop after (catches, 0 = never):
+GeneralCtrls.Push(hL)
+Gui, Add, Edit, x%IX% y904 w%IW% h20 vBfStopCatches gSessionSettingChanged HwndhC +Number, %BfStopCatches%
+GeneralCtrls.Push(hC)
+ThemedCtrls.Push(hC)
+Gui, Font, s9 Bold c%ColorAccent%, Segoe UI
+Gui, Add, Text, x%CX% y932 w170 h26 Center +0x100 +0x200 gWizOpen HwndhC, ✨  Setup wizard
+GeneralCtrls.Push(hC)
+SpecialBrushes[hC] := {brush: hBrushBorder, text: ColorAccentBGR}
+RoundCtrl(hC, 170, 26, 7)
+Gui, Font, s8 Norm c%ColorMuted%, Segoe UI
+Gui, Add, Text, x382 y936 w340 h20 HwndhL, Catches are logged to Documents\BlueFisch\Logs\catches.csv
 GeneralCtrls.Push(hL)
 Gui, Font, s9 Norm c%ColorMuted%, Segoe UI
 return
@@ -19561,7 +20157,7 @@ Gui, Add, Text, x%CX% y132 w%TXW% h28 HwndhAbtHdr, 🐟 BlueFisch
 AboutCtrls.Push(hAbtHdr)
 SpecialBrushes[hAbtHdr] := {brush: hBrushCard, text: ColorAccentBGR}
 Gui, Font, s9 Norm cFFFFFF, Segoe UI
-Gui, Add, Text, x%CX% y162 w%TXW% h18 HwndhAbtVer, BlueFisch %BlueFischVersion%  •  by 816  •  based on DeepFish 1.0.4 by Yato
+Gui, Add, Text, x%CX% y162 w%TXW% h18 HwndhAbtVer, BlueFisch %BfVerText%  •  by 816  •  based on DeepFish 1.0.4 by Yato
 AboutCtrls.Push(hAbtVer)
 SpecialBrushes[hAbtVer] := {brush: hBrushCard, text: 0xFFFFFF}
 
@@ -19711,6 +20307,17 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.2", ["Recent catches on the panel, plus catches.csv in Documents\BlueFisch\Logs"
+	, "Stop after a number of minutes or catches (General tab)"
+	, "Best hour this run, shown under the chart"
+	, "Setup wizard on first start (also in General and the tray menu)"
+	, "Toasts on the panel for switches, resets, reports and updates"
+	, "Themes: Blue, Midnight, Ocean, Ember"
+	, "Version and GitHub commit shown on the panel; it says when an update is ready"]])
+VersionNotes.Push(["BlueFisch 1.1", ["F12 problem reports (screenshot, log and settings)"
+	, "Watchdog resets rod fishing that is stuck"
+	, "Restarts by itself after a crash and carries on fishing"
+	, "Learns this screen's minigame colours during the first rod fight"]])
 VersionNotes.Push(["BlueFisch 1.0", ["BlueFisch by 816, based on DeepFish 1.0.4 by Yato"
 	, "New blue theme and an animated in-game panel instead of Windows tooltips"
 	, "Switch Rod / Spear / Harpoon while running with F5 / F6 / F7"
@@ -19820,6 +20427,9 @@ if (ReadThisAccepted)
 	{
 	TargetSection := "General"
 	gosub, ShowSection
+	IniRead, WizDone, %SettingsFile%, Meta, WizardDone, 0
+	if (WizDone != 1)
+		SetTimer, WizOpen, -300
 	}
 return
 
@@ -21396,6 +22006,33 @@ IniWrite, %BfAutoCalibOn%, %SettingsFile%, GUI, AutoCalibrate
 if (!MgOverlayOn)
 	gosub, HideHud
 PnlWake()
+return
+
+SessionSettingChanged:
+GuiControlGet, BfThemeChoice, 1:, BfThemeChoice
+GuiControlGet, BfStopMinIn, 1:, BfStopMin
+GuiControlGet, BfStopCatchesIn, 1:, BfStopCatches
+BfStopMin := BfStopMinIn + 0
+BfStopCatches := BfStopCatchesIn + 0
+IniWrite, %BfStopMin%, %SettingsFile%, GUI, StopAfterMinutes
+IniWrite, %BfStopCatches%, %SettingsFile%, GUI, StopAfterCatches
+if (BfThemeChoice != "" and BfThemeChoice != BfThemeName)
+	{
+	IniWrite, %BfThemeChoice%, %SettingsFile%, GUI, Theme
+	BfThemeLoad(BfThemeChoice)
+	PnlKick()
+	if (!MacroRunning)
+		{
+		Gui, 1:+OwnDialogs
+		MsgBox, 0x1024, BlueFisch, The in-game panel has switched already. Restart BlueFisch now so this window uses the new theme too?
+		IfMsgBox, Yes
+			gosub, DoReload
+		}
+	}
+return
+
+BfUpdFirst:
+gosub, BfUpdCheck
 return
 
 ToggleClassicTips:

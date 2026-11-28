@@ -16,6 +16,14 @@ Each PC keeps its own settings and profiles in **Documents\BlueFisch**. They sta
 
 Already using BlueFisch? On its first start, BlueFisch copies the `Settings.ini` and `Profiles` from the app folder into Documents\BlueFisch.
 
+## What you get
+
+- **The panel** shows your recent catches, your best hour, the installed version, and a note when an update is ready.
+- **The catch log:** every catch is saved to `Documents\BlueFisch\Logs\catches.csv`.
+- **Stop limits:** stop after a number of minutes or catches (General tab).
+- **Themes:** Blue, Midnight, Ocean and Ember (General tab).
+- **The setup wizard** runs on first start. To run it again, use the tray menu or the General tab.
+
 ## If something goes wrong
 
 - **F12** (in Roblox), or **Save problem report** in the tray menu, saves a screenshot, a log of what BlueFisch saw and did, and your settings to `Documents\BlueFisch\Reports`. Then it opens that folder. Send the folder to the maintainer. The webhook address is removed from the copy.

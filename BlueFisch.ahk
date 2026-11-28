@@ -102,6 +102,9 @@ if (Manifest != "")
 		}
 	if (RemoteVersion != "")
 		IniWrite, %RemoteVersion%, %StateIni%, Update, InstalledVersion
+	; which GitHub commit this is, so BlueFisch can show it and spot newer ones
+	if (Problems = "" and RegExMatch(Sha, "^[0-9a-f]{40}$"))
+		IniWrite, %Sha%, %StateIni%, Update, Commit
 	}
 else
 	{
