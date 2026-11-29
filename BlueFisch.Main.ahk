@@ -4364,7 +4364,13 @@ BfCastRecEnd(ev) {
 			Sleep, 10
 			DllCall("QueryPerformanceCounter", "Int64*", t)
 			}
-		BfCastLearn(after)
+		dirUsed := BfCastLearn(after)
+		; the game's own verdict, shown above the character a moment after the cast
+		gr := BfCastGradeRead()
+		DllCall("QueryPerformanceCounter", "Int64*", t)
+		BfCRec .= Round((t - BfCT0) * 1000 / QpcFreq, 1) . ",,,,,,,grade " . (gr != "" ? gr : "not read") . "`r`n"
+		if (gr != "")
+			BfCastGradeLearn(gr, dirUsed)
 		}
 	dir := DataDir . "\Logs\Casts"
 	if !InStr(FileExist(dir), "D")
@@ -4405,7 +4411,15 @@ BfCastAdjLoad() {
 	; a rod seen for the first time starts from what was learned while rods could not be read
 	if (a = "" and key != "cast_any")
 		IniRead, a, %DataDir%\Tuning.ini, cast_any, Adj, 0
-	return BfTuneNum(a, 0, -15, 15)
+	a := BfTuneNum(a, 0, -15, 15)
+	IniRead, tOn, %DataDir%\Tuning.ini, %key%, TOn, 0
+	if (tOn = 1)
+		{
+		IniRead, tDir, %DataDir%\Tuning.ini, %key%, TDir, 1
+		IniRead, st, %DataDir%\Tuning.ini, %key%, Step, 2
+		a := Max(-15, Min(15, a + ((tDir < 0) ? -1 : 1) * BfTuneNum(st, 2, 0.5, 5)))
+		}
+	return a
 }
 
 BfCastLearn(after) {
@@ -4431,7 +4445,149 @@ BfCastLearn(after) {
 	IniWrite, %hist%, %f%, %key%, Hist
 	IniWrite, % (BfRodName != "" ? BfRodName : "Any rod") . " - Perfect cast", %f%, %key%, Name
 	BfLog("Perfect cast stopped at " . Round(stop, 1) . "%" . (err != 0 ? " - correction " . Round(BfCastAdj, 1) . " -> " . Round(adj, 1) : " - on target"))
+	if (err != 0)
+		{
+		; a known direction beats a trial: start the grade trials again from here
+		IniWrite, 0, %f%, %key%, TOn
+		IniWrite, 0, %f%, %key%, BN
+		IniWrite, 0, %f%, %key%, BSum
+		}
 	BfCastAdj := adj
+	return (err != 0)
+}
+
+; PERFECT! / Amazing!! / Great! / Good! / Meh.. / Bad, read once or twice above the character
+BfCastGradeRead() {
+	global RobloxHwnd, BfOcrOn, SettingsFile
+	static grades := [["perfect", "Perfect"], ["amazing", "Amazing"], ["great", "Great"], ["good", "Good"], ["meh", "Meh"], ["bad", "Bad"]]
+	if (!BfOcrOn or !RobloxHwnd or !WinActive("ahk_id " . RobloxHwnd))
+		return ""
+	RobloxClientRect(RobloxHwnd, ox, oy, ow, oh)
+	if (ow < 300 or oh < 200)
+		return ""
+	IniWrite, 1, %SettingsFile%, GUI, OcrInProgress
+	found := ""
+	for i, md in [0, 1]
+		{
+		BfOcr(Round(ow * 0.34), Round(oh * 0.26), Round(ow * 0.32), Round(oh * 0.26), words, px, md)
+		for j, wd in words
+			{
+			k := BfKey(wd.t)
+			if (StrLen(k) < 3 or StrLen(k) > 9)
+				continue
+			for g, gd in grades
+				if (BfLev(k, gd[1], 1) <= ((StrLen(gd[1]) >= 4) ? 1 : 0))
+					{
+					found := gd[2]
+					break
+					}
+			if (found != "")
+				break
+			}
+		if (found != "")
+			break
+		}
+	IniWrite, 0, %SettingsFile%, GUI, OcrInProgress
+	return found
+}
+
+BfCastGradeScore(g) {
+	static sc := {Perfect: 100, Amazing: 80, Great: 65, Good: 50, Meh: 25, Bad: 0}
+	return sc.HasKey(g) ? sc[g] : ""
+}
+
+; Tuning towards better grades. The grade says how close a cast was, not whether it was early or
+;   late, so the direction is found by trial (Twiddle, as for the steering): 4 casts at the current
+;   correction, then 4 with it shifted one way; kept if the average grade is clearly better (and
+;   the step grows), else the other way is tried, and if neither helps the step shrinks. Casts
+;   where the fill stop showed the direction already moved the correction (BfCastLearn).
+BfCastGradeLearn(g, dirUsed) {
+	global DataDir, BfTuneOn, BfRodName, BfTel, BfCastAdj
+	sc := BfCastGradeScore(g)
+	if (sc = "")
+		return
+	f := DataDir . "\Tuning.ini", key := BfCastKey()
+	; grade history and counts, for the chart (and the cast learning line)
+	IniRead, gh, %f%, %key%, Grades, %A_Space%
+	gh := Trim(gh . "," . SubStr(g, 1, 1), ", ")
+	while (StrSplit(gh, ",").MaxIndex() > 40)
+		gh := SubStr(gh, InStr(gh, ",") + 1)
+	IniWrite, %gh%, %f%, %key%, Grades
+	IniRead, gn, %f%, %key%, Graded, 0
+	IniWrite, % gn + 1, %f%, %key%, Graded
+	IniWrite, % (BfRodName != "" ? BfRodName : "Any rod") . " - Perfect cast", %f%, %key%, Name
+	if (IsObject(BfTel))
+		BfTelIssue("cast_" . Format("{:L}", g))
+	BfLog("Perfect cast graded " . g)
+	if (!BfTuneOn or dirUsed)
+		return
+	IniRead, adj, %f%, %key%, Adj, 0
+	IniRead, tOn, %f%, %key%, TOn, 0
+	IniRead, tDir, %f%, %key%, TDir, 1
+	IniRead, tFlip, %f%, %key%, TFlip, 0
+	IniRead, st, %f%, %key%, Step, 2
+	IniRead, bN, %f%, %key%, BN, 0
+	IniRead, bSum, %f%, %key%, BSum, 0
+	IniRead, tN, %f%, %key%, TN, 0
+	IniRead, tSum, %f%, %key%, TSum, 0
+	adj := BfTuneNum(adj, 0, -15, 15), st := BfTuneNum(st, 2, 0.5, 5), tDir := (tDir < 0) ? -1 : 1
+	if (tOn != 1)
+		{
+		bN += 1, bSum += sc
+		IniWrite, %bN%, %f%, %key%, BN
+		IniWrite, %bSum%, %f%, %key%, BSum
+		; 4 casts to know where it stands; nothing to find while they are (nearly) all perfect
+		if (bN >= 4 and bSum / bN < 95)
+			{
+			IniWrite, 1, %f%, %key%, TOn
+			IniWrite, 0, %f%, %key%, TN
+			IniWrite, 0, %f%, %key%, TSum
+			BfLog("Perfect cast: grades average " . Round(bSum / bN) . " - trying the correction " . (tDir > 0 ? "+" : "-") . st)
+			}
+		else if (bN >= 12)
+			{
+			; keep the average current
+			IniWrite, 4, %f%, %key%, BN
+			IniWrite, % bSum / bN * 4, %f%, %key%, BSum
+			}
+		return
+		}
+	tN += 1, tSum += sc
+	IniWrite, %tN%, %f%, %key%, TN
+	IniWrite, %tSum%, %f%, %key%, TSum
+	if (tN < 4)
+		return
+	base := bN ? bSum / bN : 0, avg := tSum / tN
+	IniWrite, 0, %f%, %key%, TOn
+	if (avg > base + 3)
+		{
+		na := Max(-15, Min(15, adj + tDir * st))
+		IniWrite, % Round(na, 2), %f%, %key%, Adj
+		IniWrite, % Min(5, st * 1.25), %f%, %key%, Step
+		IniWrite, 0, %f%, %key%, TFlip
+		; a winning 4-cast average is a little lucky: meet it half-way
+		IniWrite, 2, %f%, %key%, BN
+		IniWrite, % (base + avg), %f%, %key%, BSum
+		BfLog("Perfect cast: kept " . (tDir > 0 ? "+" : "-") . st . " (grades " . Round(base) . " -> " . Round(avg) . "), correction now " . Round(na, 1))
+		BfCastAdj := na
+		}
+	else if (tFlip != 1)
+		{
+		IniWrite, % -tDir, %f%, %key%, TDir
+		IniWrite, 1, %f%, %key%, TFlip
+		IniWrite, 1, %f%, %key%, TOn
+		IniWrite, 0, %f%, %key%, TN
+		IniWrite, 0, %f%, %key%, TSum
+		BfLog("Perfect cast: " . (tDir > 0 ? "+" : "-") . st . " did not help (" . Round(avg) . " vs " . Round(base) . ") - trying the other way")
+		}
+	else
+		{
+		IniWrite, % Max(0.5, st * 0.6), %f%, %key%, Step
+		IniWrite, 0, %f%, %key%, TFlip
+		IniWrite, 0, %f%, %key%, BN
+		IniWrite, 0, %f%, %key%, BSum
+		BfLog("Perfect cast: neither way helped - smaller steps (" . Round(Max(0.5, st * 0.6), 2) . ")")
+		}
 }
 
 ;---- fight recorder: watches every rod fight, changes nothing ---------------------------------
@@ -7018,9 +7174,19 @@ BfChartCast(g, f, key, w, h, s, t, C) {
 	for i, v in pts
 		if (v >= 95.5 and v <= 100.5)
 			inB += 1, last += (i > n - 5) ? 1 : 0
-	if (casts = 0)
+	; the game's grades, when they were read
+	IniRead, gh, %f%, %key%, Grades, %A_Space%
+	gs := (gh != "") ? StrSplit(gh, ",") : []
+	gP := 0, gL5 := 0, gNm := {P: "Perfect", A: "Amazing", G: "Good or Great", M: "Meh", B: "Bad"}, gCnt := {}
+	for i, c in gs
+		{
+		gP += (c = "P") ? 1 : 0
+		gL5 += (c = "P" and i > gs.MaxIndex() - 5) ? 1 : 0
+		gCnt[c] := gCnt.HasKey(c) ? gCnt[c] + 1 : 1
+		}
+	if (casts = 0 and !gs.MaxIndex())
 		status := "NO DATA", sCol := C.sub
-	else if (n >= 5 and last >= 4)
+	else if ((gs.MaxIndex() >= 5 and gL5 >= 4) or (!gs.MaxIndex() and n >= 5 and last >= 4))
 		status := "ON TARGET", sCol := C.green
 	else
 		status := "LEARNING", sCol := C.acc
@@ -7067,9 +7233,22 @@ BfChartCast(g, f, key, w, h, s, t, C) {
 	; ---- right: stop points ----
 	PnlText(g, "WHERE THE FILL STOPPED", rx + 14 * s, py + 10 * s, rw - 28 * s, 16 * s, 9 * s, C.sub, 1, 0)
 	PnlText(g, "last 40 casts", rx + 14 * s, py + 10 * s, rw - 28 * s, 16 * s, 9 * s, C.mut, 0, 2)
-	kw := PnlText(g, inB . " / " . n, rx + 14 * s, py + 28 * s, 140 * s, 32 * s, 21 * s, C.txt, 1, 0, true)
-	PnlText(g, "on target", rx + 22 * s + kw, py + 38 * s, 100 * s, 18 * s, 10 * s, C.sub, 0, 0)
-	PnlText(g, "fill level the moment the cast went out", rx + 14 * s, py + 60 * s, rw - 28 * s, 16 * s, 9 * s, C.mut, 0, 0)
+	if (gs.MaxIndex())
+		{
+		kw := PnlText(g, Round(gP * 100 / gs.MaxIndex()) . "%", rx + 14 * s, py + 28 * s, 140 * s, 32 * s, 21 * s, C.txt, 1, 0, true)
+		PnlText(g, "Perfect, last " . gs.MaxIndex() . " graded", rx + 22 * s + kw, py + 38 * s, 180 * s, 18 * s, 10 * s, C.sub, 0, 0)
+		gl := ""
+		for i, c in ["P", "A", "G", "M", "B"]
+			if (gCnt.HasKey(c))
+				gl .= (gl = "" ? "" : "   ·   ") . gNm[c] . " " . gCnt[c]
+		PnlText(g, gl, rx + 14 * s, py + 60 * s, rw - 28 * s, 16 * s, 9 * s, C.mut, 0, 0)
+		}
+	else
+		{
+		kw := PnlText(g, inB . " / " . n, rx + 14 * s, py + 28 * s, 140 * s, 32 * s, 21 * s, C.txt, 1, 0, true)
+		PnlText(g, "on target", rx + 22 * s + kw, py + 38 * s, 100 * s, 18 * s, 10 * s, C.sub, 0, 0)
+		PnlText(g, "fill level the moment the cast went out", rx + 14 * s, py + 60 * s, rw - 28 * s, 16 * s, 9 * s, C.mut, 0, 0)
+		}
 	x0 := rx + 40 * s, x1 := rx + rw - 16 * s, top := py + 88 * s, bot := py + ph - 24 * s
 	y100 := bot - (100.5 - 80) / 30 * (bot - top), y95 := bot - (95.5 - 80) / 30 * (bot - top)
 	PnlFillRR(g, x0, y100, x1 - x0, y95 - y100, 3 * s, (C.green & 0xFFFFFF) | 0x1E000000)
@@ -22139,6 +22318,14 @@ BfCastLearnLine() {
 	IniRead, a, %DataDir%\Tuning.ini, %key%, Adj, 0
 	a := BfTuneNum(a, 0, -15, 15)
 	who := (BfRodName != "") ? BfRodName : "this rod"
+	IniRead, gh, %DataDir%\Tuning.ini, %key%, Grades, %A_Space%
+	if (gh != "")
+		{
+		p := 0, gs := StrSplit(gh, ",")
+		for i, c in gs
+			p += (c = "P") ? 1 : 0
+		return "🧠  " . who . ": " . Round(p * 100 / gs.MaxIndex()) . "% perfect (last " . gs.MaxIndex() . ")"
+		}
 	if (n + 0 = 0)
 		return "🧠  Learning on  ·  nothing yet for " . who
 	return "🧠  Learning  ·  " . who . ": " . (a > 0 ? "+" : "") . Round(a, 1) . "  (" . n . " casts)"
@@ -24311,6 +24498,9 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.8.4", ["Perfect cast reads the game's grade after each cast (PERFECT! / Amazing!! / Great! / Good! / Meh.. / Bad) and tunes each rod's timing towards better grades"
+	, "The grade says how close a cast was but not early or late, so the direction is found by trial: a small shift is tried for 4 casts and kept only if the grades get better"
+	, "Cast tab and Logs > Rod tuning show each rod's Perfect rate; needs Read catch pop-ups (General)"]])
 VersionNotes.Push(["BlueFisch 1.8.3", ["Perfect cast: when the white fill covers the green line it keeps the line where it was, instead of losing the bar right when it should let go"
 	, "Perfect cast: the top of the fill is the median of 5 columns of the longest white run, so bright sky, snow or glare behind the bar no longer looks like fill"
 	, "Each recorded cast now saves a small picture of the bar as BlueFisch saw it (Logs\Casts, included in F12 reports)"]])
