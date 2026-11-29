@@ -5914,8 +5914,18 @@ BfResolveCatch(parts, first, ByRef name, ByRef mutation, ByRef rarity, ByRef mut
 						}
 					if (ok)
 						ms := tot / k
+					else if (haveMut)
+						{
+						; glued or run-together text ("BigaNuclear" when two catch pop-ups were on
+						;   screen): the longest known mutation inside it, else no mutation at all
+						rk := BfKey(mutRaw), bestL := 0, mName := "", mc := -1
+						for mj, mu in BfMuts
+							if (StrLen(mu.k) >= 4 and StrLen(mu.k) > bestL and InStr(rk, mu.k))
+								bestL := StrLen(mu.k), mName := mu.n, mc := mu.col
+						ms := (mName != "") ? 0.35 : 1
+						}
 					else
-						ms := haveMut ? 1 : 0.2, mName := mutRaw, mc := -1
+						ms := 0.2, mName := mutRaw, mc := -1
 					}
 				}
 			sc := fs + ms - ((k = first - 1) ? 0.3 : 0)
@@ -24984,6 +24994,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.0.7", ["Catch reader: a mutation read with extra letters stuck to it (""BigaNuclear"" when two catch pop-ups were on screen) becomes the known mutation inside it, and text that is no known mutation is no longer shown as one"]])
 VersionNotes.Push(["BlueFisch 2.0.6", ["Pinions Aria: every note (Note priority 100) - the bar stays on the fish until the last moment it can still reach the next note (worked out from the note's fall, the distance its edge must cover, turning round and the bar's measured speed and braking), catches it and goes back; it only gives up notes that cannot be reached"]])
 VersionNotes.Push(["BlueFisch 2.0.5", ["Pinions Aria: before leaving the fish for a note it uses how fast progress really drains (measured during the fight; recorded 11-13 % a second) instead of a fixed 9.2 %, so it stops taking notes that leave too little progress"]])
 VersionNotes.Push(["BlueFisch 2.0.4", ["Pinions Aria: going for a note brakes by the bar's real speed - full speed until its stopping distance, then a full brake, then the normal steering settles it (it used to overshoot when fast and stop short when slow)"]])
