@@ -4987,6 +4987,12 @@ BfLooseMatch(list, s, ByRef dist, col := -1) {
 	if (StrLen(k) < 4 or !IsObject(list))
 		return 0
 	q := BfBigrams(k)
+	; rarities whose learned colour is what the screen shows
+	near := {}
+	if (col >= 0)
+		for rk, rc in BfRarSeen
+			if (BfColDist(rc, col) <= 50)
+				near[rk] := 1
 	cand := ""
 	for i, e in list
 		{
@@ -5005,6 +5011,9 @@ BfLooseMatch(list, s, ByRef dist, col := -1) {
 			break
 		i := SubStr(A_LoopField, InStr(A_LoopField, "`t") + 1) + 0
 		e := list[i]
+		; a fragment ("erfish") must not snap to a longer name
+		if (StrLen(k) < 0.75 * StrLen(e.k))
+			continue
 		lim := Floor(0.4 * Max(StrLen(k), StrLen(e.k)))
 		d := BfLev(k, e.k, lim)
 		if (d > lim)
@@ -5012,8 +5021,13 @@ BfLooseMatch(list, s, ByRef dist, col := -1) {
 		adj := d
 		if (col >= 0 and e.HasKey("r"))
 			{
+			; a fish whose rarity is drawn in a clearly different colour cannot be it
 			rk := BfKey(e.r)
-			adj += BfRarSeen.HasKey(rk) ? ((BfColDist(BfRarSeen[rk], col) <= 90) ? 0 : 2) : 0.5
+			if (BfRarSeen.HasKey(rk) and BfColDist(BfRarSeen[rk], col) > 90)
+				continue
+			if (!BfRarSeen.HasKey(rk) and near.Count() > 0)
+				continue
+			adj += BfRarSeen.HasKey(rk) ? 0 : 0.5
 			}
 		if (adj < bestAdj)
 			bestAdj := adj, best := i, dist := d
@@ -5054,6 +5068,9 @@ BfResolveCatch(parts, first, ByRef name, ByRef mutation, ByRef rarity, ByRef mut
 		Loop, %n%
 			{
 			k := A_Index - 1                 ; words 1..k are the mutation
+			; when snapping, a word drawn in another colour than the name cannot be part of it
+			if (loose and first >= 2 and k < first - 1)
+				continue
 			fishRaw := "", mutRaw := ""
 			Loop, %n%
 				{
@@ -5068,10 +5085,11 @@ BfResolveCatch(parts, first, ByRef name, ByRef mutation, ByRef rarity, ByRef mut
 			if (k > 0)
 				{
 				mi := BfBestMatch(BfMuts, mutRaw, md, BfMutIdx)
-				if (!mi and loose and k = first - 1)
-					mi := BfLooseMatch(BfMuts, mutRaw, md)
+				pen := 0
+				if (!mi and loose)
+					mi := BfLooseMatch(BfMuts, mutRaw, md), pen := (k = first - 1) ? 0 : 0.15
 				if (mi)
-					ms := md / Max(StrLen(BfKey(mutRaw)), 1), mName := BfMuts[mi].n, mc := BfMuts[mi].col
+					ms := md / Max(StrLen(BfKey(mutRaw)), 1) + pen, mName := BfMuts[mi].n, mc := BfMuts[mi].col
 				else
 					{
 					; stacked mutations ("Shiny Albino"): every word has to be one
@@ -5192,7 +5210,8 @@ BfAlertField(field, value, rarity := "", isMut := false) {
 
 BfAlertCheck(name, mutation, rarity, kg, text, col) {
 	global BfAlerts, MacroRunning, WebhookURL
-	if (!IsObject(BfAlerts) or name = "")
+	; an unreadable fish name still matches rules whose fish is "Any"
+	if (!IsObject(BfAlerts) or (name = "" and mutation = ""))
 		return
 	for i, r in BfAlerts
 		{
@@ -6047,57 +6066,68 @@ BfOcr(x, y, w, h, ByRef words := "", ByRef px := "", mode := 0) {
 ;   Returns false when no catch line is found. col = the name's colour (0xRRGGBB) or -1.
 BfParseCatch(text, words, ByRef px, pw, ph, ByRef name, ByRef mutation, ByRef weight, ByRef col, ByRef rarity := "", ByRef mutCol := "", ByRef quality := "") {
 	name := "", mutation := "", weight := "", col := -1, rarity := "", mutCol := -1
-	; the line that says "caught"
-	ci := 0
+	; Windows OCR often splits the sentence into several "lines" where the coloured name sits on
+	;   a busy background, so the sentence is rebuilt from word positions: every word at the
+	;   height of "caught" (or of "at 1.7kg"), left to right.
+	ref := 0
 	for i, wd in words
 		if (RegExMatch(Trim(wd.t, ".,!:"), "i)^ca[a-z]?[gq]h?[tf]$"))
 			{
-			ci := i
+			ref := i
 			break
 			}
-	if (ci)
-		{
-		ln := words[ci].ln
-		s := ci + 1
-		if (s <= words.MaxIndex() and words[s].ln = ln and RegExMatch(words[s].t, "i)^an?$"))
-			s++
-		}
-	else
-		{
-		; "caught" misread: use the line that ends "at 1.7kg", from its first "a" / "an"
-		Loop, Parse, text, `n
-			if (RegExMatch(A_LoopField, "i)\bat\W*\d[\d.,]*\s*k?g\b"))
+	if (!ref)
+		for i, wd in words
+			if (RegExMatch(wd.t, "i)^at\W*\d|\d[\d.,]*k?g\b"))
 				{
-				ln := A_Index
+				ref := i
 				break
 				}
-		if (!ln)
-			return false
-		s := 0
-		for i, wd in words
-			if (wd.ln = ln and RegExMatch(wd.t, "i)^an?$"))
+	if (!ref)
+		return false
+	cy := words[ref].y + words[ref].h / 2, rh := Max(words[ref].h, 6)
+	order := ""
+	for i, wd in words
+		if (Abs(wd.y + wd.h / 2 - cy) <= Max(rh, wd.h) * 0.6)
+			order .= Format("{:06}", wd.x) . "`t" . i . "`n"
+	Sort, order
+	row := []
+	Loop, Parse, order, `n
+		if (A_LoopField != "")
+			row.Push(words[SubStr(A_LoopField, InStr(A_LoopField, "`t") + 1) + 0])
+	; the name starts after "caught a" / "caught an" (or the first "a" / "an") ...
+	s := 0
+	for i, wd in row
+		if (RegExMatch(Trim(wd.t, ".,!:"), "i)^ca[a-z]?[gq]h?[tf]$"))
+			{
+			s := i + 1
+			break
+			}
+	if (s and s <= row.MaxIndex() and RegExMatch(row[s].t, "i)^an?$"))
+		s++
+	if (!s)
+		for i, wd in row
+			if (RegExMatch(wd.t, "i)^an?$"))
 				{
 				s := i + 1
 				break
 				}
-		if (!s)
-			return false
-		}
+	if (!s)
+		return false
 	parts := []
 	lineText := ""
-	for i, wd in words
-		if (wd.ln = ln)
-			lineText .= wd.t . " "
+	for i, wd in row
+		lineText .= wd.t . " "
 	i := s
-	while (i <= words.MaxIndex() and words[i].ln = ln)
+	while (i <= row.MaxIndex())
 		{
-		t := words[i].t
-		; the name ends at "at" - also when OCR glued it to the weight ("at,4.6kg!") - or a number
+		t := row[i].t
+		; ... and ends at "at" - also when OCR glued it to the weight ("at,4.6kg!") - or a number
 		if (RegExMatch(t, "i)^at(\W|\d|$)") or RegExMatch(t, "\d"))
 			break
 		t := Trim(t, "!.,:;""'")
 		if (t != "")
-			parts.Push(words[i])
+			parts.Push(row[i])
 		i++
 		}
 	if (RegExMatch(lineText, "i)\bat\W*([0-9][0-9.,]*)\s*(kg|g|lbs?)\b", m))
@@ -6110,25 +6140,28 @@ BfParseCatch(text, words, ByRef px, pw, ph, ByRef name, ByRef mutation, ByRef we
 		return false
 	; colours: line background from the strips above and below the text
 	lx := 99999, ly := 99999, lr := 0, lb := 0
-	for i, wd in words
-		if (wd.ln = ln)
-			{
-			lx := Min(lx, wd.x), ly := Min(ly, wd.y), lr := Max(lr, wd.x + wd.w), lb := Max(lb, wd.y + wd.h)
-			}
+	for i, wd in row
+		lx := Min(lx, wd.x), ly := Min(ly, wd.y), lr := Max(lr, wd.x + wd.w), lb := Max(lb, wd.y + wd.h)
 	bg := BfBgBins(px, pw, ph, lx, ly, lr, lb)
 	cols := []
 	for i, wd in parts
 		cols.Push(BfWordColour(px, pw, ph, wd.x, wd.y, wd.w, wd.h, bg))
 	nLast := parts.MaxIndex()
 	col := cols[nLast]
-	first := nLast
+	; first word in the name's colour; words whose colour could not be read go with the name.
+	;   0 = no colour to go by (the lists alone decide).
+	first := 0
 	if (col >= 0)
 		{
-		while (first > 1 and cols[first - 1] >= 0 and BfColDist(cols[first - 1], col) <= 90)
-			first--
+		j := nLast - 1
+		while (j >= 1)
+			{
+			if (cols[j] >= 0 and BfColDist(cols[j], col) > 90)
+				break
+			j--
+			}
+		first := j + 1
 		}
-	else
-		first := 1
 	; the fish and mutation lists settle the split and fix misread letters
 	texts := []
 	for i, wd in parts
@@ -6296,7 +6329,7 @@ return
 
 ; the catch card, toasts, alerts and the CSV row from the best read (or none)
 BfCatchFinish() {
-	global BfPendingCard, BfReadBest, BfReadTry, PnlTh, BfRarCol, BfRarSeen
+	global BfPendingCard, BfReadBest, BfReadTry, PnlTh, BfRarCol, BfRarSeen, BfFish
 	if (!IsObject(BfPendingCard))
 		return
 	SetTimer, BfCatchRead, Off
@@ -6310,16 +6343,23 @@ BfCatchFinish() {
 	; a clean read teaches BlueFisch the colour of that rarity on this screen
 	if (b.q = 0)
 		BfRarLearn(b.rar, b.col)
+	; no read matched a listed fish: say so rather than log a misread name
+	if (b.q >= 1 and BfFish.MaxIndex())
+		{
+		BfLog("Fish name not readable (best read: " . b.name . ")")
+		b.name := "", b.rar := ""
+		}
+	shown := (b.name != "") ? b.name : "a fish (name not readable)"
 	rk := BfKey(b.rar)
 	nameCol := BfRarCol.HasKey(rk) ? BfRarCol[rk] : ((b.col >= 0) ? b.col : (BfRarSeen.HasKey(rk) ? BfRarSeen[rk] : -1))
-	pc.text := "You caught " . (b.rar != "" ? Format("{:U}", b.rar) . " " : "") . (b.mut != "" ? b.mut . " " : "") . b.name . (b.kg != "" ? "  ·  " . b.kg . " kg" : "")
+	pc.text := "You caught " . (b.rar != "" ? Format("{:U}", b.rar) . " " : "") . (b.mut != "" ? b.mut . " " : "") . shown . (b.kg != "" ? "  ·  " . b.kg . " kg" : "")
 	pc.col := (nameCol >= 0) ? 0xFF000000 | BfReadable(nameCol) : 0
 	pc.segs := [{t: "You caught", c: PnlTh.sub, b: 0}]
 	if (b.rar != "")
 		pc.segs.Push({t: Format("{:U}", b.rar), c: pc.col ? pc.col : PnlTh.text, b: 1})
 	if (b.mut != "")
 		pc.segs.Push({t: b.mut, c: (b.mutCol >= 0) ? BfReadable(b.mutCol) : PnlTh.text, b: 1})
-	pc.segs.Push({t: b.name, c: pc.col ? pc.col : PnlTh.text, b: 1})
+	pc.segs.Push({t: shown, c: pc.col ? pc.col : PnlTh.text, b: (b.name != "")})
 	if (b.kg != "")
 		pc.segs.Push({t: "· " . b.kg . " kg", c: PnlTh.muted, b: 0})
 	BfLog("Catch: " . pc.text . "  (" . BfReadTry . " read" . (BfReadTry = 1 ? "" : "s") . (b.q > 0 ? ", closest list match" : "") . (b.col >= 0 ? Format(", colour #{:06X}", b.col) : "") . ")")
@@ -22066,6 +22106,10 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.5.3", ["The catch sentence is rebuilt from word positions, so a name the text reader splits off onto its own line is no longer lost (""Heavefily"" -> Heavenly Flying Pufferfish)"
+	, "The weight is found even when it lands on a separate line"
+	, "Word fragments (""erfish"") no longer snap to the wrong fish, and fish whose rarity colour clearly differs are ruled out"
+	, "A fish no read can identify is logged as ""name not readable"" instead of a misspelling"]])
 VersionNotes.Push(["BlueFisch 1.5.2", ["Fixed 1.5.1 not starting (""illegal character"" error at line 22070)"
 	, "Every release is now checked for load errors before it is published"]])
 VersionNotes.Push(["BlueFisch 1.5.1", ["Catch pop-ups are read up to 4 times (colour and inverted grey) and the best match with the fish list is kept"
