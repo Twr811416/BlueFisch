@@ -4344,7 +4344,11 @@ BfCastAdjLoad() {
 	global DataDir, BfTuneOn
 	if (!BfTuneOn)
 		return 0
-	IniRead, a, %DataDir%\Tuning.ini, % BfCastKey(), Adj, 0
+	key := BfCastKey()
+	IniRead, a, %DataDir%\Tuning.ini, %key%, Adj, %A_Space%
+	; a rod seen for the first time starts from what was learned while rods could not be read
+	if (a = "" and key != "cast_any")
+		IniRead, a, %DataDir%\Tuning.ini, cast_any, Adj, 0
 	return BfTuneNum(a, 0, -15, 15)
 }
 
@@ -6066,24 +6070,26 @@ LV_ModifyCol(1, 78), LV_ModifyCol(2, 58), LV_ModifyCol(3, 140), LV_ModifyCol(4, 
 LV_ModifyCol(6, "50 Float"), LV_ModifyCol(7, 58), LV_ModifyCol(8, 90)
 ; ---- Rod tuning ----
 Gui, Font, s9 Norm c%ColorText%, Segoe UI
-Gui, Add, DropDownList, x%CARDX% y166 w%CARDW% h300 vLogsTuneRod gLogsTunePick HwndhLogsTuneRod
+LgDdW := CARDW - 3 * 84
+Gui, Add, DropDownList, x%CARDX% y166 w%LgDdW% h300 vLogsTuneRod gLogsTunePick HwndhLogsTuneRod
 LogsTuneCtrls.Push(hLogsTuneRod)
 ThemedCtrls.Push(hLogsTuneRod)
-Gui, Add, Text, x%CARDX% y200 w%CARDW% h276 +0xE HwndhLogsTunePic
+SendMessage, 0x160, % Round(CARDW * A_ScreenDPI / 96), 0, , ahk_id %hLogsTuneRod%   ; CB_SETDROPPEDWIDTH: the open list shows whole names
+Gui, Add, Text, x%CARDX% y200 w%CARDW% h306 +0xE HwndhLogsTunePic
 LogsTuneCtrls.Push(hLogsTunePic)
 Gui, Font, s9 Bold c%ColorAccent%, Segoe UI
-Gui, Add, Text, x%CARDX% y484 w170 h26 Center +0x100 +0x200 gLogsTuneCopy HwndhC, 📋  Copy share code
-LogsTuneCtrls.Push(hC)
-SpecialBrushes[hC] := {brush: hBrushBorder, text: ColorAccentBGR}
-RoundCtrl(hC, 170, 26, 7)
-Gui, Add, Text, x364 y484 w170 h26 Center +0x100 +0x200 gLogsTunePaste HwndhC, 📥  Paste a code
-LogsTuneCtrls.Push(hC)
-SpecialBrushes[hC] := {brush: hBrushBorder, text: ColorAccentBGR}
-RoundCtrl(hC, 170, 26, 7)
-Gui, Add, Text, x574 y484 w170 h26 Center +0x100 +0x200 gLogsTuneForget HwndhC, ↺  Forget this rod
-LogsTuneCtrls.Push(hC)
-SpecialBrushes[hC] := {brush: hBrushBorder, text: ColorAccentBGR}
-RoundCtrl(hC, 170, 26, 7)
+LgBx := CARDX + LgDdW + 6
+for LgI, LgB in [["Copy code", "LogsTuneCopy", "Copies this rod's tuning as a share code (BFT1|...)`nto send to a friend or to 816 for the shared presets."]
+	, ["Paste code", "LogsTunePaste", "Replaces what this rod has learned with a share code."]
+	, ["Reset rod", "LogsTuneForget", "Forgets what was learned for this entry;`nit starts again from your profile's values."]]
+	{
+	Gui, Add, Text, % "x" . LgBx . " y165 w78 h26 Center +0x100 +0x200 g" . LgB[2] . " HwndhC", % LgB[1]
+	LogsTuneCtrls.Push(hC)
+	SpecialBrushes[hC] := {brush: hBrushBorder, text: (LgI = 3) ? ColorMutedBGR : ColorAccentBGR}
+	RoundCtrl(hC, 78, 26, 7)
+	IconTips[hC] := LgB[3]
+	LgBx += 84
+	}
 Gui, Font, s9 Norm c%ColorMuted%, Segoe UI
 if (!LogsTab)
 	LogsTab := "Stats"
@@ -6594,11 +6600,14 @@ BfTuneEntries() {
 	return out
 }
 
-; Draws the chart for one Tuning.ini section into an HBITMAP of w x h pixels (s = scale,
-;   t = 0..1 how far the bars and line have grown in, for the opening animation).
+; Draws the Rod tuning page for one Tuning.ini section into an HBITMAP of w x h pixels (s = scale,
+;   t = 0..1 eased progress of the opening animation). Fills LgHits with the hover regions.
 BfTuneChart(key, w, h, s, t := 1) {
-	global DataDir, PnlTh, ColorCard
+	global DataDir, PnlTh, ColorCard, LgHits, LgLastV
 	f := DataDir . "\Tuning.ini"
+	LgHits := []
+	if (!IsObject(LgLastV))
+		LgLastV := {}
 	if (!HudGdipStart() or w < 50 or h < 50)
 		return 0
 	pBmp := 0, g := 0
@@ -6612,160 +6621,436 @@ BfTuneChart(key, w, h, s, t := 1) {
 		return 0
 		}
 	DllCall("gdiplus\GdipSetSmoothingMode", "Ptr", g, "Int", 4)
+	DllCall("gdiplus\GdipSetPixelOffsetMode", "Ptr", g, "Int", 4)
 	DllCall("gdiplus\GdipSetTextRenderingHint", "Ptr", g, "Int", 5)
 	bg := 0xFF000000 | ("0x" . ColorCard)
 	DllCall("gdiplus\GdipGraphicsClear", "Ptr", g, "UInt", bg)
-	txt := PnlTh.text, sub := PnlTh.sub, mut := PnlTh.muted, acc := PnlTh.accent, amber := 0xFFF59E0B, green := 0xFF22C55E
-	grid := (PnlTh.muted & 0xFFFFFF) | 0x40000000, track := (PnlTh.muted & 0xFFFFFF) | 0x1C000000
+	BfGGrad(g, 0, 0, w, h * 0.6, 0x0CFFFFFF, 0x00FFFFFF)
+	C := {txt: PnlTh.text, sub: PnlTh.sub, mut: PnlTh.muted, acc: PnlTh.accent, amber: 0xFFF5A524, green: 0xFF2ECC71, tipBg: PnlTh.toastBg}
 	t := Max(0, Min(1, t))
 	if (key = "")
-		{
-		PnlText(g, "Nothing tuned yet", 16 * s, h / 2 - 34 * s, w - 32 * s, 24 * s, 15 * s, txt, 1, 1)
-		PnlText(g, "A rod shows up here after its first fight with`nPrecision or Lines control and Self-tune on (General tab).", 40 * s, h / 2 - 4 * s, w - 80 * s, 44 * s, 11 * s, sub, 0, 1)
-		}
+		BfChartEmpty(g, w, h, s, C)
 	else if (SubStr(key, 1, 5) = "cast_")
-		{
-		; ---- Perfect cast: the learned release correction and where casts stopped ----
-		IniRead, adj, %f%, %key%, Adj, 0
-		IniRead, casts, %f%, %key%, Casts, 0
-		adj := BfTuneNum(adj, 0, -15, 15)
-		PnlText(g, "LEARNED RELEASE CORRECTION", 14 * s, 10 * s, w - 28 * s, 18 * s, 10 * s, sub, 1, 0)
-		cx := w / 2, half := w / 2 - 150 * s, y := 36 * s
-		PnlFillRR(g, cx - half, y + 4 * s, half * 2, 16 * s, 5 * s, track)
-		bw := Min(Abs(adj), 15) / 15 * half * t
-		col := (adj >= 0) ? amber : acc
-		if (Abs(adj) >= 0.1)
-			PnlFillRR(g, (adj >= 0) ? cx : cx - bw, y + 4 * s, Max(bw, 3 * s), 16 * s, 5 * s, col)
-		PnlFillRR(g, cx - 1 * s, y, 2 * s, 24 * s, 1 * s, sub)
-		PnlText(g, "◀ lets go earlier", 10 * s, y + 2 * s, cx - half - 18 * s, 20 * s, 10 * s, acc, 1, 2)
-		PnlText(g, "lets go later ▶", cx + half + 8 * s, y + 2 * s, w - cx - half - 18 * s, 20 * s, 10 * s, amber, 1, 0)
-		PnlText(g, (adj > 0 ? "+" : "") . Round(adj * t, 1) . " points", cx - 80 * s, y + 24 * s, 160 * s, 20 * s, 12 * s, (Abs(adj) >= 0.1) ? col : sub, 1, 1)
-		top := 112 * s, ch := h - top - 30 * s, x0 := 48 * s, x1 := w - 14 * s
-		PnlText(g, "WHERE THE FILL STOPPED  ·  LAST 40 CASTS", 14 * s, top - 22 * s, w - 28 * s, 18 * s, 10 * s, sub, 1, 0)
-		y95 := top + ch - (95.5 - 80) / 30 * ch, y100 := top + ch - (100 - 80) / 30 * ch
-		PnlFillRR(g, x0, y100, x1 - x0, y95 - y100, 2 * s, (green & 0xFFFFFF) | 0x30000000)
-		PnlText(g, "perfect", x1 - 70 * s, y100, 66 * s, y95 - y100, 9 * s, green, 1, 2)
-		DllCall("gdiplus\GdipCreatePen1", "UInt", grid, "Float", 1 * s, "Int", 2, "Ptr*", pen)
-		for i, lv in [80, 90, 100, 110]
-			{
-			gy := top + ch - (lv - 80) / 30 * ch
-			DllCall("gdiplus\GdipDrawLine", "Ptr", g, "Ptr", pen, "Float", x0, "Float", gy, "Float", x1, "Float", gy)
-			PnlText(g, lv . "%", 2 * s, gy - 9 * s, x0 - 8 * s, 18 * s, 9.5 * s, sub, 0, 2)
-			}
-		DllCall("gdiplus\GdipDeletePen", "Ptr", pen)
-		IniRead, hist, %f%, %key%, Hist, %A_Space%
-		pts := StrSplit(Trim(hist, ", "), ",")
-		n := (Trim(hist, ", ") = "") ? 0 : pts.MaxIndex()
-		show := Ceil(n * t)
-		for i, v in pts
-			{
-			if (i > show)
-				break
-			if v is not number
-				continue
-			xx := x0 + (i - 0.5) * (x1 - x0) / Max(n, 1)
-			yy := top + ch - (Max(80, Min(110, v + 0)) - 80) / 30 * ch
-			PnlFillRR(g, xx - 4 * s, yy - 4 * s, 8 * s, 8 * s, 4 * s, (v >= 95.5 and v <= 100.5) ? green : amber)
-			}
-		if (n = 0)
-			PnlText(g, "Dots appear after a few Perfect casts.`nOnly casts where the fill stands still after the release count.", x0, top, x1 - x0, ch, 11 * s, sub, 0, 1)
-		PnlText(g, casts . " casts learned from  ·  green = perfect, amber = off", 14 * s, h - 24 * s, w - 28 * s, 18 * s, 10.5 * s, txt, 0, 0)
-		}
+		BfChartCast(g, f, key, w, h, s, t, C)
 	else
-		{
-		; ---- tuned values against the profile's (diverging bars, % change) ----
-		PnlText(g, "TUNED VALUES  vs  YOUR PROFILE", 14 * s, 10 * s, w - 28 * s, 18 * s, 10 * s, sub, 1, 0)
-		rows := [["Kp", "Kp", "ProfKp", "how hard it corrects"], ["Kd", "Kd", "ProfKd", "how much it damps"], ["Sd", "Sd", "ProfSd", "when it starts braking"]]
-		lw := 170 * s, rw := 150 * s, cx := lw + (w - lw - rw) / 2, half := (w - lw - rw) / 2 - 8 * s
-		y := 36 * s
-		for i, r in rows
-			{
-			IniRead, v, %f%, %key%, % r[2], 0
-			IniRead, pv, %f%, %key%, % r[3], %v%
-			v := BfTuneNum(v, 0, -100, 100), pv := BfTuneNum(pv, v, -100, 100)
-			pct := (pv != 0) ? (v - pv) * 100 / pv : 0
-			bw := Min(Abs(pct), 50) / 50 * half * t
-			col := (pct >= 0) ? acc : amber
-			PnlText(g, r[1], 14 * s, y, 40 * s, 24 * s, 13 * s, txt, 1, 0)
-			PnlText(g, r[4], 50 * s, y + 1 * s, lw - 52 * s, 24 * s, 10 * s, sub, 0, 0)
-			PnlFillRR(g, cx - half, y + 5 * s, half * 2, 14 * s, 5 * s, track)
-			if (Abs(pct) >= 0.5)
-				PnlFillRR(g, (pct >= 0) ? cx : cx - bw, y + 5 * s, Max(bw, 3 * s), 14 * s, 5 * s, col)
-			PnlFillRR(g, cx - 1 * s, y + 1 * s, 2 * s, 22 * s, 1 * s, sub)
-			PnlText(g, Round(pv, 2) . " → " . Round(v, 2) . "  " . (pct >= 0 ? "+" : "") . Round(pct * t) . "%", w - rw, y, rw - 12 * s, 24 * s, 11 * s, (Abs(pct) >= 0.5) ? col : sub, 1, 2)
-			y += 28 * s
-			}
-		PnlText(g, "◀ lowered", cx - half, y - 4 * s, half - 8 * s, 16 * s, 9.5 * s, amber, 1, 2)
-		PnlText(g, "raised ▶", cx + 8 * s, y - 4 * s, half, 16 * s, 9.5 * s, acc, 1, 0)
-		; ---- score per fight (line) ----
-		top := y + 34 * s, ch := h - top - 30 * s, x0 := 48 * s, x1 := w - 14 * s
-		PnlText(g, "TIME ON THE FISH  ·  LAST 40 FIGHTS", 14 * s, top - 22 * s, w - 28 * s, 18 * s, 10 * s, sub, 1, 0)
-		DllCall("gdiplus\GdipCreatePen1", "UInt", grid, "Float", 1 * s, "Int", 2, "Ptr*", pen)
-		for i, lv in [50, 75, 100]
-			{
-			gy := top + ch - (lv - 40) / 60 * ch
-			DllCall("gdiplus\GdipDrawLine", "Ptr", g, "Ptr", pen, "Float", x0, "Float", gy, "Float", x1, "Float", gy)
-			PnlText(g, lv . "%", 2 * s, gy - 9 * s, x0 - 8 * s, 18 * s, 9.5 * s, sub, 0, 2)
-			}
-		DllCall("gdiplus\GdipDeletePen", "Ptr", pen)
-		IniRead, hist, %f%, %key%, Hist, %A_Space%
-		pts := []
-		for i, v in StrSplit(Trim(hist, ", "), ",")
-			if v is number
-				pts.Push(v + 0)
-		n := pts.MaxIndex() ? pts.MaxIndex() : 0
-		if (n >= 2)
-			{
-			DllCall("gdiplus\GdipCreatePen1", "UInt", acc, "Float", 2.5 * s, "Int", 2, "Ptr*", pen)
-			DllCall("gdiplus\GdipSetPenLineJoin", "Ptr", pen, "Int", 2)
-			upto := (n - 1) * t + 1
-			px := "", py := ""
-			for i, v in pts
-				{
-				if (i > Ceil(upto))
-					break
-				xx := x0 + (i - 1) * (x1 - x0) / (n - 1)
-				yy := top + ch - (Max(40, Min(100, v)) - 40) / 60 * ch
-				if (i > upto and px != "")
-					{
-					fr := upto - (i - 1)
-					xx := px + (xx - px) * fr, yy := py + (yy - py) * fr
-					}
-				if (px != "")
-					DllCall("gdiplus\GdipDrawLine", "Ptr", g, "Ptr", pen, "Float", px, "Float", py, "Float", xx, "Float", yy)
-				px := xx, py := yy
-				}
-			DllCall("gdiplus\GdipDeletePen", "Ptr", pen)
-			PnlFillRR(g, px - 4 * s, py - 4 * s, 8 * s, 8 * s, 4 * s, acc)
-			if (t >= 1)
-				PnlText(g, "now " . Round(pts[n]) . "%", px - 90 * s, (py > top + 20 * s) ? py - 22 * s : py + 6 * s, 84 * s, 18 * s, 10.5 * s, acc, 1, 2)
-			}
-		else
-			PnlText(g, "The line starts after 2 fights with this rod.", x0, top, x1 - x0, ch, 11 * s, sub, 0, 1)
-		IniRead, fights, %f%, %key%, Fights, 0
-		IniRead, sc, %f%, %key%, Score, 0
-		IniRead, cOn, %f%, %key%, CandOn, 0
-		IniRead, dKp, %f%, %key%, dKp, 0.05
-		IniRead, dKd, %f%, %key%, dKd, 0.05
-		IniRead, dSd, %f%, %key%, dSd, 0.3
-		sc := BfTuneNum(sc, 0, 0, 1)
-		if (cOn = 1)
-			state := "● testing a small change", sCol := amber
-		else if (dKp <= 0.0101 and dKd <= 0.0101 and dSd <= 0.0501)
-			state := "● settled", sCol := green
-		else if (sc >= 0.97)
-			state := "● as good as it gets", sCol := green
-		else
-			state := "● learning", sCol := acc
-		ft := fights . " fight" . (fights = 1 ? "" : "s") . "  ·  " . Round(sc * 100) . "% on the fish on average"
-		PnlText(g, ft, 14 * s, h - 24 * s, w - 200 * s, 18 * s, 10.5 * s, txt, 0, 0)
-		PnlText(g, state, w - 200 * s, h - 24 * s, 186 * s, 18 * s, 10.5 * s, sCol, 1, 2)
-		}
+		BfChartRod(g, f, key, w, h, s, t, C)
 	hbm := 0
 	DllCall("gdiplus\GdipCreateHBITMAPFromBitmap", "Ptr", pBmp, "Ptr*", hbm, "UInt", bg)
 	DllCall("gdiplus\GdipDeleteGraphics", "Ptr", g)
 	DllCall("gdiplus\GdipDisposeImage", "Ptr", pBmp)
 	return hbm
+}
+
+;---- drawing helpers for the Rod tuning page ----
+
+; vertical gradient over a rectangle
+BfGGrad(g, x, y, w, h, c1, c2) {
+	if (w <= 0 or h <= 0)
+		return
+	VarSetCapacity(p1, 8, 0), VarSetCapacity(p2, 8, 0)
+	NumPut(x, p1, 0, "Float"), NumPut(y - 1, p1, 4, "Float")
+	NumPut(x, p2, 0, "Float"), NumPut(y + h + 1, p2, 4, "Float")
+	br := 0
+	DllCall("gdiplus\GdipCreateLineBrush", "Ptr", &p1, "Ptr", &p2, "UInt", c1, "UInt", c2, "Int", 0, "Ptr*", br)
+	DllCall("gdiplus\GdipFillRectangle", "Ptr", g, "Ptr", br, "Float", x, "Float", y, "Float", w, "Float", h)
+	DllCall("gdiplus\GdipDeleteBrush", "Ptr", br)
+}
+
+BfGLine(g, x1, y1, x2, y2, argb, pw, dash := 0) {
+	pen := 0
+	DllCall("gdiplus\GdipCreatePen1", "UInt", argb, "Float", pw, "Int", 2, "Ptr*", pen)
+	if (dash)
+		DllCall("gdiplus\GdipSetPenDashStyle", "Ptr", pen, "Int", 1)
+	DllCall("gdiplus\GdipDrawLine", "Ptr", g, "Ptr", pen, "Float", x1, "Float", y1, "Float", x2, "Float", y2)
+	DllCall("gdiplus\GdipDeletePen", "Ptr", pen)
+}
+
+BfGDot(g, cx, cy, r, argb) {
+	br := 0
+	DllCall("gdiplus\GdipCreateSolidFill", "UInt", argb, "Ptr*", br)
+	DllCall("gdiplus\GdipFillEllipse", "Ptr", g, "Ptr", br, "Float", cx - r, "Float", cy - r, "Float", r * 2, "Float", r * 2)
+	DllCall("gdiplus\GdipDeleteBrush", "Ptr", br)
+}
+
+BfGRing(g, cx, cy, r, argb, pw) {
+	pen := 0
+	DllCall("gdiplus\GdipCreatePen1", "UInt", argb, "Float", pw, "Int", 2, "Ptr*", pen)
+	DllCall("gdiplus\GdipDrawEllipse", "Ptr", g, "Ptr", pen, "Float", cx - r, "Float", cy - r, "Float", r * 2, "Float", r * 2)
+	DllCall("gdiplus\GdipDeletePen", "Ptr", pen)
+}
+
+BfGStrokeRR(g, x, y, w, h, r, argb, pw) {
+	pth := PnlPath(x, y, w, h, r)
+	pen := 0
+	DllCall("gdiplus\GdipCreatePen1", "UInt", argb, "Float", pw, "Int", 2, "Ptr*", pen)
+	DllCall("gdiplus\GdipDrawPath", "Ptr", g, "Ptr", pen, "Ptr", pth)
+	DllCall("gdiplus\GdipDeletePen", "Ptr", pen)
+	DllCall("gdiplus\GdipDeletePath", "Ptr", pth)
+}
+
+; a raised panel: faint fill, hairline edge, a lighter top edge
+BfGPanel(g, x, y, w, h, s) {
+	PnlFillRR(g, x, y, w, h, 10 * s, 0x0AFFFFFF)
+	BfGStrokeRR(g, x + 0.5, y + 0.5, w - 1, h - 1, 10 * s, 0x16FFFFFF, 1)
+	BfGLine(g, x + 12 * s, y + 1, x + w - 12 * s, y + 1, 0x14FFFFFF, 1)
+}
+
+; width of a line of text (drawn invisibly to measure it)
+BfGTextW(g, txt, px, bold) {
+	return PnlText(g, txt, 0, 0, 4000, px * 2, px, 0x00FFFFFF, bold, 0, true)
+}
+
+; a rounded label, right edge at xr; dot = a small status light in front
+BfGPill(g, xr, y, txt, col, s, hh := 22, dot := false) {
+	tw := BfGTextW(g, txt, 9.5 * s, 1)
+	pw := tw + (dot ? 30 : 18) * s
+	x := xr - pw
+	PnlFillRR(g, x, y, pw, hh, hh / 2, (col & 0xFFFFFF) | 0x24000000)
+	BfGStrokeRR(g, x + 0.5, y + 0.5, pw - 1, hh - 1, hh / 2, (col & 0xFFFFFF) | 0x40000000, 1)
+	if (dot)
+		{
+		BfGDot(g, x + 13 * s, y + hh / 2, 5 * s, (col & 0xFFFFFF) | 0x40000000)
+		BfGDot(g, x + 13 * s, y + hh / 2, 2.6 * s, col)
+		}
+	PnlText(g, txt, x + (dot ? 22 : 9) * s, y, tw + 4 * s, hh, 9.5 * s, col, 1, 0)
+	return pw
+}
+
+; small circled "i" that marks something you can hover for an explanation
+BfGInfo(g, cx, cy, r, col, s) {
+	BfGRing(g, cx, cy, r, col, 1.2 * s)
+	PnlText(g, "i", cx - r, cy - r, r * 2, r * 2, 8 * s, col, 1, 1)
+}
+
+; a hover card with a soft shadow; lines = [[text, px, colour, bold], ...]; anchored under (ax, ay)
+BfGTip(g, ax, ay, lines, s, W, H, C) {
+	pad := 12 * s, tw := 0, th := 0
+	for i, ln in lines
+		{
+		if (ln[1] != "")
+			tw := Max(tw, BfGTextW(g, ln[1], ln[2] * s, ln[4]))
+		th += ln[2] * s * 1.6
+		}
+	bw := tw + pad * 2 + 4 * s, bh := th + pad * 2 - 4 * s
+	x := Max(6 * s, Min(ax, W - bw - 6 * s))
+	y := (ay + bh + 6 * s <= H) ? ay : Max(6 * s, ay - bh - 34 * s)
+	PnlFillRR(g, x - 2 * s, y + 1 * s, bw + 4 * s, bh + 6 * s, 12 * s, 0x22000000)
+	PnlFillRR(g, x, y + 3 * s, bw, bh, 10 * s, 0x48000000)
+	PnlFillRR(g, x, y, bw, bh, 10 * s, (C.tipBg & 0xFFFFFF) | 0xFA000000)
+	BfGStrokeRR(g, x + 0.5, y + 0.5, bw - 1, bh - 1, 10 * s, (C.acc & 0xFFFFFF) | 0x55000000, 1)
+	yy := y + pad - 2 * s
+	for i, ln in lines
+		{
+		lh := ln[2] * s * 1.6
+		if (ln[1] != "")
+			PnlText(g, ln[1], x + pad, yy, bw - pad * 2 + 4 * s, lh, ln[2] * s, ln[3], ln[4], 0)
+		yy += lh
+		}
+}
+
+BfFmt2(v) {
+	return Format("{:.2f}", v)
+}
+
+; the value shown while the page animates: from what was on screen towards the stored value
+BfChartTween(id, target, t) {
+	global LgFromV, LgLastV
+	from := (IsObject(LgFromV) and LgFromV.HasKey(id)) ? LgFromV[id] : 0
+	v := from + (target - from) * t
+	LgLastV[id] := v
+	return v
+}
+
+BfChartEmpty(g, w, h, s, C) {
+	cx := w / 2, cy := h / 2 - 34 * s
+	BfGDot(g, cx, cy, 26 * s, (C.acc & 0xFFFFFF) | 0x1A000000)
+	BfGRing(g, cx, cy, 26 * s, (C.acc & 0xFFFFFF) | 0x55000000, 1.5 * s)
+	BfGLine(g, cx - 13 * s, cy + 8 * s, cx - 4 * s, cy - 2 * s, C.acc, 2.4 * s)
+	BfGLine(g, cx - 4 * s, cy - 2 * s, cx + 3 * s, cy + 4 * s, C.acc, 2.4 * s)
+	BfGLine(g, cx + 3 * s, cy + 4 * s, cx + 13 * s, cy - 9 * s, C.acc, 2.4 * s)
+	PnlText(g, "No tuning data yet", 0, cy + 36 * s, w, 24 * s, 15 * s, C.txt, 1, 1)
+	PnlText(g, "Rods appear here after their first fight with Precision or Lines control", 0, cy + 62 * s, w, 18 * s, 10.5 * s, C.sub, 0, 1)
+	PnlText(g, "and Self-tune switched on (General tab).", 0, cy + 80 * s, w, 18 * s, 10.5 * s, C.sub, 0, 1)
+}
+
+; ---- steering: Kp / Kd / Sd against the profile, and time on the fish per fight ----
+BfChartRod(g, f, key, w, h, s, t, C) {
+	global LgHits, LgHoverId
+	static info := {Kp: ["Proportional gain", "How hard the bar is pushed toward the fish, in", "proportion to how far away the fish is. Higher reacts", "faster but overshoots more easily."]
+		, Kd: ["Derivative gain", "Damping. Pushes against the bar's own speed so it", "settles on the fish instead of bouncing past it.", "Higher is steadier but slower to respond."]
+		, Sd: ["Stopping distance", "How far ahead of the fish the bar starts braking,", "scaled by how fast it is moving. Higher brakes", "earlier; lower runs in closer before slowing."]}
+	IniRead, nm, %f%, %key%, Name, Unknown rod
+	IniRead, en, %f%, %key%, Ench, %A_Space%
+	IniRead, bp, %f%, %key%, BarPct, %A_Space%
+	IniRead, fights, %f%, %key%, Fights, 0
+	IniRead, sc, %f%, %key%, Score, 0
+	IniRead, cOn, %f%, %key%, CandOn, 0
+	IniRead, twp, %f%, %key%, TwP, 0
+	IniRead, twh, %f%, %key%, TwPh, 0
+	fights := BfTuneNum(fights, 0, 0, 1000000), sc := BfTuneNum(sc, 0, 0, 1)
+	stp := {}
+	for i, k in ["Kp", "Kd", "Sd"]
+		{
+		IniRead, v, %f%, %key%, d%k%, % (k = "Sd") ? 0.3 : 0.05
+		stp[k] := BfTuneNum(v, (k = "Sd") ? 0.3 : 0.05, 0, 10)
+		}
+	if (cOn = 1)
+		{
+		pn := ["KP", "KD", "SD"]
+		status := "TESTING " . pn[Mod(Round(BfTuneNum(twp, 0, 0, 1000000)), 3) + 1] . (twh = 1 ? " −" : " +"), sCol := C.amber
+		}
+	else if (stp.Kp <= 0.0101 and stp.Kd <= 0.0101 and stp.Sd <= 0.0501)
+		status := "CONVERGED", sCol := C.green
+	else if (fights < 3)
+		status := "WARMING UP", sCol := C.sub
+	else
+		status := "LEARNING", sCol := C.acc
+	; header
+	pw := BfGPill(g, w - 16 * s, 16 * s, status, sCol, s, 24 * s, true)
+	PnlText(g, nm, 16 * s, 9 * s, w - pw - 44 * s, 26 * s, 15 * s, C.txt, 1, 0)
+	meta := (en != "" ? en . "    ·    " : "") . (bp != "" ? "Bar " . bp . "%    ·    " : "") . fights . (fights = 1 ? " fight" : " fights")
+	PnlText(g, meta, 16 * s, 35 * s, w - pw - 44 * s, 18 * s, 10 * s, C.sub, 0, 0)
+	py := 62 * s, ph := h - py - 12 * s, lx := 12 * s, lw := Round((w - 36 * s) * 0.48), rx := lx + lw + 12 * s, rw := w - rx - 12 * s
+	BfGPanel(g, lx, py, lw, ph, s)
+	BfGPanel(g, rx, py, rw, ph, s)
+	tip := ""
+	; ---- left: gains ----
+	PnlText(g, "STEERING GAINS", lx + 14 * s, py + 10 * s, lw - 28 * s, 16 * s, 9 * s, C.sub, 1, 0)
+	PnlText(g, "change from profile", lx + 14 * s, py + 10 * s, lw - 28 * s, 16 * s, 9 * s, C.mut, 0, 2)
+	rh := (ph - 36 * s) / 3, ry := py + 36 * s
+	for i, k in ["Kp", "Kd", "Sd"]
+		{
+		IniRead, v, %f%, %key%, %k%, 0
+		IniRead, pv, %f%, %key%, Prof%k%, %v%
+		v := BfTuneNum(v, 0, -100, 100), pv := BfTuneNum(pv, v, -100, 100)
+		pct := (pv != 0) ? (v - pv) * 100 / pv : 0
+		shown := BfChartTween("r" . i, pct, t)
+		hov := (LgHoverId = "row" . i)
+		x0 := lx + 14 * s, x1 := lx + lw - 14 * s
+		if (hov)
+			PnlFillRR(g, lx + 5 * s, ry - 6 * s, lw - 10 * s, rh - 2 * s, 8 * s, 0x0EFFFFFF)
+		PnlFillRR(g, x0, ry, 30 * s, 20 * s, 6 * s, (C.acc & 0xFFFFFF) | (hov ? 0x60000000 : 0x2A000000))
+		PnlText(g, k, x0, ry, 30 * s, 20 * s, 10.5 * s, hov ? C.txt : C.acc, 1, 1)
+		nw := PnlText(g, info[k][1], x0 + 40 * s, ry, lw - 150 * s, 20 * s, 11 * s, C.txt, 0, 0, true)
+		BfGInfo(g, x0 + 40 * s + nw + 9 * s, ry + 10 * s, 6 * s, hov ? C.acc : C.mut, s)
+		dc := (Abs(pct) < 0.5) ? C.sub : ((pct > 0) ? C.acc : C.amber)
+		dt := (Abs(pct) < 0.5) ? "±0%" : ((shown >= 0 ? "+" : "−") . Abs(Round(shown)) . "%")
+		BfGPill(g, x1, ry, dt, dc, s, 20 * s)
+		ty := ry + 29 * s, cx := (x0 + x1) / 2, half := (x1 - x0) / 2
+		PnlFillRR(g, x0, ty, x1 - x0, 6 * s, 3 * s, 0x16FFFFFF)
+		bw := Min(Abs(shown), 50) / 50 * half
+		if (bw >= 1)
+			PnlFillRR(g, (shown >= 0) ? cx : cx - bw, ty, bw, 6 * s, 3 * s, dc)
+		PnlFillRR(g, cx - 1 * s, ty - 3 * s, 2 * s, 12 * s, 1 * s, C.sub)
+		PnlText(g, "Profile  " . BfFmt2(pv), x0, ty + 10 * s, half, 16 * s, 9.5 * s, C.mut, 0, 0)
+		PnlText(g, "Tuned  " . BfFmt2(v), cx, ty + 10 * s, half, 16 * s, 9.5 * s, C.txt, 1, 2)
+		LgHits.Push({x: lx, y: ry - 6 * s, w: lw, h: rh - 2 * s, id: "row" . i})
+		if (hov)
+			tip := {x: x0, y: ry + 26 * s, lines: [[k . "   ·   " . info[k][1], 11, C.txt, 1], [info[k][2], 10, C.sub, 0], [info[k][3], 10, C.sub, 0], [info[k][4], 10, C.sub, 0], ["", 4, 0, 0]
+				, ["Profile " . BfFmt2(pv) . "   →   tuned " . BfFmt2(v) . "     Twiddle step ±" . Round(stp[k], 3), 9.5, C.acc, 1]]}
+		ry += rh
+		}
+	; ---- right: time on the fish ----
+	PnlText(g, "TIME ON FISH", rx + 14 * s, py + 10 * s, rw - 28 * s, 16 * s, 9 * s, C.sub, 1, 0)
+	PnlText(g, "last 40 fights", rx + 14 * s, py + 10 * s, rw - 28 * s, 16 * s, 9 * s, C.mut, 0, 2)
+	IniRead, hist, %f%, %key%, Hist, %A_Space%
+	pts := []
+	for i, v in StrSplit(Trim(hist, ", "), ",")
+		if v is number
+			pts.Push(Max(0, Min(100, v + 0)))
+	n := pts.MaxIndex() ? pts.MaxIndex() : 0
+	mean := 0
+	for i, v in pts
+		mean += v
+	mean := n ? mean / n : sc * 100
+	kw := PnlText(g, Format("{:.1f}", BfChartTween("mean", mean, t)) . "%", rx + 14 * s, py + 28 * s, 140 * s, 32 * s, 21 * s, C.txt, 1, 0, true)
+	if (n >= 6)
+		{
+		a := 0, b := 0
+		Loop, 3
+			a += pts[A_Index], b += pts[n - 3 + A_Index]
+		tr := (b - a) / 3
+		PnlText(g, (tr >= 0 ? "▲ " : "▼ ") . Format("{:.1f}", Abs(tr)), rx + 22 * s + kw, py + 36 * s, 80 * s, 18 * s, 10 * s, (tr >= 0) ? C.green : C.amber, 1, 0)
+		}
+	PnlText(g, "average share of the fight the fish stayed in the bar", rx + 14 * s, py + 60 * s, rw - 28 * s, 16 * s, 9 * s, C.mut, 0, 0)
+	x0 := rx + 40 * s, x1 := rx + rw - 16 * s, top := py + 88 * s, bot := py + ph - 24 * s
+	for i, lv in [50, 75, 100]
+		{
+		gy := bot - (lv - 40) / 60 * (bot - top)
+		BfGLine(g, x0, gy, x1, gy, 0x1AFFFFFF, 1, 1)
+		PnlText(g, lv . "%", rx + 4 * s, gy - 8 * s, x0 - rx - 10 * s, 16 * s, 9 * s, C.mut, 0, 2)
+		}
+	if (n >= 2)
+		{
+		VarSetCapacity(P, n * 8, 0)
+		dx := (x1 - x0) / (n - 1)
+		for i, v in pts
+			{
+			NumPut(x0 + (i - 1) * dx, P, (i - 1) * 8, "Float")
+			NumPut(bot - (Max(40, v) - 40) / 60 * (bot - top), P, (i - 1) * 8 + 4, "Float")
+			}
+		; reveal left to right
+		DllCall("gdiplus\GdipSetClipRect", "Ptr", g, "Float", x0 - 8 * s, "Float", top - 12 * s, "Float", (x1 - x0) * t + 16 * s, "Float", bot - top + 24 * s, "Int", 0)
+		pth := 0
+		DllCall("gdiplus\GdipCreatePath", "Int", 0, "Ptr*", pth)
+		DllCall("gdiplus\GdipAddPathCurve2", "Ptr", pth, "Ptr", &P, "Int", n, "Float", 0.35)
+		DllCall("gdiplus\GdipAddPathLine", "Ptr", pth, "Float", x1, "Float", NumGet(P, (n - 1) * 8 + 4, "Float"), "Float", x1, "Float", bot)
+		DllCall("gdiplus\GdipAddPathLine", "Ptr", pth, "Float", x1, "Float", bot, "Float", x0, "Float", bot)
+		DllCall("gdiplus\GdipClosePathFigure", "Ptr", pth)
+		VarSetCapacity(q1, 8, 0), VarSetCapacity(q2, 8, 0)
+		NumPut(x0, q1, 0, "Float"), NumPut(top - 1, q1, 4, "Float"), NumPut(x0, q2, 0, "Float"), NumPut(bot + 1, q2, 4, "Float")
+		br := 0
+		DllCall("gdiplus\GdipCreateLineBrush", "Ptr", &q1, "Ptr", &q2, "UInt", (C.acc & 0xFFFFFF) | 0x55000000, "UInt", C.acc & 0xFFFFFF, "Int", 0, "Ptr*", br)
+		DllCall("gdiplus\GdipFillPath", "Ptr", g, "Ptr", br, "Ptr", pth)
+		DllCall("gdiplus\GdipDeleteBrush", "Ptr", br)
+		DllCall("gdiplus\GdipDeletePath", "Ptr", pth)
+		pen := 0
+		DllCall("gdiplus\GdipCreatePen1", "UInt", C.acc, "Float", 2.2 * s, "Int", 2, "Ptr*", pen)
+		DllCall("gdiplus\GdipSetPenLineJoin", "Ptr", pen, "Int", 2)
+		DllCall("gdiplus\GdipDrawCurve2", "Ptr", g, "Ptr", pen, "Ptr", &P, "Int", n, "Float", 0.35)
+		DllCall("gdiplus\GdipDeletePen", "Ptr", pen)
+		DllCall("gdiplus\GdipResetClip", "Ptr", g)
+		hp := 0
+		for i, v in pts
+			{
+			LgHits.Push({x: x0 + (i - 1.5) * dx, y: top - 10 * s, w: dx, h: bot - top + 20 * s, id: "pt" . i})
+			if (LgHoverId = "pt" . i)
+				hp := i
+			}
+		if (t >= 1)
+			{
+			lxp := NumGet(P, (n - 1) * 8, "Float"), lyp := NumGet(P, (n - 1) * 8 + 4, "Float")
+			BfGDot(g, lxp, lyp, 7 * s, (C.acc & 0xFFFFFF) | 0x3A000000)
+			BfGDot(g, lxp, lyp, 3.5 * s, C.acc)
+			if (hp)
+				{
+				hx := NumGet(P, (hp - 1) * 8, "Float"), hy := NumGet(P, (hp - 1) * 8 + 4, "Float")
+				BfGLine(g, hx, top - 4 * s, hx, bot, (C.txt & 0xFFFFFF) | 0x40000000, 1, 1)
+				BfGDot(g, hx, hy, 6 * s, C.tipBg | 0xFF000000)
+				BfGRing(g, hx, hy, 5 * s, C.acc, 2 * s)
+				tip := {x: hx - 60 * s, y: hy + 14 * s, lines: [["Fight " . hp . " of " . n, 10.5, C.txt, 1], [Round(pts[hp]) . "% of the time on the fish", 10, C.sub, 0]]}
+				}
+			}
+		PnlText(g, "oldest", x0, bot + 4 * s, 80 * s, 16 * s, 8.5 * s, C.mut, 0, 0)
+		PnlText(g, "latest", x1 - 80 * s, bot + 4 * s, 80 * s, 16 * s, 8.5 * s, C.mut, 0, 2)
+		}
+	else
+		PnlText(g, "The curve starts after 2 fights.", x0, top, x1 - x0, bot - top, 10.5 * s, C.sub, 0, 1)
+	if (IsObject(tip))
+		BfGTip(g, tip.x, tip.y, tip.lines, s, w, h, C)
+}
+
+; ---- Perfect cast: learned release correction, and where the fill stopped ----
+BfChartCast(g, f, key, w, h, s, t, C) {
+	global LgHits, LgHoverId
+	IniRead, adj, %f%, %key%, Adj, 0
+	IniRead, casts, %f%, %key%, Casts, 0
+	IniRead, nm, %f%, %key%, Name, %A_Space%
+	IniRead, hist, %f%, %key%, Hist, %A_Space%
+	adj := BfTuneNum(adj, 0, -15, 15), casts := BfTuneNum(casts, 0, 0, 1000000)
+	nm := RegExReplace(nm, " - Perfect cast$")
+	pts := []
+	for i, v in StrSplit(Trim(hist, ", "), ",")
+		if v is number
+			pts.Push(v + 0)
+	n := pts.MaxIndex() ? pts.MaxIndex() : 0
+	inB := 0, last := 0
+	for i, v in pts
+		if (v >= 95.5 and v <= 100.5)
+			inB += 1, last += (i > n - 5) ? 1 : 0
+	if (casts = 0)
+		status := "NO DATA", sCol := C.sub
+	else if (n >= 5 and last >= 4)
+		status := "ON TARGET", sCol := C.green
+	else
+		status := "LEARNING", sCol := C.acc
+	pw := BfGPill(g, w - 16 * s, 16 * s, status, sCol, s, 24 * s, true)
+	PnlText(g, "Perfect cast", 16 * s, 9 * s, w - pw - 44 * s, 26 * s, 15 * s, C.txt, 1, 0)
+	PnlText(g, (nm != "" ? nm : "Any rod") . "    ·    " . casts . (casts = 1 ? " cast" : " casts") . " learned from", 16 * s, 35 * s, w - pw - 44 * s, 18 * s, 10 * s, C.sub, 0, 0)
+	py := 62 * s, ph := h - py - 12 * s, lx := 12 * s, lw := Round((w - 36 * s) * 0.48), rx := lx + lw + 12 * s, rw := w - rx - 12 * s
+	BfGPanel(g, lx, py, lw, ph, s)
+	BfGPanel(g, rx, py, rw, ph, s)
+	tip := ""
+	; ---- left: the correction ----
+	hov := (LgHoverId = "corr")
+	if (hov)
+		PnlFillRR(g, lx + 5 * s, py + 5 * s, lw - 10 * s, ph - 10 * s, 8 * s, 0x0AFFFFFF)
+	tw := PnlText(g, "RELEASE CORRECTION", lx + 14 * s, py + 10 * s, lw - 28 * s, 16 * s, 9 * s, C.sub, 1, 0, true)
+	BfGInfo(g, lx + 14 * s + tw + 9 * s, py + 18 * s, 6 * s, hov ? C.acc : C.mut, s)
+	LgHits.Push({x: lx, y: py, w: lw, h: ph, id: "corr"})
+	shown := BfChartTween("c", adj, t)
+	vc := (Abs(adj) < 0.1) ? C.txt : ((adj > 0) ? C.amber : C.acc)
+	vw := PnlText(g, (shown > 0.05 ? "+" : "") . Format("{:.1f}", shown), lx + 14 * s, py + 34 * s, 140 * s, 40 * s, 26 * s, vc, 1, 0, true)
+	PnlText(g, "points", lx + 20 * s + vw, py + 48 * s, 80 * s, 18 * s, 10 * s, C.sub, 0, 0)
+	PnlText(g, (Abs(adj) < 0.1) ? "No correction needed for this rod" : ((adj > 0) ? "Lets go earlier than the bar predicts" : "Lets go later than the bar predicts"), lx + 14 * s, py + 78 * s, lw - 28 * s, 18 * s, 10 * s, C.sub, 0, 0)
+	x0 := lx + 22 * s, x1 := lx + lw - 22 * s, cx := (x0 + x1) / 2, gy := py + 128 * s
+	PnlFillRR(g, x0, gy, x1 - x0, 8 * s, 4 * s, 0x16FFFFFF)
+	for i, tv in [-15, -10, -5, 0, 5, 10, 15]
+		{
+		tx := cx + tv / 15 * (x1 - x0) / 2
+		BfGLine(g, tx, gy + 12 * s, tx, gy + 16 * s, 0x40FFFFFF, 1)
+		PnlText(g, (tv > 0 ? "+" : "") . tv, tx - 16 * s, gy + 17 * s, 32 * s, 14 * s, 8.5 * s, C.mut, 0, 1)
+		}
+	mx := cx + Max(-15, Min(15, shown)) / 15 * (x1 - x0) / 2
+	if (Abs(mx - cx) >= 1)
+		PnlFillRR(g, Min(cx, mx), gy, Abs(mx - cx), 8 * s, 4 * s, (vc & 0xFFFFFF) | 0xB0000000)
+	BfGDot(g, mx, gy + 4 * s, 10 * s, (vc & 0xFFFFFF) | 0x30000000)
+	BfGDot(g, mx, gy + 4 * s, 6 * s, vc)
+	PnlText(g, "◀ later", x0, gy + 34 * s, 100 * s, 16 * s, 9 * s, C.acc, 1, 0)
+	PnlText(g, "earlier ▶", x1 - 100 * s, gy + 34 * s, 100 * s, 16 * s, 9 * s, C.amber, 1, 2)
+	if (hov)
+		tip := {x: lx + 14 * s, y: py + 32 * s, lines: [["Release correction", 11, C.txt, 1]
+			, ["Learned per rod from where the fill stands right after", 10, C.sub, 0]
+			, ["the release: above 100% it let go late, below 95.5% early.", 10, C.sub, 0]
+			, ["Half of each miss is corrected, at most ±15 points.", 10, C.sub, 0], ["", 4, 0, 0]
+			, ["Release timing on the Cast tab still adds on top.", 9.5, C.acc, 1]]}
+	; ---- right: stop points ----
+	PnlText(g, "WHERE THE FILL STOPPED", rx + 14 * s, py + 10 * s, rw - 28 * s, 16 * s, 9 * s, C.sub, 1, 0)
+	PnlText(g, "last 40 casts", rx + 14 * s, py + 10 * s, rw - 28 * s, 16 * s, 9 * s, C.mut, 0, 2)
+	kw := PnlText(g, inB . " / " . n, rx + 14 * s, py + 28 * s, 140 * s, 32 * s, 21 * s, C.txt, 1, 0, true)
+	PnlText(g, "on target", rx + 22 * s + kw, py + 38 * s, 100 * s, 18 * s, 10 * s, C.sub, 0, 0)
+	PnlText(g, "fill level the moment the cast went out", rx + 14 * s, py + 60 * s, rw - 28 * s, 16 * s, 9 * s, C.mut, 0, 0)
+	x0 := rx + 40 * s, x1 := rx + rw - 16 * s, top := py + 88 * s, bot := py + ph - 24 * s
+	y100 := bot - (100.5 - 80) / 30 * (bot - top), y95 := bot - (95.5 - 80) / 30 * (bot - top)
+	PnlFillRR(g, x0, y100, x1 - x0, y95 - y100, 3 * s, (C.green & 0xFFFFFF) | 0x1E000000)
+	BfGLine(g, x0, y100, x1, y100, (C.green & 0xFFFFFF) | 0x50000000, 1, 1)
+	BfGLine(g, x0, y95, x1, y95, (C.green & 0xFFFFFF) | 0x50000000, 1, 1)
+	for i, lv in [80, 90, 110]
+		{
+		gy := bot - (lv - 80) / 30 * (bot - top)
+		BfGLine(g, x0, gy, x1, gy, 0x1AFFFFFF, 1, 1)
+		PnlText(g, lv . "%", rx + 4 * s, gy - 8 * s, x0 - rx - 10 * s, 16 * s, 9 * s, C.mut, 0, 2)
+		}
+	PnlText(g, "target", rx + 4 * s, (y100 + y95) / 2 - 8 * s, x0 - rx - 10 * s, 16 * s, 8.5 * s, C.green, 1, 2)
+	hp := 0
+	if (n)
+		{
+		dx := (x1 - x0) / n
+		show := Ceil(n * t)
+		for i, v in pts
+			{
+			xx := x0 + (i - 0.5) * dx, yy := bot - (Max(80, Min(110, v)) - 80) / 30 * (bot - top)
+			LgHits.Push({x: xx - dx / 2, y: top - 10 * s, w: dx, h: bot - top + 20 * s, id: "cp" . i})
+			if (i > show)
+				continue
+			ok := (v >= 95.5 and v <= 100.5)
+			col := ok ? C.green : C.amber
+			if (LgHoverId = "cp" . i)
+				{
+				hp := i
+				BfGLine(g, xx, top - 4 * s, xx, bot, (C.txt & 0xFFFFFF) | 0x40000000, 1, 1)
+				BfGDot(g, xx, yy, 8 * s, (col & 0xFFFFFF) | 0x40000000)
+				}
+			BfGDot(g, xx, yy, 4 * s, col)
+			if (hp = i)
+				tip := {x: xx - 60 * s, y: yy + 14 * s, lines: [["Cast " . i . " of " . n, 10.5, C.txt, 1]
+					, ["Stopped at " . Format("{:.1f}", v) . "%  ·  " . (ok ? "on target" : (v > 100.5 ? "let go late" : "let go early")), 10, ok ? C.green : C.amber, 0]]}
+			}
+		}
+	else
+		PnlText(g, "Dots appear after a few Perfect casts.", x0, top, x1 - x0, bot - top, 10.5 * s, C.sub, 0, 1)
+	if (IsObject(tip))
+		BfGTip(g, tip.x, tip.y, tip.lines, s, w, h, C)
 }
 
 LogsTuneRefresh:
@@ -6801,15 +7086,18 @@ return
 
 ; the chart grows in over about a quarter of a second (ease-out), then stays still
 LogsTuneDraw:
+LgFromV := IsObject(LgLastV) ? LgLastV.Clone() : {}
+LgHoverId := ""
 LgAnimT0 := A_TickCount
 LgAnimP := BfAnimOk() ? 0 : 1
+SetTimer, LogsTuneHoverTick, 40
 gosub, LogsTuneFrame
 if (LgAnimP < 1)
 	SetTimer, LogsTuneAnim, 15
 return
 
 LogsTuneAnim:
-LgAnimP := (A_TickCount - LgAnimT0) / 260
+LgAnimP := (A_TickCount - LgAnimT0) / 320
 if (LgAnimP >= 1 or !hLogsTunePic or !DllCall("IsWindowVisible", "Ptr", hLogsTunePic))
 	{
 	LgAnimP := 1
@@ -6838,6 +7126,34 @@ if (LgOld and LgOld != "FAIL" and LgOld != LgHbm)
 SendMessage, 0x173, 0, 0, , ahk_id %hLogsTunePic%   ; STM_GETIMAGE
 if (ErrorLevel != LgHbm)
 	DllCall("DeleteObject", "Ptr", LgHbm)
+DllCall("UpdateWindow", "Ptr", hLogsTunePic)   ; paint now, not whenever the queue gets to it
+return
+
+; hover: which part of the page is under the mouse; redrawn only when that changes
+LogsTuneHoverTick:
+if (!hLogsTunePic or !DllCall("IsWindowVisible", "Ptr", hLogsTunePic) or MacroRunning)
+	{
+	SetTimer, LogsTuneHoverTick, Off
+	LgHoverId := ""
+	return
+	}
+if (LgAnimP < 1)
+	return
+VarSetCapacity(LgPt, 8, 0)
+DllCall("GetCursorPos", "Ptr", &LgPt)
+LgUnder := DllCall("WindowFromPoint", "Int64", NumGet(LgPt, 0, "Int64"), "Ptr")
+DllCall("ScreenToClient", "Ptr", hLogsTunePic, "Ptr", &LgPt)
+LgMx := NumGet(LgPt, 0, "Int"), LgMy := NumGet(LgPt, 4, "Int")
+LgNewId := ""
+if ((LgUnder = hLogsTunePic or LgUnder = GuiHwnd) and IsObject(LgHits))
+	for LgI, LgHt in LgHits
+		if (LgMx >= LgHt.x and LgMx < LgHt.x + LgHt.w and LgMy >= LgHt.y and LgMy < LgHt.y + LgHt.h)
+			LgNewId := LgHt.id
+if (LgNewId != LgHoverId)
+	{
+	LgHoverId := LgNewId
+	gosub, LogsTuneFrame
+	}
 return
 
 LogsTuneCopy:
@@ -7568,7 +7884,33 @@ BfTuneStart() {
 		return
 	f := DataDir . "\Tuning.ini"
 	IniRead, seen, %f%, %key%, Seen, 0
-	if (seen != 1)
+	span := FishBarRight - FishBarLeft
+	adopted := ""
+	if (seen != 1 and SubStr(key, 1, 4) = "rod_" and span > 0)
+		{
+		; the rod was fished before while its name could not be read: same bar width, so most
+		;   likely this rod - its tuning carries over (exact width first, then the neighbours)
+		b0 := Round(WhiteBarSize / span * 10) * 10
+		for i, bk in [b0, b0 - 10, b0 + 10]
+			{
+			IniRead, us, %f%, unknown_w%bk%, Seen, 0
+			if (us = 1)
+				{
+				adopted := "unknown_w" . bk
+				break
+				}
+			}
+		}
+	if (adopted != "")
+		{
+		IniRead, body, %f%, %adopted%
+		IniWrite, %body%, %f%, %key%
+		IniDelete, %f%, %adopted%
+		IniRead, uf, %f%, %key%, Fights, 0
+		BfLog("Self-tune: the unknown rod at bar ~" . SubStr(adopted, 10) . "% is " . BfRodName . " - " . uf . " fights of tuning carried over")
+		BfToast("Recognised " . BfRodName . " - its earlier tuning carries over", "ok", 4500)
+		}
+	else if (seen != 1)
 		{
 		kp := BfProfKp, kd := BfProfKd, sd := BfProfSd, from := "the profile's values"
 		pk := BfKey(BfRodName)
@@ -20140,10 +20482,12 @@ WM_MOUSEWHEEL(wParam, lParam, msg, hwnd) {
 
 WM_CTLCOLORSTATIC(wParam, lParam, msg, hwnd) {
 	global hBrushBG, hBrushGreen, hBrushRed, hStartStopBtnHwnd, SpecialBrushes, MacroRunning, ColorTextBGR
-	global ColorBG, ColorGreen, ColorRed, hFrzGui, BfHoverH
+	global ColorBG, ColorGreen, ColorRed, hFrzGui, BfHoverH, hLogsTunePic
 	if (hFrzGui and DllCall("GetParent", "Ptr", lParam, "Ptr") = hFrzGui)
 		return
 	DllCall("SetBkMode", "Ptr", wParam, "Int", 1)
+	if (hLogsTunePic and lParam = hLogsTunePic)
+		return DllCall("GetStockObject", "Int", 5, "Ptr")   ; NULL_BRUSH: the picture covers it all
 	hov := (BfHoverH and lParam = BfHoverH)
 	if (lParam = hStartStopBtnHwnd)
 		{
@@ -23518,6 +23862,12 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.7.2", ["Rod tuning page redrawn as a dashboard: steering gains on the left, time on fish on the right, with a status badge"
+	, "Kp, Kd and Sd are named properly (proportional gain, derivative gain, stopping distance); hover one for what it does, its profile and tuned values and its current step"
+	, "Smooth curve with a gradient fill, mean and trend; hover a fight or a cast to read it"
+	, "Switching rods slides the bars from the old values to the new ones; the flicker is gone (the picture was being wiped with the window colour before every frame)"
+	, "An unknown rod is matched to the rod once its name is read at the same bar width, and its tuning carries over; Perfect cast starts from what was learned while unread"
+	, "Fixed: the Perfect cast chart in 1.7.1 had earlier and later swapped"]])
 VersionNotes.Push(["BlueFisch 1.7.1", ["Rod tuning: one entry per rod. The old per-bar-width entries (None_w26, None_w4, ...) are folded together once"
 	, "Rod tuning list shows the rod, its enchantments and fight count, most used first; Perfect cast entries are listed after the rods"
 	, "Bigger, clearer chart text; the chart grows in when you pick a rod and the stat numbers count up"
