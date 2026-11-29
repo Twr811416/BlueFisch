@@ -2688,18 +2688,32 @@ if (FishX < 0 and SpecialRod = "Noiseform")
 	}
 if (SpecialRod = "Noiseform")
 	NoiseLostN := 0
-; Pinions: a note well away from the bar is chased flat out (held = right, let go = left). The
-;   steering brakes early for the bar's momentum, which near a far note made it crawl and lose
-;   the note; it takes over again once the note is within 3/4 of a bar width.
+; Pinions: going for a note is done like braking a car (held = right, let go = left).
+;   Stopping distance = speed x 0.06 s + speed^2 / (2 x braking), braking about 0.8 window widths
+;   per second^2 (recorded: from ~400 px/s the bar stopped in 0.25 s and ~72 px on a 1920 window).
+;   Further than that (plus a third of the bar) from the note: full throttle towards it. Inside it
+;   and still fast: full brake. Slow and close: the normal steering settles it. A fixed hand-over
+;   (3/4 of a bar width) overshot when it arrived fast and stopped short when it arrived slow.
 if (SpecialRod = "Pinions Aria" and FishX >= 0 and RunWidth > 0 and (PnWhy = "hold" or SubStr(PnWhy, 1, 3) = "go "))
 	{
 	PnGap := FishX - (RunLeft + RunWidth / 2)
-	if (Abs(PnGap) > RunWidth * 0.75)
+	PnDir := (PnGap > 0) ? 1 : -1
+	PnVt := BfPnV * PnDir
+	PnStop := (PnVt > 0) ? PnVt * 0.06 + (PnVt * PnVt) / (2 * WindowWidth * 0.8) : 0
+	if (Abs(PnGap) > RunWidth * 0.33 + PnStop)
 		{
-		if (PnGap > 0)
+		if (PnDir > 0)
 			gosub, PrecisionHold
 		else
 			gosub, PrecisionRelease
+		goto BarMinigame2
+		}
+	if (PnVt > WindowWidth * 0.08 and Abs(PnGap) > RunWidth * 0.08)
+		{
+		if (PnDir > 0)
+			gosub, PrecisionRelease
+		else
+			gosub, PrecisionHold
 		goto BarMinigame2
 		}
 	}
@@ -24933,6 +24947,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.0.4", ["Pinions Aria: going for a note brakes by the bar's real speed - full speed until its stopping distance, then a full brake, then the normal steering settles it (it used to overshoot when fast and stop short when slow)"]])
 VersionNotes.Push(["BlueFisch 2.0.3", ["Self-tuning now covers every rod, special rods included (Pinions Aria, Bellona's Waraxe, ...) - only Manual control is left alone"]])
 VersionNotes.Push(["BlueFisch 2.0.2", ["Pinions Aria: the note search has its own area (the fish track's width, from just under the top menu down to the bar) instead of borrowing the shake area's size"]])
 VersionNotes.Push(["BlueFisch 2.0.1", ["Pinions Aria: notes are seen as soon as they appear near the top of the screen - the note search used the shake area, which starts 25 % down, so every note had already fallen a quarter of the screen"]])
