@@ -2294,6 +2294,7 @@ PnPrevT := 0
 PnPrevY := -1
 PnPrevX := -1
 PnProg := -1
+PnDrainT := 0
 PnNoteX := -1
 PnCoverX := -1
 PnImpactAt := 0
@@ -18437,6 +18438,7 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 	global PnState, PnImpactAt, PnCoverX, PnNoteX, PnFall, PnFallN, PnPrevY, PnPrevT, PnPrevX, PnProg, PnWhy
 	global PnRes, PnGlueAt, PnGlueLo, PnGlueHi, PnAwayAt, PnTwoN, PnResBlockUntil
 	global PnSeenY, PnSeenAt, PnLandAt, PnLeaveAt, PnGone, NoteMissAt, NoteAllX, NoteAllY, NoteOriginX, PnFlashAt, BfPnVL, BfPnVR
+	global PnDrain, PnDrainT, PnDrainP
 	isNote := false
 	DllCall("QueryPerformanceCounter", "Int64*", pnNow)
 	p := PinProgress()
@@ -18457,6 +18459,23 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 		return fishX
 	halfW := RunWidth / 2
 	barC := RunLeft + halfW
+	; how fast progress really drains while the fish is outside the bar, measured this fight over
+	;   0.25 s or more (recorded: 11-13 %/s; the planner used to assume 9.2 %/s and took notes
+	;   that left too little progress)
+	if (PnProg >= 0 and fishX >= 0 and Abs(fishX - barC) > halfW)
+		{
+		if (!PnDrainT)
+			PnDrainT := pnNow, PnDrainP := PnProg
+		else if ((pnNow - PnDrainT) >= 0.25 * QpcFreq)
+			{
+			r := (PnDrainP - PnProg) / ((pnNow - PnDrainT) / QpcFreq)
+			if (r > 0.02 and r < 0.40)
+				PnDrain := (PnDrain > 0) ? PnDrain * 0.8 + r * 0.2 : r
+			PnDrainT := pnNow, PnDrainP := PnProg
+			}
+		}
+	else
+		PnDrainT := 0
 	margin := RunWidth * 0.30
 	if (margin < 14)
 		margin := 14
@@ -18647,7 +18666,8 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 		floor := 0.12 + (100 - NoteBias) * 0.005
 		if (PnProg >= 0)
 			{
-			if (PnProg - 0.092 * tOff < floor)
+			drain := (PnDrain > 0) ? Max(0.08, Min(0.30, PnDrain)) : 0.12
+			if (PnProg - drain * tOff < floor)
 				{
 				PnWhy := "skip: progress " . Round(PnProg * 100) . "%"
 				return fishX
@@ -24947,6 +24967,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.0.5", ["Pinions Aria: before leaving the fish for a note it uses how fast progress really drains (measured during the fight; recorded 11-13 % a second) instead of a fixed 9.2 %, so it stops taking notes that leave too little progress"]])
 VersionNotes.Push(["BlueFisch 2.0.4", ["Pinions Aria: going for a note brakes by the bar's real speed - full speed until its stopping distance, then a full brake, then the normal steering settles it (it used to overshoot when fast and stop short when slow)"]])
 VersionNotes.Push(["BlueFisch 2.0.3", ["Self-tuning now covers every rod, special rods included (Pinions Aria, Bellona's Waraxe, ...) - only Manual control is left alone"]])
 VersionNotes.Push(["BlueFisch 2.0.2", ["Pinions Aria: the note search has its own area (the fish track's width, from just under the top menu down to the bar) instead of borrowing the shake area's size"]])
