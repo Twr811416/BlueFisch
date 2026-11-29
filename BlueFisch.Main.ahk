@@ -4189,6 +4189,24 @@ BfPnBarFix() {
 		RunLeft := Max(FishBarLeft, Min(RunLeft, FishBarRight - RunWidth))
 }
 
+; Between notes: keep the fish inside the bar but park the bar toward the track centre, so the
+;   next note (it can fall anywhere) is a shorter trip. Fight recordings showed a missed note
+;   that fell 450 px away while the bar sat at the far edge. Only with progress to spare:
+;   none below 50 %, the full shift from 80 %.
+BfPnPark(fishX) {
+	global RunWidth, FishBarLeft, FishBarRight, PnProg, PnWhy
+	if (fishX < 0 or RunWidth <= 0 or PnProg < 0.5 or FishBarRight <= FishBarLeft)
+		return fishX
+	w := Min(1, (PnProg - 0.5) / 0.3)
+	room := RunWidth / 2 * 0.7
+	off := (FishBarLeft + FishBarRight) / 2 - fishX
+	off := Max(-room, Min(room, off))
+	if (Abs(off) < 4)
+		return fishX
+	PnWhy := "no note (parked)"
+	return fishX + off * w
+}
+
 ;---- fight recorder: watches Pinions Aria fights, changes nothing ---------------------------------
 ;   About 20 rows a second: bar, fish, notes, what the planner chose and why, progress, mouse.
 ;   Each fight goes to Documents\BlueFisch\Logs\Fights (newest 20 kept); F12 adds the last 5.
@@ -16167,7 +16185,7 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 	if (noteX < 0 or NoteBias <= 0)
 		{
 		PnWhy := "no note"
-		return fishX
+		return BfPnPark(fishX)
 		}
 	if (NoteFresh and NoteLockY >= 0 and !(NoteMissAt and Abs(noteX - PnNoteX) <= 60 and pnNow >= PnLeaveAt))
 		{
@@ -22335,6 +22353,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.5.8", ["Pinions Aria: between notes the bar keeps the fish inside it but waits closer to the middle, so far notes are reachable"]])
 VersionNotes.Push(["BlueFisch 1.5.7", ["F12 during a Pinions Aria fight now saves that fight too"]])
 VersionNotes.Push(["BlueFisch 1.5.6", ["Pinions Aria: glitched bar readings right after a caught note are replaced by a prediction"
 	, "Pinions Aria: steering looks 0.1 s ahead of the bar's momentum, so it brakes earlier and bounces less"
