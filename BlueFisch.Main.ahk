@@ -18438,7 +18438,7 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 	global PnState, PnImpactAt, PnCoverX, PnNoteX, PnFall, PnFallN, PnPrevY, PnPrevT, PnPrevX, PnProg, PnWhy
 	global PnRes, PnGlueAt, PnGlueLo, PnGlueHi, PnAwayAt, PnTwoN, PnResBlockUntil
 	global PnSeenY, PnSeenAt, PnLandAt, PnLeaveAt, PnGone, NoteMissAt, NoteAllX, NoteAllY, NoteOriginX, PnFlashAt, BfPnVL, BfPnVR
-	global PnDrain, PnDrainT, PnDrainP
+	global PnDrain, PnDrainT, PnDrainP, BfPnV
 	isNote := false
 	DllCall("QueryPerformanceCounter", "Int64*", pnNow)
 	p := PinProgress()
@@ -18647,20 +18647,37 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 		cover := fishX
 	else
 		cover := noteX
-	; the bar's real speed toward the note (fight recordings: 180-560 px/s depending on the fish),
-	;   a little under what was measured; the old fixed guess until enough has been seen
-	;   never taken as slower than 22 % of the window a second: before the bar has had to rush,
-	;   the speed seen is only drift, and notes it could reach were skipped as "too far"
+	; ---- when to leave the fish for this note: as late as possible and still in time ----
+	;   T_land    the note lands in tti seconds (its height and measured fall speed)
+	;   d         how far the bar's EDGE must travel: the bar catches a note along its width,
+	;             so d = |note - bar centre| - (half the bar - a 10 % margin), never below 0
+	;   turn      if the bar is moving away from the note, it first has to stop:
+	;             + v_away / a seconds and + v_away^2 / (2a) px
+	;   t_move    accelerate then brake (a, top speed v): d <= v^2/a: 2 * sqrt(d/a),
+	;             else d/v + v/a
+	;   leave at  T_land - (turn + t_move + 0.10 s reaction + 0.12 s margin); until then the bar
+	;             stays on the fish. More time than that left: "wait". Less than it needs: the
+	;             note cannot be reached ("too far").
+	;   a = 0.8 window widths/s^2 (recorded: ~400 px/s stopped in 0.25 s on a 1920 window);
+	;   v = the fastest the bar has really moved this fight (at least 22 % of the window a second).
 	vBar := Max(WindowWidth * 0.22, Min(WindowWidth * 0.40, Max(BfPnVL, BfPnVR) * 0.9))
-	; the bar catches a note anywhere along it, not only at its centre: the edge has to get there
-	tGo := Max(0, Abs(cover - barC) - RunWidth * 0.4) / vBar
-	if (tGo + 0.15 > tti + 0.05)
+	aBar := WindowWidth * 0.8
+	gapN := cover - barC
+	dEdge := Max(0, Abs(gapN) - (halfW - RunWidth * 0.10))
+	vTo := BfPnV * ((gapN >= 0) ? 1 : -1)
+	tTurn := 0
+	if (vTo < 0)
+		tTurn := -vTo / aBar, dEdge := dEdge + (vTo * vTo) / (2 * aBar)
+	tMove := (dEdge <= vBar * vBar / aBar) ? 2 * Sqrt(dEdge / aBar) : dEdge / vBar + vBar / aBar
+	tNeed := tTurn + tMove + 0.10 + 0.12
+	if (tNeed > tti + 0.05)
 		{
 		PnWhy := "skip: too far"
 		return fishX
 		}
-	tTravel := tGo + 0.90
-	if (fishX >= 0 and cover != fishX)
+	; Note priority 100 (default) = every note: no note is given up to save progress. Below 100,
+	;   a note that would leave too little progress (measured drain while away) is let go.
+	if (NoteBias < 100 and fishX >= 0 and cover != fishX)
 		{
 		tOff := tti + Abs(cover - fishX) / vBar + 0.10
 		floor := 0.12 + (100 - NoteBias) * 0.005
@@ -18679,9 +18696,9 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 			return fishX
 			}
 		}
-	if (tti > tTravel + 0.10)
+	if (tti > tNeed + 0.04)
 		{
-		PnWhy := "wait " . Round(tti - tTravel, 1) . "s"
+		PnWhy := "wait " . Round(tti - tNeed, 1) . "s"
 		return fishX
 		}
 	PnState := 1
@@ -23289,7 +23306,7 @@ Y += RH
 NoteFieldDefs := [ ["Note tolerance","NoteColorTolerance"
 	, "Leave at 15.`n`nPink note line missing while notes fall:`nraise to 18-22.`n`nFish icon getting marked as a note:`nlower to 10-12.`n`nCapped at 25."]
 	, ["Note priority","NoteBias"
-	, "Leave at 100.`n`nPinions Aria: losing fish while the bar is away`non a note: lower to 80 (keeps 22 % progress in`nhand before leaving) or 60 (keeps 32 %).`n0 = ignore notes.`n`nThe bar only leaves the fish for a note when`nthe progress can afford it. Notes it can catch`nwithout leaving the fish are always taken.`n`nOther rods: 100 = go straight to the note,`n0 = track the fish only."]
+	, "Leave at 100.`n`nPinions Aria: 100 = every note. The bar stays on the`nfish until the last moment it can still reach the`nnote, catches it, and goes back.`nLosing fish while the bar is away on notes: lower to`n80 (keeps 22 % progress in hand before leaving) or`n60 (keeps 32 %). 0 = ignore notes.`n`nOther rods: 100 = go straight to the note,`n0 = track the fish only."]
 	, ["Resonance hand-off (px)","NoteHandoff"
 	, "Resonance state only.`n`nHow many pixels BEFORE a note lands to start`nmoving to the next note behind it.`n`nHIGHER = leaves early, reaches the second note`nin time but can drop the first.`n0 = never leave early (old behaviour)."] ]
 
@@ -24967,6 +24984,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.0.6", ["Pinions Aria: every note (Note priority 100) - the bar stays on the fish until the last moment it can still reach the next note (worked out from the note's fall, the distance its edge must cover, turning round and the bar's measured speed and braking), catches it and goes back; it only gives up notes that cannot be reached"]])
 VersionNotes.Push(["BlueFisch 2.0.5", ["Pinions Aria: before leaving the fish for a note it uses how fast progress really drains (measured during the fight; recorded 11-13 % a second) instead of a fixed 9.2 %, so it stops taking notes that leave too little progress"]])
 VersionNotes.Push(["BlueFisch 2.0.4", ["Pinions Aria: going for a note brakes by the bar's real speed - full speed until its stopping distance, then a full brake, then the normal steering settles it (it used to overshoot when fast and stop short when slow)"]])
 VersionNotes.Push(["BlueFisch 2.0.3", ["Self-tuning now covers every rod, special rods included (Pinions Aria, Bellona's Waraxe, ...) - only Manual control is left alone"]])
