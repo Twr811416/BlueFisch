@@ -4250,11 +4250,12 @@ BfPnBarFix() {
 		if (dt >= 0.04 and dt < 0.3)
 			BfPnV := BfPnV * 0.6 + ((c - BfPnC) / dt) * 0.4
 		BfPnW := BfPnW * 0.9 + RunWidth * 0.1
-		; the fastest the bar has really moved each way lately (fades 30 % a second)
+		; the fastest the bar has really moved this fight, either way (it is just as fast both ways;
+		;   fading 5 % a second, since slow drifting between notes says nothing about its top speed)
 		if (dt >= 0.04 and dt < 0.3)
 			{
-			BfPnVL := Max(BfPnVL * (1 - 0.3 * dt), -BfPnV)
-			BfPnVR := Max(BfPnVR * (1 - 0.3 * dt), BfPnV)
+			BfPnVL := Max(BfPnVL * (1 - 0.05 * dt), Abs(BfPnV))
+			BfPnVR := BfPnVL
 			}
 		}
 	; speed is measured over at least 40 ms (pass-to-pass it is mostly pixel noise)
@@ -18286,10 +18287,9 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 		cover := noteX
 	; the bar's real speed toward the note (fight recordings: 180-560 px/s depending on the fish),
 	;   a little under what was measured; the old fixed guess until enough has been seen
-	vBar := WindowWidth * 0.30
-	vSeen := (cover < barC) ? BfPnVL : BfPnVR
-	if (vSeen > WindowWidth * 0.05)
-		vBar := Max(WindowWidth * 0.06, Min(WindowWidth * 0.40, vSeen * 0.9))
+	;   never taken as slower than 22 % of the window a second: before the bar has had to rush,
+	;   the speed seen is only drift, and notes it could reach were skipped as "too far"
+	vBar := Max(WindowWidth * 0.22, Min(WindowWidth * 0.40, Max(BfPnVL, BfPnVR) * 0.9))
 	tGo := Abs(cover - barC) / vBar
 	if (tGo + 0.15 > tti + 0.05)
 		{
@@ -24603,6 +24603,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.8.7", ["Pinions Aria: reachable notes were skipped as ""too far"" - the bar's top speed was judged from slow drifting between notes. It now uses the fastest it has really moved this fight (either way, fading slowly) and never less than a sensible minimum"]])
 VersionNotes.Push(["BlueFisch 1.8.6", ["Graphics restore: the number of F10 presses is worked out before lowering and kept, Shift is let go first, and each press is held briefly so Roblox sees all of them"
 	, "Graphics restore: Roblox Studio's settings file is ignored; with Roblox on Automatic it uses the level Roblox was actually running at"
 	, "The panel's rod line only shows while fishing (it kept showing the last rod after stopping)"
