@@ -2152,6 +2152,7 @@ MgRealSeenT := A_TickCount
 BfFightT := A_TickCount
 BfPnW := 0, BfPnT := 0, BfPnV := 0, BfPnBadN := 0, PnFlashAt := 0, BfPnBadAt := 0, BfPnVL := 0, BfPnVR := 0, BfPnAltT := 0
 BfRecStart()
+HudBel := ""
 BfTuneStart()
 BarCalcFailsafeCounter := 0
 Tip(10, "")
@@ -2470,16 +2471,9 @@ if (SpecialRod = "Bellona's Waraxe")
 	BellonaDrive(1)
 	BellonaDrive(2)
 	BfRecBel()
-	if (BelOK[1])
-		{
-		if (BelF[1] >= 0)
-			MoveHudFish(FishBarLeft + BelF[1])
-		MoveHudBarSpan(FishBarLeft + BelA[1], BelB[1] - BelA[1])
-		}
-	if (BelOK[2] and BelF[2] >= 0)
-		MoveHudNote(FishBarLeft + BelF[2])
-	else
-		MoveHudNote(-1)
+	HudBel := {b1: BelOK[1] ? FishBarLeft + (BelA[1] + BelB[1]) / 2 : -1, w1: BelB[1] - BelA[1], f1: (BelOK[1] and BelF[1] >= 0) ? FishBarLeft + BelF[1] : -1
+		, b2: BelOK[2] ? FishBarLeft + (BelA[2] + BelB[2]) / 2 : -1, w2: BelB[2] - BelA[2], f2: (BelOK[2] and BelF[2] >= 0) ? FishBarLeft + BelF[2] : -1}
+	HudDirty := true
 	goto BarMinigame2
 	}
 
@@ -11286,7 +11280,7 @@ HudEllipse(cx, cy, rx, ry, argb) {
 
 HudRender() {
 	global pHudGfx, pHudBmp, hHudDC, hHudGui, HudSurfW, HudSurfH, HudGpOk, HudBuilt
-	global HudFishCur, HudBarCur, HudNoteX, HudNote2X, HudZoneShown
+	global HudFishCur, HudBarCur, HudNoteX, HudNote2X, HudZoneShown, HudBel
 	global FishBarLeft, FishBarRight, MaxLeftBar, MaxRightBar, RunWidth, WhiteBarSize
 	bx := -1
 	bw := -1
@@ -11302,6 +11296,36 @@ HudRender() {
 	trY := 9
 	trH := 16
 	trR := trH / 2
+
+	; --- Bellona's Waraxe: two tracks, each with its own bar and fish ------------------------------
+	if (IsObject(HudBel))
+		{
+		gap := 12, hw := (W - gap) / 2, cw := W / 2
+		for k, sd in [[0, HudBel.b1, HudBel.w1, HudBel.f1], [hw + gap, HudBel.b2, HudBel.w2, HudBel.f2]]
+			{
+			x0 := sd[1], off := (k - 1) * cw, sc := hw / cw
+			HudRoundRect(x0, trY, hw, trH, trR, 0xDC0A0D13)
+			HudRoundOutline(x0 + 0.75, trY + 0.75, hw - 1.5, trH - 1.5, trR, 0x8C3A465A, 1.5)
+			if (sd[2] >= 0 and sd[3] > 0)
+				{
+				bw := Min(hw, sd[3] * sc)
+				bx := x0 + (sd[2] - FishBarLeft - off) * sc - bw / 2
+				bx := Max(x0, Min(x0 + hw - bw, bx))
+				HudRoundRect(bx, trY - 3, bw, trH + 6, (trH + 6) / 2, 0x4C5EA6FF)
+				HudRoundOutline(bx + 1, trY - 2, bw - 2, trH + 4, (trH + 4) / 2, 0xE64EA1F7, 1.6)
+				HudRoundRect(bx + (bw / 2) - 0.5, trY + 1, 1, trH - 2, 0.5, 0x805EA6FF)
+				}
+			if (sd[4] >= 0)
+				{
+				fx := Max(x0, Min(x0 + hw, x0 + (sd[4] - FishBarLeft - off) * sc))
+				cy := trY + (trH / 2)
+				HudEllipse(fx, cy, 11, 11, 0x2622C55E)
+				HudRoundRect(fx - 1.5, trY - 5, 3, trH + 10, 1.5, 0xE622C55E)
+				HudEllipse(fx, cy, 3.6, 3.6, 0xFF34D96F)
+				}
+			}
+		goto HudRenderPush
+		}
 
 	; --- track ---------------------------------------------------------------------------------
 	HudRoundRect(0, trY, W, trH, trR, 0xDC0A0D13)
@@ -11365,6 +11389,7 @@ HudRender() {
 		}
 
 	; --- push to screen ---------------------------------------------------------------------------
+	HudRenderPush:
 	DllCall("gdiplus\GdipFlush", "Ptr", pHudGfx, "Int", 0)
 	VarSetCapacity(hsz, 8, 0)
 	NumPut(W, hsz, 0, "Int")
@@ -24763,6 +24788,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.9.5", ["Bellona's Waraxe: the on-screen bar shows two tracks, each with its own bar and fish, instead of one long bar"]])
 VersionNotes.Push(["BlueFisch 1.9.4", ["Bellona's Waraxe: much less wobble - each bar is held still while the fish is in the middle half of it, single-frame misreads of the fish are ignored, and a bar touching the middle of the screen no longer reads wider than it is"]])
 VersionNotes.Push(["BlueFisch 1.9.3", ["Bellona's Waraxe: each bar is now steered exactly like a normal rod's bar (same hover, braking and Kp / Kd from your profile), left click for the left bar and right click for the right"]])
 VersionNotes.Push(["BlueFisch 1.9.2", ["Bellona's Waraxe: calmer steering for both bars - a wider calm zone round the fish where it only stops the bar drifting, and it brakes earlier (it used to swing side to side)"]])
