@@ -4345,7 +4345,7 @@ BfCastAdjLoad() {
 	if (!BfTuneOn)
 		return 0
 	IniRead, a, %DataDir%\Tuning.ini, % BfCastKey(), Adj, 0
-	return a + 0
+	return BfTuneNum(a, 0, -15, 15)
 }
 
 BfCastLearn(after) {
@@ -6091,6 +6091,23 @@ return
 
 ;---- behaviour ---------------------------------------------------------------------------------------
 
+; the four big numbers count up when the tab opens
+LogsTileAnim:
+LogsTileP := (A_TickCount - LogsTileT0) / 420
+if (LogsTileP >= 1)
+	{
+	LogsTileP := 1
+	SetTimer, LogsTileAnim, Off
+	}
+gosub, LogsTileFrame
+return
+
+LogsTileFrame:
+LgE := 1 - (1 - Min(1, LogsTileP)) ** 3
+for LgI, LgT in LogsTileVals
+	GuiControl, 1:, % LgT[1], % BfNum(LgT[2] * LgE) . (LogsTileP >= 1 ? LgT[3] : "")
+return
+
 LogsTabClick:
 LogsTab := (A_GuiControl = "LogsTabList") ? "List" : ((A_GuiControl = "LogsTabTune") ? "Tune" : "Stats")
 TargetSection := "Logs"
@@ -6199,10 +6216,13 @@ LgNDays := 0
 for LgK in LgDays
 	LgNDays++
 LgBest := BfTopN(LgDays, 1)
-GuiControl, 1:, % LogsTiles.catches, % BfNum(LgTotal)
-GuiControl, 1:, % LogsTiles.species, % BfNum(LgSpecies)
-GuiControl, 1:, % LogsTiles.mutated, % BfNum(LgMutated) . (LgTotal ? "  (" . Round(LgMutated * 100 / LgTotal) . "%)" : "")
-GuiControl, 1:, % LogsTiles.days, % BfNum(LgNDays)
+LogsTileVals := [[LogsTiles.catches, LgTotal, ""], [LogsTiles.species, LgSpecies, ""]
+	, [LogsTiles.mutated, LgMutated, LgTotal ? "  (" . Round(LgMutated * 100 / LgTotal) . "%)" : ""], [LogsTiles.days, LgNDays, ""]]
+LogsTileT0 := A_TickCount
+LogsTileP := (LogsAnimNext and BfAnimOk()) ? 0 : 1
+gosub, LogsTileFrame
+if (LogsTileP < 1)
+	SetTimer, LogsTileAnim, 15
 GuiControl, 1:, %hLogsValL%, % BfNum(LgToday) . "`n" . BfNum(LgWeek) . "`n" . (LgBest.MaxIndex() ? BfNum(LgBest[1][1]) . "  on " . LgBest[1][2] : "-")
 	. "`n" . (LgTotal ? LogsRows[LgTotal].d : "-") . "`n" . (LgTotal ? LogsRows[1].d . "  " . SubStr(LogsRows[1].t, 1, 5) : "-")
 GuiControl, 1:, %hLogsValR%, % BfNum(LgMet.Rod) . "`n" . BfNum(LgMet.Spear) . "`n" . BfNum(LgMet.Harpoon) . "`n" . BfDur(LgSec) . "`n" . Round(LgKg, 1) . " kg"
@@ -6521,136 +6541,225 @@ return
 
 ;---- Logs > Rod tuning: what self-tuning has learned for each rod ----------------------------------
 
-; Draws the chart for one Tuning.ini section into an HBITMAP of w x h pixels (s = scale).
-BfTuneChart(key, w, h, s) {
+; What the Rod tuning list shows: steering per rod (most fights first), then Perfect cast per rod.
+BfTuneEntries() {
+	global DataDir
+	f := DataDir . "\Tuning.ini"
+	out := []
+	if (!FileExist(f))
+		return out
+	IniRead, secs, %f%
+	rods := [], casts := []
+	Loop, Parse, secs, `n, `r
+		{
+		sec := A_LoopField
+		if (sec = "" or SubStr(sec, 1, 1) = "_")
+			continue
+		IniRead, nm, %f%, %sec%, Name, %A_Space%
+		IniRead, en, %f%, %sec%, Ench, %A_Space%
+		IniRead, bp, %f%, %sec%, BarPct, %A_Space%
+		if (SubStr(sec, 1, 5) = "cast_")
+			{
+			IniRead, n, %f%, %sec%, Casts, 0
+			nm := RegExReplace(nm, " - Perfect cast$")
+			casts.Push({key: sec, n: n + 0, label: "🎯  Perfect cast  ·  " . (nm != "" ? nm : "Any rod") . "  ·  " . (n + 0) . " cast" . (n = 1 ? "" : "s")})
+			continue
+			}
+		IniRead, n, %f%, %sec%, Fights, 0
+		if (nm = "")
+			nm := "Unknown rod"
+		lbl := "🎣  " . nm . (en != "" ? "  (" . en . ")" : "")
+		if (SubStr(nm, 1, 11) = "Unknown rod" and bp != "")
+			lbl .= "  ·  bar about " . bp . "%"
+		rods.Push({key: sec, n: n + 0, label: lbl . "  ·  " . (n + 0) . " fight" . (n = 1 ? "" : "s")})
+		}
+	for gi, grp in [rods, casts]
+		{
+		; most used first (insertion sort - there are only a handful)
+		i := 2
+		while (i <= grp.MaxIndex())
+			{
+			e := grp[i], j := i - 1
+			while (j >= 1 and grp[j].n < e.n)
+				{
+				grp[j + 1] := grp[j]
+				j -= 1
+				}
+			grp[j + 1] := e
+			i += 1
+			}
+		for i, e in grp
+			out.Push(e)
+		}
+	return out
+}
+
+; Draws the chart for one Tuning.ini section into an HBITMAP of w x h pixels (s = scale,
+;   t = 0..1 how far the bars and line have grown in, for the opening animation).
+BfTuneChart(key, w, h, s, t := 1) {
 	global DataDir, PnlTh, ColorCard
 	f := DataDir . "\Tuning.ini"
-	if (!HudGdipStart())
+	if (!HudGdipStart() or w < 50 or h < 50)
 		return 0
 	pBmp := 0, g := 0
 	DllCall("gdiplus\GdipCreateBitmapFromScan0", "Int", w, "Int", h, "Int", 0, "Int", 0x21808, "Ptr", 0, "Ptr*", pBmp)
+	if (!pBmp)
+		return 0
 	DllCall("gdiplus\GdipGetImageGraphicsContext", "Ptr", pBmp, "Ptr*", g)
+	if (!g)
+		{
+		DllCall("gdiplus\GdipDisposeImage", "Ptr", pBmp)
+		return 0
+		}
 	DllCall("gdiplus\GdipSetSmoothingMode", "Ptr", g, "Int", 4)
 	DllCall("gdiplus\GdipSetTextRenderingHint", "Ptr", g, "Int", 5)
 	bg := 0xFF000000 | ("0x" . ColorCard)
 	DllCall("gdiplus\GdipGraphicsClear", "Ptr", g, "UInt", bg)
-	txt := PnlTh.text, mut := PnlTh.muted, acc := PnlTh.accent, amber := 0xFFF59E0B, grid := (PnlTh.muted & 0xFFFFFF) | 0x33000000
+	txt := PnlTh.text, sub := PnlTh.sub, mut := PnlTh.muted, acc := PnlTh.accent, amber := 0xFFF59E0B, green := 0xFF22C55E
+	grid := (PnlTh.muted & 0xFFFFFF) | 0x40000000, track := (PnlTh.muted & 0xFFFFFF) | 0x1C000000
+	t := Max(0, Min(1, t))
 	if (key = "")
 		{
-		PnlText(g, "No rods tuned yet. Fish with a normal rod (Precision or Lines control) and self-tuning on.", 16 * s, 0, w - 32 * s, h, 11 * s, mut, 0, 1)
+		PnlText(g, "Nothing tuned yet", 16 * s, h / 2 - 34 * s, w - 32 * s, 24 * s, 15 * s, txt, 1, 1)
+		PnlText(g, "A rod shows up here after its first fight with`nPrecision or Lines control and Self-tune on (General tab).", 40 * s, h / 2 - 4 * s, w - 80 * s, 44 * s, 11 * s, sub, 0, 1)
 		}
 	else if (SubStr(key, 1, 5) = "cast_")
 		{
 		; ---- Perfect cast: the learned release correction and where casts stopped ----
 		IniRead, adj, %f%, %key%, Adj, 0
 		IniRead, casts, %f%, %key%, Casts, 0
-		PnlText(g, "PERFECT CAST  ·  LEARNED RELEASE CORRECTION", 14 * s, 8 * s, w - 28 * s, 16 * s, 9 * s, mut, 1, 0)
-		cx := w / 2, half := w / 2 - 170 * s, y := 34 * s
-		DllCall("gdiplus\GdipCreatePen1", "UInt", grid, "Float", 1 * s, "Int", 2, "Ptr*", pen)
-		DllCall("gdiplus\GdipDrawLine", "Ptr", g, "Ptr", pen, "Float", cx, "Float", y - 4 * s, "Float", cx, "Float", y + 26 * s)
-		DllCall("gdiplus\GdipDeletePen", "Ptr", pen)
-		bw := Min(Abs(adj), 15) / 15 * half
+		adj := BfTuneNum(adj, 0, -15, 15)
+		PnlText(g, "LEARNED RELEASE CORRECTION", 14 * s, 10 * s, w - 28 * s, 18 * s, 10 * s, sub, 1, 0)
+		cx := w / 2, half := w / 2 - 150 * s, y := 36 * s
+		PnlFillRR(g, cx - half, y + 4 * s, half * 2, 16 * s, 5 * s, track)
+		bw := Min(Abs(adj), 15) / 15 * half * t
 		col := (adj >= 0) ? amber : acc
 		if (Abs(adj) >= 0.1)
-			PnlFillRR(g, (adj >= 0) ? cx : cx - bw, y + 4 * s, Max(bw, 2 * s), 14 * s, 4 * s, col)
-		PnlText(g, "releases later", 14 * s, y, cx - half - 20 * s, 22 * s, 9 * s, acc, 0, 0)
-		PnlText(g, "releases earlier", cx + half + 6 * s, y, w - cx - half - 20 * s, 22 * s, 9 * s, amber, 0, 2)
-		PnlText(g, (adj >= 0 ? "+" : "") . Round(adj, 1) . " points", cx - 60 * s, y + 22 * s, 120 * s, 16 * s, 10 * s, (Abs(adj) >= 0.1) ? col : mut, 1, 1)
-		top := 104 * s, ch := h - top - 26 * s, x0 := 44 * s, x1 := w - 14 * s
-		PnlText(g, "WHERE THE FILL STOPPED, LAST 40 CASTS  (shaded = on target)", 14 * s, top - 20 * s, w - 28 * s, 16 * s, 9 * s, mut, 1, 0)
+			PnlFillRR(g, (adj >= 0) ? cx : cx - bw, y + 4 * s, Max(bw, 3 * s), 16 * s, 5 * s, col)
+		PnlFillRR(g, cx - 1 * s, y, 2 * s, 24 * s, 1 * s, sub)
+		PnlText(g, "◀ lets go earlier", 10 * s, y + 2 * s, cx - half - 18 * s, 20 * s, 10 * s, acc, 1, 2)
+		PnlText(g, "lets go later ▶", cx + half + 8 * s, y + 2 * s, w - cx - half - 18 * s, 20 * s, 10 * s, amber, 1, 0)
+		PnlText(g, (adj > 0 ? "+" : "") . Round(adj * t, 1) . " points", cx - 80 * s, y + 24 * s, 160 * s, 20 * s, 12 * s, (Abs(adj) >= 0.1) ? col : sub, 1, 1)
+		top := 112 * s, ch := h - top - 30 * s, x0 := 48 * s, x1 := w - 14 * s
+		PnlText(g, "WHERE THE FILL STOPPED  ·  LAST 40 CASTS", 14 * s, top - 22 * s, w - 28 * s, 18 * s, 10 * s, sub, 1, 0)
 		y95 := top + ch - (95.5 - 80) / 30 * ch, y100 := top + ch - (100 - 80) / 30 * ch
-		PnlFillRR(g, x0, y100, x1 - x0, y95 - y100, 2 * s, (acc & 0xFFFFFF) | 0x26000000)
+		PnlFillRR(g, x0, y100, x1 - x0, y95 - y100, 2 * s, (green & 0xFFFFFF) | 0x30000000)
+		PnlText(g, "perfect", x1 - 70 * s, y100, 66 * s, y95 - y100, 9 * s, green, 1, 2)
 		DllCall("gdiplus\GdipCreatePen1", "UInt", grid, "Float", 1 * s, "Int", 2, "Ptr*", pen)
 		for i, lv in [80, 90, 100, 110]
 			{
 			gy := top + ch - (lv - 80) / 30 * ch
 			DllCall("gdiplus\GdipDrawLine", "Ptr", g, "Ptr", pen, "Float", x0, "Float", gy, "Float", x1, "Float", gy)
-			PnlText(g, lv . "%", 4 * s, gy - 8 * s, x0 - 8 * s, 16 * s, 8 * s, mut, 0, 2)
+			PnlText(g, lv . "%", 2 * s, gy - 9 * s, x0 - 8 * s, 18 * s, 9.5 * s, sub, 0, 2)
 			}
 		DllCall("gdiplus\GdipDeletePen", "Ptr", pen)
 		IniRead, hist, %f%, %key%, Hist, %A_Space%
 		pts := StrSplit(Trim(hist, ", "), ",")
-		n := (hist = "") ? 0 : pts.MaxIndex()
+		n := (Trim(hist, ", ") = "") ? 0 : pts.MaxIndex()
+		show := Ceil(n * t)
 		for i, v in pts
 			{
-			if (n = 0)
+			if (i > show)
 				break
+			if v is not number
+				continue
 			xx := x0 + (i - 0.5) * (x1 - x0) / Max(n, 1)
 			yy := top + ch - (Max(80, Min(110, v + 0)) - 80) / 30 * ch
-			PnlFillRR(g, xx - 3 * s, yy - 3 * s, 6 * s, 6 * s, 3 * s, (v >= 95.5 and v <= 100.5) ? acc : amber)
+			PnlFillRR(g, xx - 4 * s, yy - 4 * s, 8 * s, 8 * s, 4 * s, (v >= 95.5 and v <= 100.5) ? green : amber)
 			}
 		if (n = 0)
-			PnlText(g, "Dots appear after a few Perfect casts (only if the fill stands still after the release).", x0, top, x1 - x0, ch, 10 * s, mut, 0, 1)
-		PnlText(g, casts . " casts learned from", 14 * s, h - 22 * s, w - 28 * s, 16 * s, 9 * s, mut, 0, 0)
+			PnlText(g, "Dots appear after a few Perfect casts.`nOnly casts where the fill stands still after the release count.", x0, top, x1 - x0, ch, 11 * s, sub, 0, 1)
+		PnlText(g, casts . " casts learned from  ·  green = perfect, amber = off", 14 * s, h - 24 * s, w - 28 * s, 18 * s, 10.5 * s, txt, 0, 0)
 		}
 	else
 		{
 		; ---- tuned values against the profile's (diverging bars, % change) ----
-		PnlText(g, "TUNED VALUES  vs  YOUR PROFILE", 14 * s, 8 * s, w - 28 * s, 16 * s, 9 * s, mut, 1, 0)
-		rows := [["Kp", "Kp", "ProfKp", "speed of correction"], ["Kd", "Kd", "ProfKd", "damping"], ["Sd", "Sd", "ProfSd", "stopping distance"]]
-		lw := 150 * s, rw := 150 * s, cx := lw + (w - lw - rw) / 2, half := (w - lw - rw) / 2 - 6 * s
-		y := 32 * s
-		DllCall("gdiplus\GdipCreatePen1", "UInt", grid, "Float", 1 * s, "Int", 2, "Ptr*", pen)
-		DllCall("gdiplus\GdipDrawLine", "Ptr", g, "Ptr", pen, "Float", cx, "Float", y - 4 * s, "Float", cx, "Float", y + 3 * 30 * s - 6 * s)
-		DllCall("gdiplus\GdipDeletePen", "Ptr", pen)
+		PnlText(g, "TUNED VALUES  vs  YOUR PROFILE", 14 * s, 10 * s, w - 28 * s, 18 * s, 10 * s, sub, 1, 0)
+		rows := [["Kp", "Kp", "ProfKp", "how hard it corrects"], ["Kd", "Kd", "ProfKd", "how much it damps"], ["Sd", "Sd", "ProfSd", "when it starts braking"]]
+		lw := 170 * s, rw := 150 * s, cx := lw + (w - lw - rw) / 2, half := (w - lw - rw) / 2 - 8 * s
+		y := 36 * s
 		for i, r in rows
 			{
 			IniRead, v, %f%, %key%, % r[2], 0
 			IniRead, pv, %f%, %key%, % r[3], %v%
+			v := BfTuneNum(v, 0, -100, 100), pv := BfTuneNum(pv, v, -100, 100)
 			pct := (pv != 0) ? (v - pv) * 100 / pv : 0
-			bw := Min(Abs(pct), 50) / 50 * half
+			bw := Min(Abs(pct), 50) / 50 * half * t
 			col := (pct >= 0) ? acc : amber
-			PnlText(g, r[1], 14 * s, y, 40 * s, 22 * s, 12 * s, txt, 1, 0)
-			PnlText(g, r[4], 48 * s, y, lw - 52 * s, 22 * s, 9 * s, mut, 0, 0)
+			PnlText(g, r[1], 14 * s, y, 40 * s, 24 * s, 13 * s, txt, 1, 0)
+			PnlText(g, r[4], 50 * s, y + 1 * s, lw - 52 * s, 24 * s, 10 * s, sub, 0, 0)
+			PnlFillRR(g, cx - half, y + 5 * s, half * 2, 14 * s, 5 * s, track)
 			if (Abs(pct) >= 0.5)
-				PnlFillRR(g, (pct >= 0) ? cx : cx - bw, y + 4 * s, Max(bw, 2 * s), 14 * s, 4 * s, col)
-			else
-				PnlFillRR(g, cx - 2 * s, y + 4 * s, 4 * s, 14 * s, 2 * s, mut)
-			PnlText(g, Round(pv, 2) . "  →  " . Round(v, 2) . "   (" . (pct >= 0 ? "+" : "") . Round(pct) . "%)", w - rw, y, rw - 12 * s, 22 * s, 10 * s, (Abs(pct) >= 0.5) ? col : mut, 1, 2)
-			y += 30 * s
+				PnlFillRR(g, (pct >= 0) ? cx : cx - bw, y + 5 * s, Max(bw, 3 * s), 14 * s, 5 * s, col)
+			PnlFillRR(g, cx - 1 * s, y + 1 * s, 2 * s, 22 * s, 1 * s, sub)
+			PnlText(g, Round(pv, 2) . " → " . Round(v, 2) . "  " . (pct >= 0 ? "+" : "") . Round(pct * t) . "%", w - rw, y, rw - 12 * s, 24 * s, 11 * s, (Abs(pct) >= 0.5) ? col : sub, 1, 2)
+			y += 28 * s
 			}
-		PnlText(g, "lowered", cx - half, y - 4 * s, half - 6 * s, 14 * s, 8 * s, amber, 0, 2)
-		PnlText(g, "raised", cx + 6 * s, y - 4 * s, half, 14 * s, 8 * s, acc, 0, 0)
+		PnlText(g, "◀ lowered", cx - half, y - 4 * s, half - 8 * s, 16 * s, 9.5 * s, amber, 1, 2)
+		PnlText(g, "raised ▶", cx + 8 * s, y - 4 * s, half, 16 * s, 9.5 * s, acc, 1, 0)
 		; ---- score per fight (line) ----
-		top := y + 20 * s, ch := h - top - 26 * s, x0 := 44 * s, x1 := w - 14 * s
-		PnlText(g, "TIME ON THE FISH, LAST 40 FIGHTS", 14 * s, top - 18 * s, w - 28 * s, 16 * s, 9 * s, mut, 1, 0)
+		top := y + 34 * s, ch := h - top - 30 * s, x0 := 48 * s, x1 := w - 14 * s
+		PnlText(g, "TIME ON THE FISH  ·  LAST 40 FIGHTS", 14 * s, top - 22 * s, w - 28 * s, 18 * s, 10 * s, sub, 1, 0)
 		DllCall("gdiplus\GdipCreatePen1", "UInt", grid, "Float", 1 * s, "Int", 2, "Ptr*", pen)
 		for i, lv in [50, 75, 100]
 			{
 			gy := top + ch - (lv - 40) / 60 * ch
 			DllCall("gdiplus\GdipDrawLine", "Ptr", g, "Ptr", pen, "Float", x0, "Float", gy, "Float", x1, "Float", gy)
-			PnlText(g, lv . "%", 4 * s, gy - 8 * s, x0 - 8 * s, 16 * s, 8 * s, mut, 0, 2)
+			PnlText(g, lv . "%", 2 * s, gy - 9 * s, x0 - 8 * s, 18 * s, 9.5 * s, sub, 0, 2)
 			}
 		DllCall("gdiplus\GdipDeletePen", "Ptr", pen)
 		IniRead, hist, %f%, %key%, Hist, %A_Space%
-		pts := StrSplit(Trim(hist, ", "), ",")
-		n := (hist = "") ? 0 : pts.MaxIndex()
+		pts := []
+		for i, v in StrSplit(Trim(hist, ", "), ",")
+			if v is number
+				pts.Push(v + 0)
+		n := pts.MaxIndex() ? pts.MaxIndex() : 0
 		if (n >= 2)
 			{
-			DllCall("gdiplus\GdipCreatePen1", "UInt", acc, "Float", 2 * s, "Int", 2, "Ptr*", pen)
+			DllCall("gdiplus\GdipCreatePen1", "UInt", acc, "Float", 2.5 * s, "Int", 2, "Ptr*", pen)
+			DllCall("gdiplus\GdipSetPenLineJoin", "Ptr", pen, "Int", 2)
+			upto := (n - 1) * t + 1
 			px := "", py := ""
 			for i, v in pts
 				{
-				xx := x0 + (i - 1) * (x1 - x0) / Max(n - 1, 1)
-				yy := top + ch - (Max(40, Min(100, v + 0)) - 40) / 60 * ch
+				if (i > Ceil(upto))
+					break
+				xx := x0 + (i - 1) * (x1 - x0) / (n - 1)
+				yy := top + ch - (Max(40, Min(100, v)) - 40) / 60 * ch
+				if (i > upto and px != "")
+					{
+					fr := upto - (i - 1)
+					xx := px + (xx - px) * fr, yy := py + (yy - py) * fr
+					}
 				if (px != "")
 					DllCall("gdiplus\GdipDrawLine", "Ptr", g, "Ptr", pen, "Float", px, "Float", py, "Float", xx, "Float", yy)
 				px := xx, py := yy
 				}
 			DllCall("gdiplus\GdipDeletePen", "Ptr", pen)
-			PnlFillRR(g, px - 3 * s, py - 3 * s, 6 * s, 6 * s, 3 * s, acc)
-			PnlText(g, "now " . pts[n] . "%", px - 70 * s, py - 20 * s, 66 * s, 14 * s, 9 * s, acc, 1, 2)
+			PnlFillRR(g, px - 4 * s, py - 4 * s, 8 * s, 8 * s, 4 * s, acc)
+			if (t >= 1)
+				PnlText(g, "now " . Round(pts[n]) . "%", px - 90 * s, (py > top + 20 * s) ? py - 22 * s : py + 6 * s, 84 * s, 18 * s, 10.5 * s, acc, 1, 2)
 			}
 		else
-			PnlText(g, "A line appears after a few fights with this rod.", x0, top, x1 - x0, ch, 10 * s, mut, 0, 1)
+			PnlText(g, "The line starts after 2 fights with this rod.", x0, top, x1 - x0, ch, 11 * s, sub, 0, 1)
 		IniRead, fights, %f%, %key%, Fights, 0
 		IniRead, sc, %f%, %key%, Score, 0
 		IniRead, cOn, %f%, %key%, CandOn, 0
 		IniRead, dKp, %f%, %key%, dKp, 0.05
 		IniRead, dKd, %f%, %key%, dKd, 0.05
 		IniRead, dSd, %f%, %key%, dSd, 0.3
-		state := (cOn = 1) ? "testing a change" : ((dKp <= 0.0101 and dKd <= 0.0101 and dSd <= 0.0501) ? "settled" : ((sc >= 0.97) ? "as good as it gets" : "watching"))
-		PnlText(g, fights . " fights  ·  average " . Round(sc * 100) . "% on the fish  ·  " . state, 14 * s, h - 22 * s, w - 28 * s, 16 * s, 9 * s, mut, 0, 0)
+		sc := BfTuneNum(sc, 0, 0, 1)
+		if (cOn = 1)
+			state := "● testing a small change", sCol := amber
+		else if (dKp <= 0.0101 and dKd <= 0.0101 and dSd <= 0.0501)
+			state := "● settled", sCol := green
+		else if (sc >= 0.97)
+			state := "● as good as it gets", sCol := green
+		else
+			state := "● learning", sCol := acc
+		ft := fights . " fight" . (fights = 1 ? "" : "s") . "  ·  " . Round(sc * 100) . "% on the fish on average"
+		PnlText(g, ft, 14 * s, h - 24 * s, w - 200 * s, 18 * s, 10.5 * s, txt, 0, 0)
+		PnlText(g, state, w - 200 * s, h - 24 * s, 186 * s, 18 * s, 10.5 * s, sCol, 1, 2)
 		}
 	hbm := 0
 	DllCall("gdiplus\GdipCreateHBITMAPFromBitmap", "Ptr", pBmp, "Ptr*", hbm, "UInt", bg)
@@ -6660,31 +6769,25 @@ BfTuneChart(key, w, h, s) {
 }
 
 LogsTuneRefresh:
-LgTf := DataDir . "\Tuning.ini"
-IniRead, LgSecs, %LgTf%
+BfTuneMigrate()
+LgEntries := BfTuneEntries()
 LogsTuneKeys := []
 LgList := "|"
 LgSel := 0
-Loop, Parse, LgSecs, `n, `r
+for LgI, LgE in LgEntries
 	{
-	if (A_LoopField = "")
-		continue
-	IniRead, LgNm, %LgTf%, %A_LoopField%, Name, %A_Space%
-	IniRead, LgEn, %LgTf%, %A_LoopField%, Ench, %A_Space%
-	IniRead, LgBp, %LgTf%, %A_LoopField%, BarPct, %A_Space%
-	if (LgNm = "")
-		LgNm := A_LoopField
-	LogsTuneKeys.Push(A_LoopField)
-	LgList .= LgNm . (LgEn != "" ? "  (" . LgEn . ")" : "") . (LgBp != "" ? "  ·  bar " . LgBp . "%" : "") . "|"
-	if (A_LoopField = LogsTuneKey)
-		LgSel := LogsTuneKeys.MaxIndex()
+	LogsTuneKeys.Push(LgE.key)
+	LgList .= LgE.label . "|"
+	if (LgE.key = LogsTuneKey)
+		LgSel := LgI
 	}
+if (!LgEntries.MaxIndex())
+	LgList .= "Nothing tuned yet|"
 GuiControl, 1:, LogsTuneRod, %LgList%
-if (!LgSel and LogsTuneKeys.MaxIndex())
+if (!LgSel)
 	LgSel := 1
-if (LgSel)
-	GuiControl, 1:Choose, LogsTuneRod, %LgSel%
-LogsTuneKey := LgSel ? LogsTuneKeys[LgSel] : ""
+GuiControl, 1:Choose, LogsTuneRod, %LgSel%
+LogsTuneKey := LogsTuneKeys.MaxIndex() ? LogsTuneKeys[LgSel] : ""
 gosub, LogsTuneDraw
 return
 
@@ -6696,7 +6799,26 @@ LogsTuneKey := (LgI >= 1 and LgI <= LogsTuneKeys.MaxIndex()) ? LogsTuneKeys[LgI]
 gosub, LogsTuneDraw
 return
 
+; the chart grows in over about a quarter of a second (ease-out), then stays still
 LogsTuneDraw:
+LgAnimT0 := A_TickCount
+LgAnimP := BfAnimOk() ? 0 : 1
+gosub, LogsTuneFrame
+if (LgAnimP < 1)
+	SetTimer, LogsTuneAnim, 15
+return
+
+LogsTuneAnim:
+LgAnimP := (A_TickCount - LgAnimT0) / 260
+if (LgAnimP >= 1 or !hLogsTunePic or !DllCall("IsWindowVisible", "Ptr", hLogsTunePic))
+	{
+	LgAnimP := 1
+	SetTimer, LogsTuneAnim, Off
+	}
+gosub, LogsTuneFrame
+return
+
+LogsTuneFrame:
 if (!hLogsTunePic)
 	return
 VarSetCapacity(LgRc, 16, 0)
@@ -6704,10 +6826,18 @@ DllCall("GetClientRect", "Ptr", hLogsTunePic, "Ptr", &LgRc)
 LgW := NumGet(LgRc, 8, "Int"), LgH := NumGet(LgRc, 12, "Int")
 if (LgW < 50 or LgH < 50)
 	return
-LgHbm := BfTuneChart(LogsTuneKey, LgW, LgH, LgW / 556)
+LgE := 1 - (1 - Min(1, LgAnimP)) ** 3
+LgHbm := BfTuneChart(LogsTuneKey, LgW, LgH, LgW / 556, LgE)
+if (!LgHbm)
+	return
 SendMessage, 0x172, 0, %LgHbm%, , ahk_id %hLogsTunePic%   ; STM_SETIMAGE
-if (ErrorLevel and ErrorLevel != "FAIL" and ErrorLevel != LgHbm)
-	DllCall("DeleteObject", "Ptr", ErrorLevel)
+LgOld := ErrorLevel
+if (LgOld and LgOld != "FAIL" and LgOld != LgHbm)
+	DllCall("DeleteObject", "Ptr", LgOld)
+; if the control kept a copy instead of ours, ours is not needed any more
+SendMessage, 0x173, 0, 0, , ahk_id %hLogsTunePic%   ; STM_GETIMAGE
+if (ErrorLevel != LgHbm)
+	DllCall("DeleteObject", "Ptr", LgHbm)
 return
 
 LogsTuneCopy:
@@ -6774,11 +6904,10 @@ return
 ;   OCR      Windows' built-in, on-device text recognition (Windows.Media.Ocr). Nothing is
 ;            installed and nothing leaves the PC. After each catch the middle of the Roblox
 ;            window is read once to find the fish's rarity, name and mutation.
-;   Tuning   Every rod has a different bar width (its Control stat), so the bar's width is used
-;            as the rod's fingerprint. Each fingerprint keeps its own Kp / Kd / Stopping Distance
-;            in Documents\BlueFisch\Tuning.ini. Each fight is scored by how much of the time the
-;            fish stayed inside the bar; small changes are tried and kept only when they score
-;            better over two fights.
+;   Tuning   Each rod (its name read from the hotbar, or its bar width when that fails) keeps
+;            its own Kp / Kd / Stopping Distance in Documents\BlueFisch\Tuning.ini. Each fight
+;            is scored by how much of the time the fish stayed inside the bar; Twiddle tries one
+;            small change at a time and keeps it only when it scores better over three fights.
 ;
 ;====================================================================================================;
 
@@ -7334,12 +7463,88 @@ BfReadable(c) {
 ;----------------------------------------------------------------------------------------------------
 
 BfTuneKey() {
-	global WhiteBarSize, FishBarLeft, FishBarRight, SpecialRod, BfRodName
+	global WhiteBarSize, FishBarLeft, FishBarRight, BfRodName
 	span := FishBarRight - FishBarLeft
 	if (span <= 0 or WhiteBarSize <= 0)
 		return ""
-	; the rod read from the hotbar when there is one (its bar width covers what enchantments change)
-	return ((BfRodName != "") ? BfKey(BfRodName) : SpecialRod) . "_w" . Round(WhiteBarSize / span * 50)
+	BfTuneMigrate()
+	; one entry per rod read from the hotbar; when the rod could not be read, one per 10 % of bar width
+	if (BfRodName != "")
+		return "rod_" . BfKey(BfRodName)
+	return "unknown_w" . Round(WhiteBarSize / span * 10) * 10
+}
+
+; Tuning.ini from 1.6 / 1.7.0 kept one entry per measured bar width ("None_w26", "None_w4", ...),
+;   which split one rod into many. Once: entries for the same rod (or the same 10 % of bar width
+;   when the rod is unknown) are folded into one, keeping the one with the most fights.
+BfTuneMigrate() {
+	global DataDir
+	static done := false
+	if (done)
+		return
+	done := true
+	f := DataDir . "\Tuning.ini"
+	if (!FileExist(f))
+		return
+	IniRead, ver, %f%, _meta, Version, 1
+	if (ver >= 2)
+		return
+	IniRead, secs, %f%
+	best := {}
+	Loop, Parse, secs, `n, `r
+		{
+		sec := A_LoopField
+		if (sec = "" or SubStr(sec, 1, 1) = "_" or SubStr(sec, 1, 5) = "cast_" or SubStr(sec, 1, 4) = "rod_" or SubStr(sec, 1, 9) = "unknown_w")
+			continue
+		if (!RegExMatch(sec, "_w(\d+)$", m))
+			continue
+		IniRead, nm, %f%, %sec%, Name, %A_Space%
+		IniRead, bp, %f%, %sec%, BarPct, %A_Space%
+		if (bp = "")
+			bp := m1 * 2
+		if (nm != "" and SubStr(nm, 1, 11) != "Unknown rod")
+			nk := "rod_" . BfKey(nm)
+		else
+			nk := "unknown_w" . Round(bp / 10) * 10
+		IniRead, fights, %f%, %sec%, Fights, 0
+		if (!best.HasKey(nk) or fights + 0 > best[nk].fights)
+			best[nk] := {sec: sec, fights: fights + 0, nm: nm, bp: bp}
+		}
+	moved := 0
+	for nk, b in best
+		{
+		IniRead, body, %f%, % b.sec
+		IniRead, have, %f%, %nk%, Seen, 0
+		if (have = 1)
+			continue
+		IniWrite, %body%, %f%, %nk%
+		IniWrite, % (b.nm != "" and SubStr(b.nm, 1, 11) != "Unknown rod") ? b.nm : "Unknown rod", %f%, %nk%, Name
+		IniWrite, % b.bp, %f%, %nk%, BarPct
+		moved += 1
+		}
+	n := 0
+	Loop, Parse, secs, `n, `r
+		{
+		sec := A_LoopField
+		if (sec = "" or SubStr(sec, 1, 1) = "_" or SubStr(sec, 1, 5) = "cast_" or SubStr(sec, 1, 4) = "rod_" or SubStr(sec, 1, 9) = "unknown_w")
+			continue
+		if (RegExMatch(sec, "_w\d+$"))
+			{
+			IniDelete, %f%, %sec%
+			n += 1
+			}
+		}
+	IniWrite, 2, %f%, _meta, Version
+	if (n)
+		BfLog("Self-tune: folded " . n . " old per-width entries into " . moved)
+}
+
+; a stored tuning value, or the fallback when it is missing, not a number or out of range
+BfTuneNum(v, fallback, lo, hi) {
+	if v is not number
+		return fallback
+	v += 0
+	return (v < lo or v > hi) ? fallback : v
 }
 
 ; fight start: pick this rod's values (or start it from a preset / the profile's), new rod => relearn colours
@@ -7381,7 +7586,7 @@ BfTuneStart() {
 		}
 	; what the Autotuning page shows
 	span := FishBarRight - FishBarLeft
-	IniWrite, % (BfRodName != "" ? BfRodName : "Unknown rod (" . SpecialRod . ")"), %f%, %key%, Name
+	IniWrite, % (BfRodName != "" ? BfRodName : "Unknown rod"), %f%, %key%, Name
 	IniWrite, %BfRodEnch%, %f%, %key%, Ench
 	IniWrite, % (span > 0 ? Round(WhiteBarSize * 100 / span) : 0), %f%, %key%, BarPct
 	IniWrite, %BfProfKp%, %f%, %key%, ProfKp
@@ -7398,7 +7603,8 @@ BfTuneStart() {
 	IniRead, kp, %f%, %key%, %sec%Kp, %BfProfKp%
 	IniRead, kd, %f%, %key%, %sec%Kd, %BfProfKd%
 	IniRead, sd, %f%, %key%, %sec%Sd, %BfProfSd%
-	Kp := kp + 0, Kd := kd + 0, StoppingDistanceMultiplier := sd + 0
+	; a damaged or hand-edited Tuning.ini never gets to steer: anything odd falls back to the profile
+	Kp := BfTuneNum(kp, BfProfKp, 0.05, 2), Kd := BfTuneNum(kd, BfProfKd, 0, 2), StoppingDistanceMultiplier := BfTuneNum(sd, BfProfSd, 0.2, 10)
 	BfTuneKeyNow := key
 	BfTuneUseCand := (cOn = 1)
 	BfTuneActive := true
@@ -19879,6 +20085,7 @@ WM_MOUSEMOVE(wParam, lParam, msg, hwnd) {
 	if (hwnd = lastHwnd)
 		return
 	lastHwnd := hwnd
+	BfHoverSet(hwnd)
 	if (IsObject(IconTips) and IconTips.HasKey(hwnd))
 		{
 		ToolTip, % IconTips[hwnd], , , 3
@@ -19890,7 +20097,7 @@ WM_MOUSEMOVE(wParam, lParam, msg, hwnd) {
 
 WM_SETCURSOR(wParam, lParam, msg, hwnd) {
 	global hVersionsBtn
-	if (hVersionsBtn and wParam = hVersionsBtn)
+	if ((hVersionsBtn and wParam = hVersionsBtn) or BfHoverable(wParam))
 		{
 		DllCall("SetCursor", "Ptr", DllCall("LoadCursor", "Ptr", 0, "Ptr", 32649, "Ptr"))
 		return true
@@ -19933,16 +20140,16 @@ WM_MOUSEWHEEL(wParam, lParam, msg, hwnd) {
 
 WM_CTLCOLORSTATIC(wParam, lParam, msg, hwnd) {
 	global hBrushBG, hBrushGreen, hBrushRed, hStartStopBtnHwnd, SpecialBrushes, MacroRunning, ColorTextBGR
-	global ColorBG, ColorGreen, ColorRed, hFrzGui
+	global ColorBG, ColorGreen, ColorRed, hFrzGui, BfHoverH
 	if (hFrzGui and DllCall("GetParent", "Ptr", lParam, "Ptr") = hFrzGui)
 		return
 	DllCall("SetBkMode", "Ptr", wParam, "Int", 1)
+	hov := (BfHoverH and lParam = BfHoverH)
 	if (lParam = hStartStopBtnHwnd)
 		{
 		DllCall("SetTextColor", "Ptr", wParam, "UInt", 0xFFFFFF)
-		if (MacroRunning)
-			return EnsureBrush(hBrushRed, ColorRed)
-		return EnsureBrush(hBrushGreen, ColorGreen)
+		b := MacroRunning ? EnsureBrush(hBrushRed, ColorRed) : EnsureBrush(hBrushGreen, ColorGreen)
+		return hov ? BfHoverBrush(b) : b
 		}
 	if (IsObject(SpecialBrushes) and SpecialBrushes.HasKey(lParam))
 		{
@@ -19950,16 +20157,95 @@ WM_CTLCOLORSTATIC(wParam, lParam, msg, hwnd) {
 		if (e.brush)
 			{
 			DllCall("SetTextColor", "Ptr", wParam, "UInt", e.text)
-			return e.brush
+			return hov ? BfHoverBrush(e.brush) : e.brush
 			}
 		}
 	DllCall("SetTextColor", "Ptr", wParam, "UInt", ColorTextBGR)
 	return EnsureBrush(hBrushBG, ColorBG)
 }
 
-;====================================================================================================;
+;---- small bits of motion: hover, the running chip, nothing while fishing -------------------------
 
-;====================================================================================================;
+; Animations only run while the macro is stopped, so they never take time from a fight or a cast.
+BfAnimOk() {
+	global MacroRunning
+	return !MacroRunning
+}
+
+; anything drawn as a button (a clickable text with its own colour) lights up under the mouse
+BfHoverable(h) {
+	global SpecialBrushes, hStartStopBtnHwnd
+	if (!h)
+		return false
+	if (h = hStartStopBtnHwnd)
+		return true
+	if (!IsObject(SpecialBrushes) or !SpecialBrushes.HasKey(h) or !SpecialBrushes[h].brush)
+		return false
+	WinGetClass, cls, ahk_id %h%
+	if (cls != "Static")
+		return false
+	return (DllCall("GetWindowLong", "Ptr", h, "Int", -16, "UInt") & 0x100) != 0   ; SS_NOTIFY = clickable
+}
+
+BfHoverSet(h) {
+	global BfHoverH
+	h := BfHoverable(h) ? h + 0 : 0
+	if (h = BfHoverH)
+		return
+	old := BfHoverH
+	BfHoverH := h
+	if (old)
+		DllCall("RedrawWindow", "Ptr", old, "Ptr", 0, "Ptr", 0, "UInt", 0x0105)
+	if (h)
+		{
+		DllCall("RedrawWindow", "Ptr", h, "Ptr", 0, "Ptr", 0, "UInt", 0x0105)
+		SetTimer, BfHoverCheck, 50
+		}
+}
+
+; the same colour a touch lighter (one brush per colour, made once)
+BfHoverBrush(hBrush) {
+	static cache := {}
+	if (cache.HasKey(hBrush))
+		return cache[hBrush]
+	VarSetCapacity(lb, 16, 0)
+	if (!DllCall("GetObject", "Ptr", hBrush, "Int", 16, "Ptr", &lb))
+		return hBrush
+	c := NumGet(lb, 4, "UInt")
+	r := c & 0xFF, g := (c >> 8) & 0xFF, b := (c >> 16) & 0xFF
+	f := ((r + g + b) / 3 > 140) ? -0.12 : 0.16   ; bright buttons darken a little, dark ones lighten
+	if (f > 0)
+		r += (255 - r) * f, g += (255 - g) * f, b += (255 - b) * f
+	else
+		r *= 1 + f, g *= 1 + f, b *= 1 + f
+	nb := DllCall("CreateSolidBrush", "UInt", (Round(b) << 16) | (Round(g) << 8) | Round(r), "Ptr")
+	cache[hBrush] := nb ? nb : hBrush
+	return cache[hBrush]
+}
+
+BfHoverCheck:
+MouseGetPos, , , , BfHovNow, 2
+if (BfHovNow + 0 != BfHoverH)
+	{
+	SetTimer, BfHoverCheck, Off
+	BfHoverSet(BfHovNow)
+	}
+return
+
+; the Running chip breathes while the macro runs and the window is open
+BfChipPulse:
+if (!MacroRunning or !hRunStatus)
+	{
+	SetTimer, BfChipPulse, Off
+	return
+	}
+if (!GuiHwnd or !DllCall("IsWindowVisible", "Ptr", GuiHwnd))
+	return
+BfChipOn := !BfChipOn
+SpecialBrushes[hRunStatus] := {brush: BfChipOn ? hBrushGreen : EnsureBrush(hBrushGreenDim, "15803D"), text: 0x101010}
+DllCall("RedrawWindow", "Ptr", hRunStatus, "Ptr", 0, "Ptr", 0, "UInt", 0x0105)
+return
+
 ;====================================================================================================;
 
 CtrlSnapPos(h, ByRef cx, ByRef cy, ByRef cw, ByRef ch) {
@@ -20566,9 +20852,7 @@ EnsureSection:
 if (SectionBuilt.HasKey(NeedSection))
 	return
 SectionBuilt[NeedSection] := 1
-ThemedMark := ThemedCtrls.MaxIndex()
-if (!ThemedMark)
-	ThemedMark := 0
+ThemedMark := ThemedDone ? ThemedDone : 0
 NewLists := []
 if (NeedSection = "General")
 	{
@@ -20663,6 +20947,7 @@ while (tk <= tn)
 	BfThemeCtrl(ThemedCtrls[tk])
 	tk++
 	}
+ThemedDone := tn
 if (NeedSection = "Minigame")
 	gosub, RefreshControlModes
 if (NeedSection = "Cast")
@@ -20681,6 +20966,8 @@ if (MacroRunning)
 	{
 	SpecialBrushes[hRunStatus] := {brush: hBrushGreen, text: 0x101010}
 	GuiControl, 1:, RunStatusText, ●  Running
+	BfChipOn := true
+	SetTimer, BfChipPulse, 700
 	}
 else
 	{
@@ -20885,7 +21172,7 @@ Gui, Font, s9 c%ColorText%, Segoe UI
 stChk := BfTuneOn ? "Checked" : ""
 Gui, Add, CheckBox, x%CX% y966 w420 h20 c%ColorText% vBfTuneOn %stChk% gSessionSettingChanged HwndhC, Self-tune each rod: steering (Precision / Lines) and Perfect cast
 GeneralCtrls.Push(hC)
-IconTips[hC] := "Each rod is recognised by its bar width and gets its own`nKp, Kd and Stopping Distance, saved in Documents\BlueFisch\Tuning.ini.`nEach fight is scored by how long the fish stays in the bar;`nsmall changes are kept only when they do better.`nTray menu > Reset learned tuning starts over."
+IconTips[hC] := "Each rod (read from your hotbar) gets its own`nKp, Kd and Stopping Distance and Perfect cast timing, saved in Documents\BlueFisch\Tuning.ini.`nEach fight is scored by how long the fish stays in the bar;`nsmall changes are kept only when they do better.`nTray menu > Reset learned tuning starts over."
 ocChk := BfOcrOn ? "Checked" : ""
 Gui, Add, CheckBox, x%CX% y990 w420 h20 c%ColorText% vBfOcrOn %ocChk% gSessionSettingChanged HwndhC, Read catch pop-ups (fish, rarity, mutation, weight)
 GeneralCtrls.Push(hC)
@@ -21022,14 +21309,22 @@ Gui, Add, Text, x%CX% y%Y% w200 h26 Center +0x100 +0x200 gOpenColorManager Hwndh
 PerfectCastCtrls.Push(hC)
 SpecialBrushes[hC] := {brush: hBrushCard, text: ColorAccentBGR}
 RoundCtrl(hC, 200, 26, 7)
+; whether Perfect cast is learning its timing for the rod in hand (click: Logs > Rod tuning)
+CastLrnX := CX + 212, CastLrnW := TXW - 212
+Gui, Font, s9 Norm c%ColorText%, Segoe UI
+Gui, Add, Text, x%CastLrnX% y%Y% w%CastLrnW% h26 +0x100 +0x200 gCastLearnClick HwndhCastLearn, % "  " . BfCastLearnLine()
+PerfectCastCtrls.Push(hCastLearn)
+SpecialBrushes[hCastLearn] := {brush: hBrushBorder, text: ColorTextBGR}
+RoundCtrl(hCastLearn, CastLrnW, 26, 7)
+IconTips[hCastLearn] := "With Self-tune on (General tab), each Perfect cast checks where the fill`nstopped after the release and nudges this rod's timing (at most 15 points).`nRelease timing above still adds on top.`n`nClick to see what it has learned (Logs > Rod tuning)."
 Gui, Font, s9 Norm c%ColorMuted%, Segoe UI
 
 Gui, Font, s8 Bold c%ColorMuted%, Segoe UI
 Gui, Add, Text, x%CX% y434 w%TXW% h16 HwndhPCTipHdr, QUICK RULES — PERFECT
 PerfectCastCtrls.Push(hPCTipHdr)
 Gui, Font, s9 Norm cFFFFFF, Segoe UI
-PerfectCastTips := "• Releases too late? Lower Release timing by 0.5.`n"
-PerfectCastTips .= "• Releases too early? Raise it by 0.5.`n"
+PerfectCastTips := "• With Self-tune on, the release timing is learned for each rod by itself.`n"
+PerfectCastTips .= "• Still too late / too early? Release timing -0.5 / +0.5 on top.`n"
 PerfectCastTips .= "• Never releases at all? Re-pick the green and white`n"
 PerfectCastTips .= "   colors in the Color Manager, or raise the tolerances.`n"
 PerfectCastTips .= "• Falls back to a normal cast if the bar is never found,`n"
@@ -21041,6 +21336,32 @@ SpecialBrushes[hPCTips] := {brush: hBrushCard, text: 0xFFFFFF}
 return
 
 ;====================================================================================================;
+
+BfCastLearnLine() {
+	global BfTuneOn, DataDir, BfRodName
+	if (!BfTuneOn)
+		return "○  Learning off  ·  General > Self-tune"
+	key := BfCastKey()
+	IniRead, n, %DataDir%\Tuning.ini, %key%, Casts, 0
+	IniRead, a, %DataDir%\Tuning.ini, %key%, Adj, 0
+	a := BfTuneNum(a, 0, -15, 15)
+	who := (BfRodName != "") ? BfRodName : "this rod"
+	if (n + 0 = 0)
+		return "🧠  Learning on  ·  nothing yet for " . who
+	return "🧠  Learning  ·  " . who . ": " . (a > 0 ? "+" : "") . Round(a, 1) . "  (" . n . " casts)"
+}
+
+CastLearnRefresh:
+if (hCastLearn)
+	GuiControl, 1:, %hCastLearn%, % "  " . BfCastLearnLine()
+return
+
+CastLearnClick:
+LogsTab := "Tune"
+LogsTuneKey := BfCastKey()
+TargetSection := "Logs"
+gosub, ShowSection
+return
 
 CastModeChanged:
 GuiControlGet, CastMode, , CastMode
@@ -23197,6 +23518,14 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.7.1", ["Rod tuning: one entry per rod. The old per-bar-width entries (None_w26, None_w4, ...) are folded together once"
+	, "Rod tuning list shows the rod, its enchantments and fight count, most used first; Perfect cast entries are listed after the rods"
+	, "Bigger, clearer chart text; the chart grows in when you pick a rod and the stat numbers count up"
+	, "Buttons light up under the mouse and show a hand cursor; the Running chip pulses while fishing"
+	, "Cast tab shows whether Perfect cast is learning for the rod in hand (click it for its chart)"
+	, "The profile dropdown in the top bar is dark like the rest"
+	, "Tuning.ini values that are damaged or out of range are ignored instead of used"
+	, "Animations only play while the macro is stopped, so fishing never waits on them"]])
 VersionNotes.Push(["BlueFisch 1.7.0", ["Reads your rod from the hotbar (Rod slot key) when rod fishing starts: Special rod Auto picks its mode, Normal forces a normal rod"
 	, "The panel shows the rod and its mode, amber when something looks off"
 	, "Self-tuning is kept per rod (by name and bar width) and uses Twiddle: adaptive steps, each change judged over 3 fights"
@@ -23443,7 +23772,13 @@ if (hLogsTabS)
 		}
 	}
 if (OnLogs)
+	{
+	LogsAnimNext := true
 	gosub, LogsRefresh
+	LogsAnimNext := false
+	}
+if (OnCast)
+	gosub, CastLearnRefresh
 ShowList(ReadThisCtrls, TargetSection = "ReadThis")
 
 ; ---- Minigame: two faces, Setup and the Color Manager ----
@@ -24979,6 +25314,7 @@ IniWrite, %BfStopCatches%, %SettingsFile%, GUI, StopAfterCatches
 GuiControlGet, BfTuneOn, 1:, BfTuneOn
 GuiControlGet, BfOcrOn, 1:, BfOcrOn
 IniWrite, %BfTuneOn%, %SettingsFile%, GUI, SelfTune
+gosub, CastLearnRefresh
 IniWrite, %BfOcrOn%, %SettingsFile%, GUI, ReadCatchText
 if (BfThemeChoice != "" and BfThemeChoice != BfThemeName)
 	{
