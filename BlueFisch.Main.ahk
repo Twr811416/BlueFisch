@@ -2474,6 +2474,7 @@ if (SpecialRod = "Bellona's Waraxe")
 		}
 	BellonaDrive(1)
 	BellonaDrive(2)
+	BfRecBel()
 	if (BelOK[1])
 		{
 		if (BelF[1] >= 0)
@@ -4670,8 +4671,33 @@ BfRecStart() {
 	global BfRec, BfRecT0, BfRecLast, BfRecWhy, SpecialRod
 	if (BfRec != "")
 		BfRecEnd("unfinished")
-	BfRec := "ms,barC,barW,fish,note,noteY,noteLandY,nextNote,notesSeen,target,onNote,why,progress,resonance,mouseDown`r`n"
+	if (SpecialRod = "Bellona's Waraxe")
+		BfRec := "ms,bar1,width1,fish1,left,bar2,width2,fish2,right,seen`r`n"
+	else
+		BfRec := "ms,barC,barW,fish,note,noteY,noteLandY,nextNote,notesSeen,target,onNote,why,progress,resonance,mouseDown`r`n"
 	BfRecT0 := A_TickCount, BfRecLast := 0, BfRecWhy := ""
+}
+
+; Bellona's Waraxe: both bars, both fish, both buttons (left drives bar 1, right bar 2)
+BfRecBel() {
+	global BfRec, BfRecT0, BfRecLast, BelA, BelB, BelF, BelOK, BelDown, BelRes, FishBarLeft
+	if (BfRec = "" or StrLen(BfRec) > 400000)
+		return
+	t := A_TickCount - BfRecT0
+	if (t - BfRecLast < 50)
+		return
+	BfRecLast := t
+	row := t
+	Loop, 2
+		{
+		k := A_Index
+		if (BelOK[k])
+			row .= "," . Round(FishBarLeft + (BelA[k] + BelB[k]) / 2) . "," . Round(BelB[k] - BelA[k]) . "," . (BelF[k] >= 0 ? Round(FishBarLeft + BelF[k]) : -1)
+		else
+			row .= ",-1,-1,-1"
+		row .= "," . (BelDown[k] ? 1 : 0)
+		}
+	BfRec .= row . "," . BelRes . "`r`n"
 }
 
 BfRecFrame(fish, note, target, onNote) {
@@ -8086,7 +8112,7 @@ return
 
 ; the catch card, toasts, alerts and the CSV row from the best read (or none)
 BfCatchFinish() {
-	global BfPendingCard, BfReadBest, BfReadTry, PnlTh, BfRarCol, BfRarSeen, BfFish
+	global BfPendingCard, BfReadBest, BfReadTry, PnlTh, BfRarCol, BfRarSeen, BfFish, BfNoCatchRun
 	if (!IsObject(BfPendingCard))
 		return
 	SetTimer, BfCatchRead, Off
@@ -8095,9 +8121,17 @@ BfCatchFinish() {
 	BfTelPopup(b)
 	if (!IsObject(b))
 		{
+		; read four times and no catch text at all: the minigame ended without a fish (escaped,
+		;   or not a real minigame - e.g. stuck underwater), so it is not counted as a catch
+		if (BfReadTry >= 4 and pc.method = "Rod")
+			{
+			BfUncount(pc)
+			return
+			}
 		BfWriteCatchCsv(pc)
 		return
 		}
+	BfNoCatchRun := 0
 	; a clean read teaches BlueFisch the colour of that rarity on this screen
 	if (b.q = 0)
 		BfRarLearn(b.rar, b.col)
@@ -8128,6 +8162,40 @@ BfCatchFinish() {
 	BfAlertCheck(b.name, b.mut, b.rar, b.kg, pc.text, nameCol)
 	BfWriteCatchCsv(pc, b.name, b.mut, b.kg, b.col, b.rar)
 }
+
+; takes back a catch that turned out not to be one; 6 in a row stops the macro
+BfUncount(pc) {
+	global BfCatchCards, BfSessT, PnlCatchT, WhCatches, KbCatches, BfTel, BfNoCatchRun, MacroRunning
+	for i, c in BfCatchCards
+		if (c = pc)
+			{
+			BfCatchCards.RemoveAt(i)
+			break
+			}
+	for i, lst in [BfSessT, PnlCatchT]
+		if (IsObject(lst) and lst.MaxIndex() and Abs(lst[lst.MaxIndex()] - pc.t) < 2000)
+			lst.Pop()
+	WhCatches := Max(0, WhCatches - 1), KbCatches := Max(0, KbCatches - 1)
+	if (IsObject(BfTel) and BfTel.caught.Rod > 0)
+		BfTel.caught.Rod -= 1
+	BfTelIssue("no_catch")
+	BfNoCatchRun := BfNoCatchRun + 1
+	BfLog("Minigame ended without a catch pop-up - not counted (" . BfNoCatchRun . " in a row)")
+	PnlKick()
+	if (BfNoCatchRun >= 6 and MacroRunning)
+		{
+		BfNoCatchRun := 0
+		BfLog("6 minigames in a row without a catch - stopping")
+		BfToast("Stopped: 6 minigames in a row without a fish (stuck underwater?)", "warn", 15000)
+		WhEvent("stall")
+		SetTimer, BfStopFromTimer, -10
+		}
+}
+
+BfStopFromTimer:
+if (MacroRunning)
+	gosub, ToggleMacro
+return
 
 ; very dark name colours are lifted a little so they stay readable on the panel
 BfReadable(c) {
@@ -24619,6 +24687,8 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.9.0", ["A rod minigame with no catch pop-up at all (4 reads) is no longer counted or logged as a catch; 6 in a row stops the macro (e.g. stuck underwater)"
+	, "Bellona's Waraxe fights are recorded too (both bars, both fish, both buttons) - in F12 reports"]])
 VersionNotes.Push(["BlueFisch 1.8.9", ["Pinions Aria: a note well away from the bar is chased at full speed; the normal steering, which brakes early, only takes over once the note is close (it used to crawl towards far notes and lose them)"]])
 VersionNotes.Push(["BlueFisch 1.8.8", ["Pinions Aria: the reach check counts the bar's edge, not its centre, since the bar catches a note along its whole width"]])
 VersionNotes.Push(["BlueFisch 1.8.7", ["Pinions Aria: reachable notes were skipped as ""too far"" - the bar's top speed was judged from slow drifting between notes. It now uses the fastest it has really moved this fight (either way, fading slowly) and never less than a sensible minimum"]])
