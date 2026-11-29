@@ -525,6 +525,9 @@ SetTimer, BfUpdFirst, -60000
 BfLog("BlueFisch started" . (A_Args.Length() ? " (" . A_Args[1] . ")" : ""))
 if (A_Args[1] = "/resume")
 	SetTimer, BfAutoResume, -5000
+; graphics left low by an earlier session go back once Roblox is in front (not when resuming)
+if (A_Args[1] != "/resume")
+	SetTimer, BfGfxRestoreLater, 1000
 IniRead, WizDone, %SettingsFile%, Meta, WizardDone, 0
 if (ReadThisAccepted and WizDone != 1 and A_Args[1] != "/resume")
 	SetTimer, WizOpen, -1500
@@ -1451,17 +1454,23 @@ if (GuiHwnd and WinActive("ahk_id " . GuiHwnd))
 	return
 goto DoReload
 
+; the menu key (F3): stops fishing if it is running and brings the BlueFisch window back.
+;   Quitting is done from the window's close button or the tray menu.
 HotkeyExit:
 if (BfTyping())
 	{
 	BfPassKey()
 	return
 	}
-if (MacroRunning)
-	goto DoExit
 if (GuiHwnd and WinActive("ahk_id " . GuiHwnd))
 	return
-goto DoExit
+if (MacroRunning)
+	gosub, ToggleMacro
+; graphics go back while Roblox is still in front, before this window takes focus
+BfGfxRestore()
+gosub, ShowGuiFromTray
+WinActivate, ahk_id %GuiHwnd%
+return
 
 ToggleMacro:
 if (!MacroRunning and !ReadThisAccepted)
@@ -1668,6 +1677,7 @@ Tip(9, "F10 Count: 0/20")
 f10counter := 0
 if (AutoLowerGraphics == true and FishingMethod = "Rod")
 	{
+	BfGfxRemember()
 	send {shift}
 	Tip(8, "Action: Press Shift")
 	sleep %AutoGraphicsDelay%
@@ -3364,9 +3374,10 @@ if (SpDetect and (!SpInGame or A_TickCount >= SpNextCheck))
 			Tip(8, "Action: Spear minigame over")
 			if (SpearPrime)
 				{
-				Tip(7, "Current Task: Spear minigame done - stopped")
-				MacroRunning := false
-				goto Idle
+				; primed again for the next strike, until the player presses Start/Stop
+				Tip(7, "Current Task: Spear - primed")
+				sleep %SpearCooldown%
+				goto SpearLoop
 				}
 			sleep %SpearCooldown%
 			goto SpearLoop
@@ -4286,10 +4297,89 @@ BfRuntimeRunning(on) {
 
 BfOnExit(reason, code) {
 	global DataDir
+	if (reason != "Reload")
+		BfGfxRestore(true)
 	BfLog("BlueFisch closing (" . reason . ")")
 	gosub, BfLogFlush
 	IniWrite, % (reason = "Reload" ? "reload" : 1), %DataDir%\Runtime.ini, Run, Clean
 }
+
+; Auto-lower graphics: Roblox's own saved level (from its settings file on disk, not the game)
+;   is remembered before lowering and put back when fishing stops.
+;   Returns 1-10, 0 = Automatic, -1 = unknown.
+BfGfxSaved() {
+	EnvGet, la, LOCALAPPDATA
+	f := "", ft := 0
+	Loop, Files, %la%\Roblox\GlobalBasicSettings_*.xml
+		if (A_LoopFileTimeModified > ft)
+			ft := A_LoopFileTimeModified, f := A_LoopFileFullPath
+	if (f = "")
+		return -1
+	FileRead, x, %f%
+	if (RegExMatch(x, "name=""SavedQualityLevel"">\s*(\d+)\s*<", m))
+		return m1 + 0
+	return -1
+}
+
+BfGfxRemember() {
+	global DataDir
+	IniRead, low, %DataDir%\Runtime.ini, Graphics, Lowered, 0
+	; already lowered and not put back yet (reload, crash): keep the level from before
+	if (low = 1)
+		return
+	lvl := BfGfxSaved()
+	IniWrite, %lvl%, %DataDir%\Runtime.ini, Graphics, Original
+	IniWrite, 1, %DataDir%\Runtime.ini, Graphics, Lowered
+	BfLog("Graphics: Roblox level before lowering = " . (lvl > 0 ? lvl : (lvl = 0 ? "Automatic" : "unknown")))
+}
+
+; F10 raises the graphics one of Roblox's 21 internal steps; the menu shows them as 10 bars
+BfGfxRestore(now := false) {
+	global DataDir, RobloxHwnd, AutoGraphicsDelay, MacroRunning
+	IniRead, low, %DataDir%\Runtime.ini, Graphics, Lowered, 0
+	if (low != 1 or MacroRunning)
+		return
+	IniRead, lvl, %DataDir%\Runtime.ini, Graphics, Original, -1
+	if (lvl < 1)
+		{
+		IniWrite, 0, %DataDir%\Runtime.ini, Graphics, Lowered
+		BfToast(lvl = 0 ? "Graphics left low - Roblox was on Automatic. Set it back in Roblox's settings."
+			: "Graphics left low - your Roblox graphics level could not be read", "warn", 9000)
+		return
+		}
+	if (!RobloxHwnd or !WinActive("ahk_id " . RobloxHwnd))
+		{
+		; keys only reach Roblox while it is in front: do it when you click back in
+		if (!now)
+			SetTimer, BfGfxRestoreLater, 500
+		return
+		}
+	SetTimer, BfGfxRestoreLater, Off
+	steps := Round((lvl - 1) * 20 / 9)
+	d := (AutoGraphicsDelay > 0) ? AutoGraphicsDelay : 50
+	Loop, %steps%
+		{
+		send {f10}
+		sleep %d%
+		}
+	IniWrite, 0, %DataDir%\Runtime.ini, Graphics, Lowered
+	BfLog("Graphics put back to level " . lvl . " (" . steps . " x F10)")
+	if (!now)
+		BfToast("Graphics put back to level " . lvl, "ok", 4000)
+}
+
+BfGfxRestoreLater:
+IniRead, BfGfxLow, %DataDir%\Runtime.ini, Graphics, Lowered, 0
+if (MacroRunning or BfGfxLow != 1)
+	{
+	SetTimer, BfGfxRestoreLater, Off
+	return
+	}
+if (!RobloxHwnd)
+	gosub, ResolveRoblox
+if (RobloxHwnd and WinActive("ahk_id " . RobloxHwnd))
+	BfGfxRestore()
+return
 
 ; started by the launcher after a crash: carry on fishing if it was fishing before
 BfAutoResume:
@@ -4632,7 +4722,8 @@ WizKeysTxt := "These keys work while Roblox is in front:`n`n"
 	. SwitchRodKey . " / " . SwitchSpearKey . " / " . SwitchHarpoonKey . "`tswitch to Rod / Spear / Harpoon`n"
 	. PanelToggleKey . "`thide or show the panel`n"
 	. ReportKey . "`tsave a problem report`n"
-	. ReloadKey . " / " . ExitKey . "`treload / quit BlueFisch`n`n"
+	. ReloadKey . "`treload BlueFisch`n"
+	. ExitKey . "`tstop and open this window`n`n"
 	. "Typing in chat? Press / to open it and the keys type normally."
 WizAdd(5, "Text", "x24 y78 w472 h200", WizKeysTxt)
 
@@ -7018,6 +7109,8 @@ MacroPreview := false
 MgInPlay := false
 BfTuneFinish("stopped")
 BfRuntimeRunning(false)
+if (!MacroRunning)
+	BfGfxRestore()
 if (HiResOn)
 	{
 	DllCall("winmm\timeEndPeriod", "UInt", 1)
@@ -7077,7 +7170,7 @@ else
 	{
 	Tip(4, "Press """ . StartStopKey . """ to Start")
 	Tip(5, "Press """ . ReloadKey . """ to Reload")
-	Tip(6, "Press """ . ExitKey . """ to Exit")
+	Tip(6, "Press """ . ExitKey . """ for the menu")
 	}
 return
 
@@ -19625,7 +19718,7 @@ Y := 152
 
 GeneralHotDefs := [ ["Start/Stop key","StartStopKeyCtrl",StartStopKey]
 	, ["Reload key","ReloadKeyCtrl",ReloadKey]
-	, ["Exit key","ExitKeyCtrl",ExitKey] ]
+	, ["Menu key (stop + open this window)","ExitKeyCtrl",ExitKey] ]
 for i, d in GeneralHotDefs
 	{
 	lbl := d[1]
@@ -19661,7 +19754,7 @@ Gui, Add, Text, x%DX% y292 w%DW% h16 Center HwndhL, delay ms
 GeneralCtrls.Push(hL)
 
 Y := 314
-GeneralBoolDefs := [ ["Auto-lower graphics","AutoLowerGraphics","AutoGraphicsDelay"]
+GeneralBoolDefs := [ ["Auto-lower graphics (put back when you stop)","AutoLowerGraphics","AutoGraphicsDelay"]
                    , ["Auto-zoom camera","AutoZoomInCamera","AutoZoomDelay"]
                    , ["Auto-enable camera mode","AutoEnableCameraMode","AutoCameraDelay"]
                    , ["Auto-look down","AutoLookDownCamera","AutoLookDelay"]
@@ -19677,6 +19770,8 @@ for i, d in GeneralBoolDefs
 	chk := val ? "Checked" : ""
 	Gui, Add, CheckBox, x%CX% y%Y% w300 h20 c%ColorText% v%var% %chk% gQueueAutoSave HwndhC, %lbl%
 	GeneralCtrls.Push(hC)
+	if (var = "AutoLowerGraphics")
+		IconTips[hC] := "Lowers Roblox's graphics when rod fishing starts.`nYour level is read from Roblox's settings file first`nand put back when you stop (F1, F3, a stop limit or`nquitting). If Roblox was on Automatic, set it back`nin Roblox's settings yourself."
 	Gui, Add, Edit, x%DX% y%Y% w%DW% h20 v%dvar% gQueueAutoSave HwndhD +Number, % %dvar%
 	GeneralCtrls.Push(hD)
 	ThemedCtrls.Push(hD)
@@ -20061,8 +20156,8 @@ SpSpearRows := [ ["Spear hotbar key","SpearSlotKey","str"
 		, "The hotbar key your spear is on. Leave blank if you`nequip it yourself before pressing Start.`n`nIf the Equipment bag key (General tab) is set, it is`npressed first so the spear always ends up equipped."]
 	, ["Clicks per second","SpearCPS","num"
 		, "Total clicks per second during the spear minigame,`nalternating left and right. Rarer fish drain the bar`nfaster, so they need more.`n`n20 is a good start. If a fish still drains the bar,`ntry 25-30. Above ~30 Roblox may start dropping clicks`n(it reads input once per frame)."]
-	, ["Prime mode: one minigame, then stop","SpearPrime","chk"
-		, "Start primes the macro instead of fishing on its own:`nyou strike a fish yourself, the macro plays that spear`nminigame and stops by itself when it is over.`n`nNeeds the spear minigame colour below."]
+	, ["Prime mode: play the minigames I start","SpearPrime","chk"
+		, "Start primes the macro instead of fishing on its own:`nyou strike a fish yourself, the macro plays that spear`nminigame, then waits primed for your next strike.`nPress Start/Stop to end it.`n`nNeeds the spear minigame colour below."]
 	, ["Click hold time (ms)","SpearHoldMs","num"
 		, "How long each click is held down. Lower allows more`nclicks per second. If clicks stop registering, raise it`n(Roblox needs to see the button down for a frame)."]
 	, ["Strike every (ms) while waiting","SpearIdleDelay","num"
@@ -22106,6 +22201,9 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.5.4", ["F3 no longer quits: it stops fishing and opens the BlueFisch window (quit from the window or the tray)"
+	, "Spear prime mode stays primed after each minigame until you press F1"
+	, "Auto-lower graphics puts your Roblox graphics level back when you stop"]])
 VersionNotes.Push(["BlueFisch 1.5.3", ["The catch sentence is rebuilt from word positions, so a name the text reader splits off onto its own line is no longer lost (""Heavefily"" -> Heavenly Flying Pufferfish)"
 	, "The weight is found even when it lands on a separate line"
 	, "Word fragments (""erfish"") no longer snap to the wrong fish, and fish whose rarity colour clearly differs are ruled out"

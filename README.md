@@ -23,6 +23,9 @@ Already using BlueFisch? On its first start, BlueFisch copies the `Settings.ini`
 - **Stop limits:** stop after a number of minutes or catches (General tab).
 - **Themes:** Blue, Midnight, Ocean and Ember (General tab).
 - **The Logs tab** has two pages. *Lifetime stats* shows every number from your catch log: total catches, different fish, mutated catches, days fishing, today and the last 7 days, your best day, catches per method, time spent in minigames, total weight, catches by rarity, your most caught fish, top mutations and your heaviest catches. *All catches* lists every catch, newest first. You can search it, filter it by mutation (any, none or a specific one), rarity or method, and sort it by clicking a column.
+- **Keys in Roblox:** F1 starts and stops fishing, F2 reloads, F3 stops and opens the BlueFisch window, F5 / F6 / F7 switch to Rod / Spear / Harpoon, F8 hides or shows the panel, and F12 saves a problem report. To quit, close the window or use the tray menu.
+- **Spear prime mode:** BlueFisch plays each spear minigame you start yourself, then waits primed for your next strike until you press F1.
+- **Auto-lower graphics** reads your graphics level from Roblox's settings file before lowering it, and puts it back when you stop.
 - **The setup wizard** runs on first start. To run it again, use the tray menu or the General tab.
 
 ## It adapts by itself
