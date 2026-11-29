@@ -4176,6 +4176,9 @@ Loop, Parse, BfRepList, `n
 		{
 		BfRepN++
 		FileCopy, %DataDir%\Logs\Casts\%A_LoopField%, %BfRepDir%\cast-%A_LoopField%, 1
+		BfRepPng := SubStr(A_LoopField, 1, -4) . ".png"
+		if (FileExist(DataDir . "\Logs\Casts\" . BfRepPng))
+			FileCopy, %DataDir%\Logs\Casts\%BfRepPng%, %BfRepDir%\cast-%BfRepPng%, 1
 		}
 BfRepList := ""
 FileCopy, %ActiveProfileFile%, %BfRepDir%\Profile-%ActiveProfile%.ini, 1
@@ -4287,6 +4290,34 @@ BfPnPark(fishX) {
 ;   Every frame: fill %, the predicted fill BlueFisch acts on, its lead, the fill speed. Then the
 ;   release, and ~350 ms after it, to see where the fill really stopped. Logs\Casts, newest 100.
 
+BfMedian(a) {
+	b := []
+	for i, v in a
+		{
+		j := b.MaxIndex() ? b.MaxIndex() : 0
+		while (j >= 1 and b[j] > v)
+			j -= 1
+		b.InsertAt(j + 1, v)
+		}
+	n := b.MaxIndex()
+	return (n & 1) ? b[(n + 1) // 2] : (b[n // 2] + b[n // 2 + 1]) / 2
+}
+
+; a 32-bit top-down pixel buffer to a PNG file
+BfSavePng(pBits, w, h, file) {
+	if (!HudGdipStart())
+		return false
+	pB := 0
+	DllCall("gdiplus\GdipCreateBitmapFromScan0", "Int", w, "Int", h, "Int", w * 4, "Int", 0x22009, "Ptr", pBits, "Ptr*", pB)
+	if (!pB)
+		return false
+	VarSetCapacity(clsid, 16, 0)
+	DllCall("ole32\CLSIDFromString", "WStr", "{557CF406-1A04-11D3-9A73-0000F81EF32E}", "Ptr", &clsid)
+	r := DllCall("gdiplus\GdipSaveImageToFile", "Ptr", pB, "WStr", file, "Ptr", &clsid, "Ptr", 0)
+	DllCall("gdiplus\GdipDisposeImage", "Ptr", pB)
+	return (r = 0)
+}
+
 BfCastRecStart() {
 	global BfCRec, BfCT0, PCStart
 	BfCRec := "ms,fill,predicted,lead,speed,swings,armed,event`r`n", BfCT0 := PCStart
@@ -4301,9 +4332,18 @@ BfCastRecRow(ev) {
 }
 
 BfCastRecEnd(ev) {
-	global BfCRec, BfCT0, DataDir, QpcFreq, PCCapT, PCFill, PCGreenY, PCWhiteTop, PCWhiteBottom
+	global BfCRec, BfCT0, DataDir, QpcFreq, PCCapT, PCFill, PCGreenY, PCWhiteTop, PCWhiteBottom, pPCColBits, PCColW, PCColH
+	static snap := ""
 	if (BfCRec = "")
 		return
+	; the frame the decision was made on: the bar as BlueFisch saw it (saved as a PNG below)
+	snapW := 0, snapH := 0
+	if (pPCColBits and PCColW >= 8 and PCColH >= 8 and PCColW * PCColH <= 2000000)
+		{
+		VarSetCapacity(snap, PCColW * PCColH * 4)
+		DllCall("RtlMoveMemory", "Ptr", &snap, "Ptr", pPCColBits, "Ptr", PCColW * PCColH * 4)
+		snapW := PCColW, snapH := PCColH
+		}
 	DllCall("QueryPerformanceCounter", "Int64*", t)
 	BfCRec .= Round((t - BfCT0) * 1000 / QpcFreq, 1) . ",,,,,,," . ev . "`r`n"
 	if (InStr(ev, "release"))
@@ -4332,13 +4372,18 @@ BfCastRecEnd(ev) {
 	FormatTime, st, , yyyy-MM-dd_HH-mm-ss
 	FileAppend, %BfCRec%, %dir%\%st%.csv, UTF-8
 	BfCRec := ""
-	lst := ""
-	Loop, Files, %dir%\*.csv
-		lst .= A_LoopFileName . "`n"
-	Sort, lst, R
-	Loop, Parse, lst, `n
-		if (A_Index > 100 and A_LoopField != "")
-			FileDelete, %dir%\%A_LoopField%
+	if (snapW)
+		BfSavePng(&snap, snapW, snapH, dir . "\" . st . ".png")
+	for i, ext in ["csv", "png"]
+		{
+		lst := ""
+		Loop, Files, %dir%\*.%ext%
+			lst .= A_LoopFileName . "`n"
+		Sort, lst, R
+		Loop, Parse, lst, `n
+			if (A_Index > 100 and A_LoopField != "")
+				FileDelete, %dir%\%A_LoopField%
+		}
 }
 
 ;---- Perfect cast learning ---------------------------------------------------------------------
@@ -9397,6 +9442,8 @@ PCSearchBottom := Round(WindowHeight * 0.90)
 PCGreenY := -1
 PCGreenL := -1
 PCGreenR := -1
+PCGreenSeen := false
+PCGreenHoldT := 0
 PCReachedBottom := false
 PCLastFill := -1
 PCSpeedSum := 0.0
@@ -9452,6 +9499,8 @@ if (PCGreenY < 0)
 PCState := PerfectTrackFrame()
 if (PCState = 0)
 	{
+	if (PCLostCount = 0)
+		BfCastRecRow("bar lost")
 	PCLostCount++
 	if (PCLostCount >= 6)
 		{
@@ -9533,7 +9582,7 @@ if (PCLastFill >= 0)
 	}
 
 PCPredicted := PCFill + PCOffset + BfCastAdj
-BfCastRecRow("")
+BfCastRecRow(PCGreenHeld ? "green covered" : "")
 
 if (!PCReachedBottom)
 	{
@@ -9711,7 +9760,8 @@ PerfectTrackFrame() {
 	global PerfectGreenColor, PerfectWhiteColor, PerfectGreenTolerance, PerfectWhiteTolerance
 	global WindowLeft, WindowTop, WindowWidth
 	global hPCColDC, hPCColBM, pPCColBits, PCColW, PCColH, hPCColOld
-	global PCPrmG, PCPrmGI, PCPrmW, PCPrmWI
+	global PCPrmG, PCPrmGI, PCPrmW, PCPrmWI, PCGreenSeen, PCGreenHoldT, PCGreenHeld, QpcFreq
+	PCGreenHeld := false
 
 	if (!PcFindPixFn())
 		return PerfectTrackFrameAhk()
@@ -9785,6 +9835,19 @@ PerfectTrackFrame() {
 			break
 			}
 		}
+	; the white fill covers the green line as it passes it: the bar has not moved, so the line is
+	;   still where it was a moment ago (for up to 0.6 s) - before, this frame counted as "bar lost"
+	;   exactly when it was time to let go
+	if (gRow < 0 and PCGreenSeen and yPrev >= 0 and yPrev < scanTo)
+		{
+		if (!PCGreenHoldT)
+			PCGreenHoldT := PCCapT
+		if ((PCCapT - PCGreenHoldT) < 0.6 * QpcFreq)
+			{
+			gRow := yPrev, gl := PCGreenL - sx, gr := PCGreenR - sx
+			PCGreenHeld := true
+			}
+		}
 	if (gRow < 0)
 		{
 		y := 0
@@ -9802,55 +9865,49 @@ PerfectTrackFrame() {
 		}
 	if (gRow < 0)
 		return 0
+	if (!PCGreenHeld)
+		PCGreenSeen := true, PCGreenHoldT := 0
 
 	PCGreenY := sy + gRow
 	PCGreenL := sx + gl
 	PCGreenR := sx + gr
 
+	; the fill: in five columns across the bar, the longest white run below the green line (gaps
+	;   up to 5 px bridged), and the median of where those runs start. A bright speck of sky, snow
+	;   or glare seen through the empty part of the bar is a short separate run and is ignored;
+	;   before, the highest white pixel in any of 12 columns was taken as the top.
 	cx := (gl + gr) // 2
-	x0 := cx - 6
-	if (x0 < 0)
-		x0 := 0
-	x1 := cx + 5
-	if (x1 > w - 1)
-		x1 := w - 1
-	top := -1
-	x := x0
-	while (x <= x1)
+	xlo := (gr - gl >= 4) ? gl + 1 : gl, xhi := (gr - gl >= 4) ? gr - 1 : gr
+	tops := [], bots := []
+	for i, dx in [-4, -2, 0, 2, 4]
 		{
-		k := PcFind(pPCColBits + (gRow * w + x) * 4, h - gRow, w * 4, PCPrmW)
-		if (k >= 0 and (top < 0 or gRow + k < top))
-			top := gRow + k
-		x++
-		}
-	if (top < 0)
-		return 1
-
-	bot := top
-	x := x0
-	while (x <= x1)
-		{
-		cb := top - 1
-		y := top
-		Loop
+		x := Max(xlo, Min(xhi, cx + dx))
+		if (x < 0 or x > w - 1)
+			continue
+		bs := -1, be := -1, rs := -1, re := -1
+		y := gRow
+		while (y < h)
 			{
-			k := PcFind(pPCColBits + (y * w + x) * 4, (h - y < 17) ? (h - y) : 17, w * 4, PCPrmW)
-			if (k < 0 or k > 16)
+			k := PcFind(pPCColBits + (y * w + x) * 4, h - y, w * 4, PCPrmW)
+			if (k < 0)
 				break
-			y := y + k
-			j := PcFind(pPCColBits + ((y + 1) * w + x) * 4, h - y - 1, w * 4, PCPrmWI)
-			if (j < 0)
-				{
-				cb := h - 1
-				break
-				}
-			cb := y + j
-			y := cb + 1
+			s0 := y + k
+			j := PcFind(pPCColBits + ((s0 + 1) * w + x) * 4, h - s0 - 1, w * 4, PCPrmWI)
+			e0 := (j < 0) ? h - 1 : s0 + j
+			if (rs >= 0 and s0 - re <= 6)
+				re := e0
+			else
+				rs := s0, re := e0
+			if (re - rs > be - bs)
+				bs := rs, be := re
+			y := e0 + 1
 			}
-		if (cb > bot)
-			bot := cb
-		x++
+		if (bs >= 0 and be - bs >= 2)
+			tops.Push(bs), bots.Push(be)
 		}
+	if (!tops.MaxIndex() or tops.MaxIndex() < 3)
+		return 1
+	top := BfMedian(tops), bot := BfMedian(bots)
 
 	PCWhiteTop := sy + top
 	PCWhiteBottom := sy + bot
@@ -24254,6 +24311,9 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.8.3", ["Perfect cast: when the white fill covers the green line it keeps the line where it was, instead of losing the bar right when it should let go"
+	, "Perfect cast: the top of the fill is the median of 5 columns of the longest white run, so bright sky, snow or glare behind the bar no longer looks like fill"
+	, "Each recorded cast now saves a small picture of the bar as BlueFisch saw it (Logs\Casts, included in F12 reports)"]])
 VersionNotes.Push(["BlueFisch 1.8.2", ["Help improve BlueFisch is switched on: you will be asked once whether to send anonymised rod data (General > Help improve BlueFisch to change it)"]])
 VersionNotes.Push(["BlueFisch 1.8.1", ["Clearer wording: General > Help improve BlueFisch > Send anonymised rod data to improve the program"]])
 VersionNotes.Push(["BlueFisch 1.8.0", ["Community stats (opt-in, asked once): anonymous reports to 816 every 30 minutes of fishing and on stop - rods used, how fights end, time on the fish, problems, fish names missing from the list"
