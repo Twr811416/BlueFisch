@@ -2140,6 +2140,7 @@ BarMinigameSingle:
 MgFightMode := true
 MgRealSeenT := A_TickCount
 BfFightT := A_TickCount
+BfRecStart()
 BfTuneStart()
 BarCalcFailsafeCounter := 0
 Tip(10, "")
@@ -2593,7 +2594,9 @@ if (FishX >= 0)
 	MoveHudFish(FishX)
 if (SpecialRod = "Pinions Aria")
 	{
+	BfRecFish := FishX
 	FishX := PinionPlan(FishX, NoteAt, TargetIsNote)
+	BfRecFrame(BfRecFish, NoteAt, FishX, TargetIsNote)
 	DllCall("QueryPerformanceCounter", "Int64*", PnTipNow)
 	if (!PnTipAt or ((PnTipNow - PnTipAt) / QpcFreq) >= 0.2)
 		{
@@ -3240,6 +3243,7 @@ send {rbutton up}
 PrecisionDown := false
 MgInPlay := false
 BfLog("Rod minigame over (" . (MgOverWhy = "" ? "bar gone" : MgOverWhy) . ")")
+BfRecEnd(MgOverWhy)
 BfTuneFinish(MgOverWhy)
 BfAddCatch("Rod", BfFightT ? (A_TickCount - BfFightT) / 1000 : 0)
 BfWatchT := A_TickCount
@@ -4115,6 +4119,18 @@ if (IsObject(BfRepF))
 	BfRepF.Close()
 	}
 FileCopy, %SettingsFile%, %BfRepDir%\Settings.ini, 1
+; the last 5 recorded fights (Pinions Aria)
+BfRepN := 0
+Loop, Files, %DataDir%\Logs\Fights\*.csv
+	BfRepList .= A_LoopFileName . "`n"
+Sort, BfRepList, R
+Loop, Parse, BfRepList, `n
+	if (A_LoopField != "" and BfRepN < 5)
+		{
+		BfRepN++
+		FileCopy, %DataDir%\Logs\Fights\%A_LoopField%, %BfRepDir%\fight-%A_LoopField%, 1
+		}
+BfRepList := ""
 FileCopy, %ActiveProfileFile%, %BfRepDir%\Profile-%ActiveProfile%.ini, 1
 ; the webhook address is private: blank it in the copy
 IniWrite, %A_Space%, %BfRepDir%\Settings.ini, Webhook, URL
@@ -4122,6 +4138,55 @@ Run, %BfRepDir%
 Tip(9, "Problem report saved" . (BfShotOk ? "" : " (screenshot failed)") . " - send me the folder that just opened")
 BfToast("Problem report saved - the folder is open", "ok")
 return
+
+;---- fight recorder: watches Pinions Aria fights, changes nothing ---------------------------------
+;   About 20 rows a second: bar, fish, notes, what the planner chose and why, progress, mouse.
+;   Each fight goes to Documents\BlueFisch\Logs\Fights (newest 20 kept); F12 adds the last 5.
+
+BfRecStart() {
+	global BfRec, BfRecT0, BfRecLast, BfRecWhy, SpecialRod
+	if (BfRec != "")
+		BfRecEnd("unfinished")
+	BfRec := (SpecialRod = "Pinions Aria") ? "ms,barC,barW,fish,note,noteY,noteLandY,nextNote,notesSeen,target,onNote,why,progress,resonance,mouseDown`r`n" : ""
+	BfRecT0 := A_TickCount, BfRecLast := 0, BfRecWhy := ""
+}
+
+BfRecFrame(fish, note, target, onNote) {
+	global BfRec, BfRecT0, BfRecLast, BfRecWhy, RunLeft, RunWidth, NoteLockY, NoteH, NoteNextX, NoteAllN
+	global PnWhy, PnProg, PnRes, PrecisionDown
+	if (BfRec = "")
+		return
+	t := A_TickCount - BfRecT0
+	; every 50 ms, and whenever the planner changes its mind
+	if (t - BfRecLast < 50 and PnWhy = BfRecWhy)
+		return
+	if (StrLen(BfRec) > 400000)
+		return
+	BfRecLast := t, BfRecWhy := PnWhy
+	BfRec .= t . "," . Round(RunLeft + RunWidth / 2) . "," . Round(RunWidth) . "," . Round(fish) . "," . Round(note)
+		. "," . Round(NoteLockY) . "," . Round(NoteH) . "," . Round(NoteNextX) . "," . NoteAllN . "," . Round(target)
+		. "," . (onNote ? 1 : 0) . "," . StrReplace(PnWhy, ",", ";") . "," . (PnProg >= 0 ? Round(PnProg * 100) : "") . "," . (PnRes ? 1 : 0) . "," . (PrecisionDown ? 1 : 0) . "`r`n"
+}
+
+BfRecEnd(why) {
+	global BfRec, DataDir
+	if (BfRec = "")
+		return
+	dir := DataDir . "\Logs\Fights"
+	if !InStr(FileExist(dir), "D")
+		FileCreateDir, %dir%
+	FormatTime, st, , yyyy-MM-dd_HH-mm-ss
+	FileAppend, % BfRec . "end," . why . "`r`n", %dir%\%st%.csv, UTF-8
+	BfRec := ""
+	; keep the newest 20
+	lst := ""
+	Loop, Files, %dir%\*.csv
+		lst .= A_LoopFileName . "`n"
+	Sort, lst, R
+	Loop, Parse, lst, `n
+		if (A_Index > 20 and A_LoopField != "")
+			FileDelete, %dir%\%A_LoopField%
+}
 
 ; Saves the Roblox window (or the whole screen if Roblox is not found) as a PNG.
 BfSaveScreenshot(path) {
@@ -5177,7 +5242,8 @@ BfResolveCatch(parts, first, ByRef name, ByRef mutation, ByRef rarity, ByRef mut
 				{
 				mi := BfBestMatch(BfMuts, mutRaw, md, BfMutIdx)
 				pen := 0
-				if (!mi and loose)
+				; misread mutation: snap it when the colours say it is one, or when snapping anyway
+				if (!mi and (loose or k = first - 1))
 					mi := BfLooseMatch(BfMuts, mutRaw, md), pen := (k = first - 1) ? 0 : 0.15
 				if (mi)
 					ms := md / Max(StrLen(BfKey(mutRaw)), 1) + pen, mName := BfMuts[mi].n, mc := BfMuts[mi].col
@@ -6160,12 +6226,19 @@ BfParseCatch(text, words, ByRef px, pw, ph, ByRef name, ByRef mutation, ByRef we
 	; Windows OCR often splits the sentence into several "lines" where the coloured name sits on
 	;   a busy background, so the sentence is rebuilt from word positions: every word at the
 	;   height of "caught" (or of "at 1.7kg"), left to right.
-	ref := 0
+	; several pop-ups can be up at once ("Extra! Your Idol ... caught", "Duplicate! You just
+	;   caught ..."): your own plain catch line wins
+	ref := 0, refBad := 9
 	for i, wd in words
 		if (RegExMatch(Trim(wd.t, ".,!:"), "i)^ca[a-z]?[gq]h?[tf]$"))
 			{
-			ref := i
-			break
+			rowT := ""
+			for j, w2 in words
+				if (Abs(w2.y + w2.h / 2 - (wd.y + wd.h / 2)) <= Max(wd.h, w2.h) * 0.6 and w2.x < wd.x)
+					rowT .= w2.t . " "
+			bad := RegExMatch(rowT, "i)\b(your|idol|extra|companion)\b") ? 2 : (RegExMatch(rowT, "i)duplicate") ? 1 : 0)
+			if (bad < refBad)
+				ref := i, refBad := bad
 			}
 	if (!ref)
 		for i, wd in words
@@ -7108,6 +7181,7 @@ KbBusy := false
 MacroPreview := false
 MgInPlay := false
 BfTuneFinish("stopped")
+BfRecEnd("stopped")
 BfRuntimeRunning(false)
 if (!MacroRunning)
 	BfGfxRestore()
@@ -22201,6 +22275,9 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.5.5", ["Fight recorder for Pinions Aria (bar, fish, notes, decisions, 20 times a second) - included in F12 reports; it changes nothing about how fights are played"
+	, "Catch reading ignores your Idol's catches and prefers your own line over Duplicate pop-ups"
+	, "Misread mutations (""Glitcr"") snap to the list when the colours mark them as a mutation"]])
 VersionNotes.Push(["BlueFisch 1.5.4", ["F3 no longer quits: it stops fishing and opens the BlueFisch window (quit from the window or the tray)"
 	, "Spear prime mode stays primed after each minigame until you press F1"
 	, "Auto-lower graphics puts your Roblox graphics level back when you stop"]])
