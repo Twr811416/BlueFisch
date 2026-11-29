@@ -4121,7 +4121,9 @@ if (IsObject(BfRepF))
 	BfRepF.Close()
 	}
 FileCopy, %SettingsFile%, %BfRepDir%\Settings.ini, 1
-; the last 5 recorded fights (Pinions Aria)
+; the fight going on right now (F12 pressed mid-fight), then the last 5 recorded ones
+if (BfRec != "")
+	FileAppend, % BfRec . "report taken here (fight still going)`r`n", %BfRepDir%\fight-in-progress.csv, UTF-8
 BfRepN := 0
 Loop, Files, %DataDir%\Logs\Fights\*.csv
 	BfRepList .= A_LoopFileName . "`n"
@@ -22333,6 +22335,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.5.7", ["F12 during a Pinions Aria fight now saves that fight too"]])
 VersionNotes.Push(["BlueFisch 1.5.6", ["Pinions Aria: glitched bar readings right after a caught note are replaced by a prediction"
 	, "Pinions Aria: steering looks 0.1 s ahead of the bar's momentum, so it brakes earlier and bounces less"
 	, "Pinions Aria: the progress flash after each note no longer reads as 100 %"]])
