@@ -2140,7 +2140,7 @@ BarMinigameSingle:
 MgFightMode := true
 MgRealSeenT := A_TickCount
 BfFightT := A_TickCount
-BfPnW := 0, BfPnT := 0, BfPnV := 0, BfPnBadN := 0, PnFlashAt := 0
+BfPnW := 0, BfPnT := 0, BfPnV := 0, BfPnBadN := 0, PnFlashAt := 0, BfPnBadAt := 0, BfPnVL := 0, BfPnVR := 0, BfPnAltT := 0
 BfRecStart()
 BfTuneStart()
 BarCalcFailsafeCounter := 0
@@ -4150,6 +4150,7 @@ return
 ;   lot of momentum, so steering uses where it will be 0.1 s from now - it brakes earlier.
 BfPnBarFix() {
 	global RunLeft, RunWidth, BfPnW, BfPnC, BfPnT, BfPnV, BfPnBadN, QpcFreq, FishBarLeft, FishBarRight
+	global BfPnBadAt, BfPnVL, BfPnVR, BfPnAltC, BfPnAltT
 	if (RunWidth <= 0)
 		return
 	DllCall("QueryPerformanceCounter", "Int64*", now)
@@ -4157,30 +4158,62 @@ BfPnBarFix() {
 	if (!BfPnW)
 		{
 		if (RunWidth > 20)
-			BfPnW := RunWidth, BfPnC := c, BfPnT := now, BfPnV := 0, BfPnBadN := 0
+			BfPnW := RunWidth, BfPnC := c, BfPnT := now, BfPnV := 0, BfPnBadN := 0, BfPnBadAt := 0, BfPnVL := 0, BfPnVR := 0
 		return
 		}
 	dt := (now - BfPnT) / QpcFreq
 	pred := BfPnC + BfPnV * dt
 	bad := (Abs(RunWidth - BfPnW) > BfPnW * 0.25) or (dt < 0.2 and Abs(c - pred) > Max(90, BfPnW * 0.45))
-	if (bad and BfPnBadN < 25)
+	; A mirror image of the bar (seen flickering in with the mouse button) shows up as two readings
+	;   that are reflections of each other about the track centre. Of such a pair, the one nearer
+	;   where the bar should be is the bar; the other is never taken (3 s at most).
+	ghost := false
+	if (bad and FishBarRight > FishBarLeft)
 		{
-		BfPnBadN++
+		mir := FishBarLeft + FishBarRight - c
+		if (BfPnAltT and (now - BfPnAltT) < 0.4 * QpcFreq and Abs(BfPnAltC - mir) < BfPnW * 0.3)
+			{
+			if (Abs(c - pred) <= Abs(BfPnAltC - pred))
+				{
+				; this one is the bar: start again from here
+				bad := false, BfPnC := c, BfPnT := now, dt := 0, BfPnV := 0, BfPnBadAt := 0
+				if (Abs(RunWidth - BfPnW) > BfPnW * 0.25)
+					RunWidth := BfPnW
+				}
+			else
+				ghost := true
+			}
+		BfPnAltC := c, BfPnAltT := now
+		}
+	; time-based: up to 1 s of readings that break from the bar's path are replaced
+	if (bad and !BfPnBadAt)
+		BfPnBadAt := now
+	if (bad and ((now - BfPnBadAt) < 1.0 * QpcFreq or (ghost and (now - BfPnBadAt) < 3.0 * QpcFreq)))
+		{
+		BfPnBadN := 25
 		BfPnV := BfPnV * 0.85
 		c := pred
 		RunWidth := BfPnW
 		}
 	else
 		{
-		; a new width that lasts (about 1.5 s) is real: take it
-		if (BfPnBadN >= 25)
-			BfPnW := RunWidth
-		BfPnBadN := 0
-		if (dt > 0 and dt < 0.3)
+		; a reading that has stayed different for 1 s is real: take it and start from there
+		if (bad)
+			BfPnW := RunWidth, BfPnV := 0, BfPnC := c, BfPnT := now, dt := 0
+		BfPnBadN := 0, BfPnBadAt := 0
+		if (dt >= 0.04 and dt < 0.3)
 			BfPnV := BfPnV * 0.6 + ((c - BfPnC) / dt) * 0.4
 		BfPnW := BfPnW * 0.9 + RunWidth * 0.1
+		; the fastest the bar has really moved each way lately (fades 30 % a second)
+		if (dt >= 0.04 and dt < 0.3)
+			{
+			BfPnVL := Max(BfPnVL * (1 - 0.3 * dt), -BfPnV)
+			BfPnVR := Max(BfPnVR * (1 - 0.3 * dt), BfPnV)
+			}
 		}
-	BfPnC := c, BfPnT := now
+	; speed is measured over at least 40 ms (pass-to-pass it is mostly pixel noise)
+	if (dt >= 0.04)
+		BfPnC := c, BfPnT := now
 	lead := BfPnV * 0.10
 	if (Abs(lead) > BfPnW)
 		lead := (lead > 0) ? BfPnW : -BfPnW
@@ -4209,7 +4242,7 @@ BfPnPark(fishX) {
 
 ;---- fight recorder: watches Pinions Aria fights, changes nothing ---------------------------------
 ;   About 20 rows a second: bar, fish, notes, what the planner chose and why, progress, mouse.
-;   Each fight goes to Documents\BlueFisch\Logs\Fights (newest 20 kept); F12 adds the last 5.
+;   Each fight goes to Documents\BlueFisch\Logs\Fights (newest 100 kept); F12 adds the last 5.
 
 BfRecStart() {
 	global BfRec, BfRecT0, BfRecLast, BfRecWhy, SpecialRod
@@ -4252,7 +4285,7 @@ BfRecEnd(why) {
 		lst .= A_LoopFileName . "`n"
 	Sort, lst, R
 	Loop, Parse, lst, `n
-		if (A_Index > 20 and A_LoopField != "")
+		if (A_Index > 100 and A_LoopField != "")
 			FileDelete, %dir%\%A_LoopField%
 }
 
@@ -16029,16 +16062,17 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 	global NoteLockY, NoteH, NoteFresh, NoteAllN
 	global PnState, PnImpactAt, PnCoverX, PnNoteX, PnFall, PnFallN, PnPrevY, PnPrevT, PnPrevX, PnProg, PnWhy
 	global PnRes, PnGlueAt, PnGlueLo, PnGlueHi, PnAwayAt, PnTwoN, PnResBlockUntil
-	global PnSeenY, PnSeenAt, PnLandAt, PnLeaveAt, PnGone, NoteMissAt, NoteAllX, NoteAllY, NoteOriginX, PnFlashAt
+	global PnSeenY, PnSeenAt, PnLandAt, PnLeaveAt, PnGone, NoteMissAt, NoteAllX, NoteAllY, NoteOriginX, PnFlashAt, BfPnVL, BfPnVR
 	isNote := false
 	DllCall("QueryPerformanceCounter", "Int64*", pnNow)
 	p := PinProgress()
-	; a caught note flashes the progress bar full for a moment: keep the real value through it
-	if (p >= 0.99 and PnProg >= 0 and PnProg < 0.9)
+	; a note landing flashes the progress bar (it ramps up to full over a few frames): real
+	;   progress never jumps up like that, so a rise of more than 12 % is ignored for 0.6 s
+	if (p >= 0 and PnProg >= 0 and p - PnProg > 0.12)
 		{
 		if (!PnFlashAt)
 			PnFlashAt := pnNow
-		if ((pnNow - PnFlashAt) < 0.45 * QpcFreq)
+		if ((pnNow - PnFlashAt) < 0.6 * QpcFreq)
 			p := -1
 		}
 	else if (p >= 0)
@@ -16220,7 +16254,12 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 		cover := fishX
 	else
 		cover := noteX
+	; the bar's real speed toward the note (fight recordings: 180-560 px/s depending on the fish),
+	;   a little under what was measured; the old fixed guess until enough has been seen
 	vBar := WindowWidth * 0.30
+	vSeen := (cover < barC) ? BfPnVL : BfPnVR
+	if (vSeen > WindowWidth * 0.05)
+		vBar := Max(WindowWidth * 0.06, Min(WindowWidth * 0.40, vSeen * 0.9))
 	tGo := Abs(cover - barC) / vBar
 	if (tGo + 0.15 > tti + 0.05)
 		{
@@ -22353,6 +22392,10 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.5.9", ["Pinions Aria: fixed the bar-glitch filter (it lasted 0.1 s instead of 1 s) and it now recognises the mirrored bar image that made the steering fight itself"
+	, "Pinions Aria: the progress flash after a note is caught however it ramps up, so the bar no longer leaves the fish for far notes on a false 100 %"
+	, "Pinions Aria: plans with the bar speed it actually measures (slow fish make the bar slow), so it stays on the fish instead of chasing unreachable notes"
+	, "The newest 100 fight recordings are kept"]])
 VersionNotes.Push(["BlueFisch 1.5.8", ["Pinions Aria: between notes the bar keeps the fish inside it but waits closer to the middle, so far notes are reachable"]])
 VersionNotes.Push(["BlueFisch 1.5.7", ["F12 during a Pinions Aria fight now saves that fight too"]])
 VersionNotes.Push(["BlueFisch 1.5.6", ["Pinions Aria: glitched bar readings right after a caught note are replaced by a prediction"

@@ -1,5 +1,5 @@
-version=1.5.8
+version=1.5.9
 file=BlueFisch.ahk|71d8fa5ac105a799542119daab4ab161374b7d44e07beb6db77df4f768054463
-file=BlueFisch.Main.ahk|0332727644e5bfdd8c13132cbafb727e2705ea59ff064a42f17fbce35ec0a436
+file=BlueFisch.Main.ahk|e1e8c0df162132c16f875bd41a0e09acece4fa1c23ad8884a1728c24660e72b5
 file=mutations.txt|293027cb3c1cbc3d0253665b67f2532dd5b082cc5aae3a014d8360401e59d0e6
 file=fish.txt|e0ee6880b230f73786a54b6733c1099d49fdc878c12f4f43a0a6762ff2d89f08
