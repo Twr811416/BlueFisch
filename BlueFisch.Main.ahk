@@ -18290,7 +18290,8 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 	;   never taken as slower than 22 % of the window a second: before the bar has had to rush,
 	;   the speed seen is only drift, and notes it could reach were skipped as "too far"
 	vBar := Max(WindowWidth * 0.22, Min(WindowWidth * 0.40, Max(BfPnVL, BfPnVR) * 0.9))
-	tGo := Abs(cover - barC) / vBar
+	; the bar catches a note anywhere along it, not only at its centre: the edge has to get there
+	tGo := Max(0, Abs(cover - barC) - RunWidth * 0.4) / vBar
 	if (tGo + 0.15 > tti + 0.05)
 		{
 		PnWhy := "skip: too far"
@@ -24603,6 +24604,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.8.8", ["Pinions Aria: the reach check counts the bar's edge, not its centre, since the bar catches a note along its whole width"]])
 VersionNotes.Push(["BlueFisch 1.8.7", ["Pinions Aria: reachable notes were skipped as ""too far"" - the bar's top speed was judged from slow drifting between notes. It now uses the fastest it has really moved this fight (either way, fading slowly) and never less than a sensible minimum"]])
 VersionNotes.Push(["BlueFisch 1.8.6", ["Graphics restore: the number of F10 presses is worked out before lowering and kept, Shift is let go first, and each press is held briefly so Roblox sees all of them"
 	, "Graphics restore: Roblox Studio's settings file is ignored; with Roblox on Automatic it uses the level Roblox was actually running at"
