@@ -13,6 +13,8 @@ time-outs, rods or pop-ups not read, fish not in the list) and up to 15 unlisted
 counts; Windows version, screen size, DPI, Roblox window size; control mode, special rod, cast mode,
 pop-up reading, self-tune, theme. Plus a random install ID and, if the player typed one, a nickname.
 
+Plus the recording of a lost fight (bar, fish and note positions; at most 5 a session), saved in a "BlueFisch fights" folder in your Drive and linked from the **Lost fights** tab.
+
 No Roblox name, screenshots, files, chat or IP address. Each player can see the last report in
 `Documents\BlueFisch\Logs\telemetry-last.json` and switch it off in **General > Help improve BlueFisch**.
 

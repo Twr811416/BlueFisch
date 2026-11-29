@@ -24,14 +24,17 @@ const HEAD = {
     'Ended: no fish 60 s', 'Ended: other'],
   Issues: ['Received', 'Install ID', 'Version', 'Problem', 'Count'],
   'Fish not in list': ['Received', 'Install ID', 'Version', 'Read as', 'Rarity'],
-  Rarities: ['Received', 'Install ID', 'Version', 'Rarity', 'Count']
+  Rarities: ['Received', 'Install ID', 'Version', 'Rarity', 'Count'],
+  'Lost fights': ['Received', 'Install ID', 'Nickname', 'Version', 'Rod', 'Enchantments', 'Mode', 'Control', 'Ended', 'Rows', 'Recording']
 };
+const MAX_FIGHT_BYTES = 150000;   // a lost fight's recording, sent as text
 
 function doPost(e) {
   try {
     const raw = (e && e.postData && e.postData.contents) || '';
-    if (!raw || raw.length > MAX_BYTES) return reply('rejected');
+    if (!raw || raw.length > MAX_FIGHT_BYTES) return reply('rejected');
     const d = JSON.parse(raw);
+    if (d && d.kind !== 'fight' && raw.length > MAX_BYTES) return reply('rejected');
     if (!d || !/^[0-9a-f]{16}$/.test(d.id || '')) return reply('rejected');
     const cache = CacheService.getScriptCache();
     const key = 'n' + d.id;
@@ -40,7 +43,7 @@ function doPost(e) {
     cache.put(key, String(n + 1), 600);
     const lock = LockService.getScriptLock();
     lock.waitLock(15000);
-    try { store(d); } finally { lock.releaseLock(); }
+    try { if (d.kind === 'fight') storeFight(d); else store(d); } finally { lock.releaseLock(); }
     return reply('ok');
   } catch (err) {
     return reply('error');
@@ -107,6 +110,26 @@ function store(d) {
   add('Rarities', Object.keys(rar).slice(0, 30).map(k => [now, id, v, str(k, 20), n0(rar[k])]));
 }
 
+// A lost fight: the recording goes to a 'BlueFisch fights' folder in your Drive, a row links to it
+function storeFight(d) {
+  const csv = String(d.csv || '').replace(/^\uFEFF/, '').slice(0, 120000);
+  if (!/^ms,/.test(csv)) return;
+  const name = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd_HH-mm-ss') + '_'
+    + String(d.rod || 'rod').replace(/[^A-Za-z0-9' -]/g, '').slice(0, 30) + '_' + d.id.slice(0, 6) + '.csv';
+  const file = fightFolder().createFile(name, csv, MimeType.CSV);
+  add('Lost fights', [[new Date(), d.id, str(d.nick, 24), str(d.v, 16), str(d.rod, 40), str(d.ench, 40), str(d.mode, 24),
+    str(d.control, 12), str(d.why, 16), Math.max(0, csv.split('\n').length - 2), file.getUrl()]]);
+}
+
+function fightFolder() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('fightFolder');
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) {} }
+  const f = DriveApp.createFolder('BlueFisch fights');
+  props.setProperty('fightFolder', f.getId());
+  return f;
+}
+
 /** Run once from the editor: makes the sheets and builds the Dashboard. Safe to run again. */
 function setup() {
   const ss = SpreadsheetApp.getActive();
@@ -115,6 +138,7 @@ function setup() {
     sh.getRange(1, 1, 1, HEAD[n].length).setFontWeight('bold').setBackground('#1d3152').setFontColor('#ffffff');
     sh.setTabColor('#475569');
   });
+  fightFolder();   // makes the Drive folder now (and asks for Drive access once)
   const old = ss.getSheetByName('Sheet1');
   if (old && old.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(old);
 

@@ -4718,9 +4718,11 @@ BfRecFrame(fish, note, target, onNote) {
 }
 
 BfRecEnd(why) {
-	global BfRec, DataDir, BfRodName, BfRodEnch, SpecialRod, ControlMode
+	global BfRec, DataDir, BfRodName, BfRodEnch, SpecialRod, ControlMode, BfRecLastCsv, BfRecLastWhy
 	if (BfRec = "")
 		return
+	; kept for a moment: if the catch pop-up never comes, this fight is sent as a lost one
+	BfRecLastCsv := BfRec, BfRecLastWhy := why
 	dir := DataDir . "\Logs\Fights"
 	if !InStr(FileExist(dir), "D")
 		FileCreateDir, %dir%
@@ -8179,6 +8181,7 @@ BfUncount(pc) {
 	if (IsObject(BfTel) and BfTel.caught.Rod > 0)
 		BfTel.caught.Rod -= 1
 	BfTelIssue("no_catch")
+	BfTelSendFight()
 	BfNoCatchRun := BfNoCatchRun + 1
 	BfLog("Minigame ended without a catch pop-up - not counted (" . BfNoCatchRun . " in a row)")
 	PnlKick()
@@ -8322,8 +8325,22 @@ BfTelPopup(b) {
 		BfTel.mut += 1
 }
 
+; a lost fight's recording (only with the player's yes; at most 5 a session, 100 KB each)
+BfTelSendFight() {
+	global BfTelOn, BfTelUrl, BfTelId, BfTelNick, BfVer, BfRecLastCsv, BfRecLastWhy, BfRodName, BfRodEnch, SpecialRod, ControlMode, BfTelFightN
+	if (BfTelOn != 1 or BfTelUrl = "" or BfRecLastCsv = "" or BfTelFightN >= 5)
+		return
+	BfTelFightN := BfTelFightN + 1
+	d := {kind: "fight", v: BfVer, id: BfTelId, nick: BfTelNick, rod: BfRodName, ench: BfRodEnch, mode: SpecialRod, control: ControlMode
+		, why: BfRecLastWhy, csv: SubStr(BfRecLastCsv, 1, 100000)}
+	BfRecLastCsv := ""
+	BfTelPost(BfJson(d))
+	BfLog("Community stats: lost fight sent (" . BfTelFightN . " this session)")
+}
+
 BfTelStart() {
-	global BfTelSess
+	global BfTelSess, BfTelFightN
+	BfTelFightN := 0
 	BfTelSess := ""
 	Loop, 8
 		{
@@ -8519,6 +8536,7 @@ MsgBox, 0x40024, BlueFisch - help improve the program, % "Help improve BlueFisch
 	. "•  version, minutes fished, catches per method`n"
 	. "•  per rod: name, enchantments, fights, time on the fish, how fights ended`n"
 	. "•  problems: stuck resets, pop-ups or rods it could not read, fish names missing from its list`n"
+	. "•  the recording of a lost fight (bar, fish and note positions - at most 5 a session)`n"
 	. "•  screen size, DPI, Windows version and the main settings`n`n"
 	. "No Roblox name, screenshots, files or chat. A random ID stands in for you; a nickname is optional.`n"
 	. "The last report is saved in Documents\BlueFisch\Logs\telemetry-last.json.`n`n"
@@ -8547,7 +8565,7 @@ BfTelLast := DataDir . "\Logs\telemetry-last.json"
 if (FileExist(BfTelLast))
 	Run, notepad.exe "%BfTelLast%"
 else
-	MsgBox, 0x40040, BlueFisch - help improve the program, Nothing has been sent from this PC yet.`n`nWhen it is on, each report holds: version, minutes, catches per method, per rod (name, enchantments, fights, time on the fish, how fights ended), counted problems, fish names missing from the list, screen size, DPI, Windows version and the main settings.`n`nThe last one sent is kept in Documents\BlueFisch\Logs\telemetry-last.json.
+	MsgBox, 0x40040, BlueFisch - help improve the program, Nothing has been sent from this PC yet.`n`nWhen it is on, each report holds: version, minutes, catches per method, per rod (name, enchantments, fights, time on the fish, how fights ended), counted problems, fish names missing from the list, screen size, DPI, Windows version and the main settings. A lost fight also sends its recording (bar, fish and note positions; at most 5 a session).`n`nThe last one sent is kept in Documents\BlueFisch\Logs\telemetry-last.json.
 return
 
 BfTuneKey() {
@@ -22327,7 +22345,7 @@ tlChk := (BfTelOn = 1) ? "Checked" : ""
 tlDis := (BfTelUrl = "") ? "Disabled" : ""
 Gui, Add, CheckBox, x%CX% y1084 w420 h20 c%ColorText% vBfTelChk %tlChk% %tlDis% gBfTelChanged HwndhBfTelChk, % "Send anonymised rod data to improve the program" . (BfTelUrl = "" ? "  (coming soon)" : "")
 GeneralCtrls.Push(hBfTelChk)
-IconTips[hBfTelChk] := "Every 30 minutes of fishing and when you stop, a small report:`nversion, minutes, catches, per rod how fights went, counted problems,`nfish names missing from the list, screen size and the main settings.`n`nNo Roblox name, screenshots, files or chat. A random ID stands in for you."
+IconTips[hBfTelChk] := "Every 30 minutes of fishing and when you stop, a small report:`nversion, minutes, catches, per rod how fights went, counted problems,`nfish names missing from the list, screen size and the main settings.`nA lost fight also sends its recording (at most 5 a session).`n`nNo Roblox name, screenshots, files or chat. A random ID stands in for you."
 Gui, Font, s9 Norm c%ColorMuted%, Segoe UI
 Gui, Add, Text, x%CX% y1110 w%LW% h20 HwndhL, Nickname (optional):
 GeneralCtrls.Push(hL)
@@ -24687,6 +24705,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.9.1", ["With Send anonymised rod data on, a lost fight's recording is sent too (at most 5 a session), so fixes can be made from real fights"]])
 VersionNotes.Push(["BlueFisch 1.9.0", ["A rod minigame with no catch pop-up at all (4 reads) is no longer counted or logged as a catch; 6 in a row stops the macro (e.g. stuck underwater)"
 	, "Bellona's Waraxe fights are recorded too (both bars, both fish, both buttons) - in F12 reports"]])
 VersionNotes.Push(["BlueFisch 1.8.9", ["Pinions Aria: a note well away from the bar is chased at full speed; the normal steering, which brakes early, only takes over once the note is close (it used to crawl towards far notes and lose them)"]])
