@@ -14427,7 +14427,8 @@ BellonaDrive(sd) {
 		}
 	else
 		cand[sd] := -1
-	else if (dt > 0.0005)
+	; speeds (not right after the reset above, where dt was set to 0)
+	if (dt > 0.0005)
 		{
 		a := (VelocitySmoothing >= 0.6 and VelocitySmoothing <= 1) ? VelocitySmoothing : 0.6
 		rf := (Abs(fish - pF[sd]) > 100) ? 0 : (fish - pF[sd]) / dt
@@ -24788,6 +24789,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.9.6", ["Fixes 1.9.4 and 1.9.5 not starting (Else with no matching If in the Bellona steering)"]])
 VersionNotes.Push(["BlueFisch 1.9.5", ["Bellona's Waraxe: the on-screen bar shows two tracks, each with its own bar and fish, instead of one long bar"]])
 VersionNotes.Push(["BlueFisch 1.9.4", ["Bellona's Waraxe: much less wobble - each bar is held still while the fish is in the middle half of it, single-frame misreads of the fish are ignored, and a bar touching the middle of the screen no longer reads wider than it is"]])
 VersionNotes.Push(["BlueFisch 1.9.3", ["Bellona's Waraxe: each bar is now steered exactly like a normal rod's bar (same hover, braking and Kp / Kd from your profile), left click for the left bar and right click for the right"]])

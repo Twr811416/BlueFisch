@@ -109,5 +109,39 @@ for i,raw in enumerate(src,1):
         if n in ('if','while','for','return','and','or','not','until','catch','loop'): continue
         if n not in defs and n not in BUILTIN:
             bad+=1; print('%d: call to a function that does not exist: %s' % (i,m.group(1)))
+
+# an "else" must follow an if: right after the if's { } block, or after its one-line body
+#   (AutoHotkey refuses to load with "ELSE with no matching IF")
+IFRE=re.compile(r'^(\}\s*)?(else\s+)?(if\b|ifmsgbox|ifwin|ifexist|ifinstring|ifequal|ifnotequal|ifgreater|ifless)',re.I)
+code=[l.split(' ;')[0].rstrip('\r').strip() for l in src]
+code=[('' if x.startswith(';') else x) for x in code]
+def prevcode(j):
+    j-=1
+    while j>=0 and code[j]=='': j-=1
+    return j
+def headof(j):
+    # j is a line '}' : the line before its matching '{'
+    d=0
+    while j>=0:
+        t=code[j]
+        d+=t.count('}')-t.count('{') if t in ('{','}') else 0
+        if t=='{' and d==0: return prevcode(j)
+        j-=1
+    return -1
+def iflike(h):
+    # a condition continued on lines starting with or / and / , / . belongs to the line above
+    while h>=0 and re.match(r'^(or|and)\b|^(,|\.|\|\||&&)',code[h],re.I): h=prevcode(h)
+    return h>=0 and bool(IFRE.match(code[h]))
+for k,s in enumerate(code):
+    if not re.match(r'^(\}\s*)?else\b',s,re.I): continue
+    j=prevcode(k)
+    ok=False
+    if j>=0 and code[j]=='}':
+        h=headof(j); ok=iflike(h)
+    elif j>=0:
+        while j>=0 and re.match(r'^(or|and)\b|^(,|\.|\|\||&&|\?|:)',code[j],re.I): j=prevcode(j)
+        h=prevcode(j); ok=iflike(h) or bool(re.match(r'^(else\s+)?if\b.*\)\s*\S',code[j],re.I))
+    if not ok:
+        bad+=1; print('%d: else with no matching if  |  %s'%(k+1,s[:80]))
 print('logical lines:',len(logical),'flagged:',bad)
 sys.exit(1 if bad else 0)
