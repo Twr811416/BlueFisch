@@ -1,30 +1,396 @@
-# BlueFisch mutation list - one per line:  Name|#RRGGBB|value multiplier   (colour and multiplier optional)
-# Used to split the mutation from the fish name in catch pop-ups and to fix misread letters.
-# STARTER LIST: the wiki could not be downloaded automatically. Replace it with the full list
-# from https://fischipedia.org/wiki/Mutations - the launcher sends the new file to every PC.
-Albino||
-Darkened||
-Electric||
-Frozen||
-Glossy||
-Midas||
-Mosaic||
-Negative||
-Translucent||
-Lunar||
-Hexed||
-Abyssal||
-Atlantean||
-Fossilized||
-Ghastly||
-Silver||
-Sinister||
-Amber||
-Scorched||
-Nuclear||
-Aurora||
-Solarblaze||
-Celestial||
-Heavenly|#F7F6D1|
-Shiny||
-Sparkling||
+# BlueFisch mutation list, from the Official Fisch Wiki "Mutations" page (fischipedia.org, CC BY-NC-SA 4.0).
+#   Name|#RRGGBB|value multiplier|type   (colour optional; the wiki lists none, Heavenly is sampled from a screenshot)
+# Splits the mutation from the fish name in catch pop-ups and fixes misread letters.
+# Attributes (Shiny, Sparkling, Big, Giant...) can stack in front of a mutation.
+Aether||15x|Mutations
+Ascended||12x|Mutations
+Darkheart||11.8x|Limited Mutations
+Fury||11.7x|Limited Mutations
+Seamphonic||11.5x|Limited Mutations
+Oppressed||11.2x|Limited Mutations
+Purgatorial||11.2x|Limited Mutations
+Hades' Curse||11.1x|Mutations
+Golden Part||11x|Limited Mutations
+Rhythmic||11x|Limited Mutations
+Hadal||11x|Limited Mutations
+Ocean's Apex||11x|Mutations
+Energy||10.85x|Limited Mutations
+Singularity||10.618x|Mutations
+Omniscient||10.6x|Event Mutations
+Abaia's Spite||10.5x|Mutations
+Departed||10.5x|Limited Mutations
+Ocean's Ruin||10.2x|Mutations
+Olympian||10x|Mutations
+Flora||10x|Limited Mutations
+Infernal||10x|Limited Mutations
+Myriapodic||10x|Mutations
+Photical||10x|Mutations
+Plagued||10x|Mutations
+Snowy||10x|Admin Mutations
+Super-Tanned||10x|Event Mutations
+Tryhard||10x|Mutations
+Gravitas||9.81x|Mutations
+Requies||9.8x|Mutations
+Wired||9.77x|Limited Mutations
+Astraeus||9.6x|Limited Mutations
+Fabulous||9.6x|Mutations
+Poseidon's Blessing||9.55x|Mutations
+Jack-o'||9.5x|Event Mutations
+Permafrost||9.5x|Event Mutations
+Sanctified||9.5x|Limited Mutations
+Verdant||9.5x|Mutations
+Withered||9.5x|Mutations
+Darkness||9.4x|Limited Mutations
+Royal||9.4x|Mutations
+Reality-Torn||9.35x|Limited Mutations
+Zeus's Storm||9.3x|Mutations
+Nebula||9.2x|Limited Mutations
+Embraced||9.1x|Event Mutations
+Contraband||9.088x|Limited Mutations
+Dutchman's Curse||9x|Event Mutations
+Empyrean||9x|Mutations
+Frostbitten||9x|Event Mutations
+Luminous||9x|Mutations
+Monstrous||9x|Mutations
+Nocturnal||9x|Limited Mutations
+Scalded||9x|Mutations
+Split||9x|Limited Mutations
+Thalassic||9x|Limited Mutations
+Titanium||9x|Mutations
+Umbra||9x|Mutations
+Despotism||8.9x|Limited Mutations
+Nightmare||8.8x|Event Mutations
+Stitched||8.8x|Limited Mutations
+Synth||8.8x|Mutations
+Mossy||8.7x|Mutations
+Puritas||8.7x|Mutations
+Igneous||8.65x|Mutations
+Breezed||8.6x|Mutations
+Ignited||8.6x|Mutations
+Stormy||8.6x|Mutations
+Terra||8.6x|Mutations
+Cosmos||8.55x|Limited Mutations
+Noctic||8.5x|Exclusive Mutations
+Oblivion||8.5x|Event Mutations
+Soultorn||8.5x|Limited Mutations
+Blessed||8.5x|Mutations
+Distraught||8.5x|Mutations
+Evil||8.5x|Mutations
+Jack's Curse||8.5x|Event Mutations
+Santa||8.5x|Event Mutations
+Serene||8.5x|Mutations
+Sovereign||8.5x|Mutations
+Tidal Surge||8.5x|Mutations
+Floral||8.4x|Mutations
+Obsidian||8.3x|Mutations
+Melody||8.18x|Mutations
+Popsicle||8.16x|Event Mutations
+Bouka||8.01x|Limited Mutations
+Idol||8.01x|Limited Mutations
+Supersonic||8.01x|Limited Mutations
+Counterfeit||8x|Limited Mutations
+Birthday||8x|Event Mutations
+Birthday Candle||8x|Event Mutations
+Sour||8x|Event Mutations
+Alien||8x|Mutations
+Atomic||8x|Mutations
+Chlorowoken||8x|Admin Mutations
+Crimsonwrath||8x|Limited Mutations
+Doomsekkar||8x|Event Mutations
+Fragmented||8x|Admin Mutations
+Frostnova||8x|Event Mutations
+Galaxy||8x|Mutations
+Glacial||8x|Mutations
+Gleebous||8x|Mutations
+Glowy||8x|Mutations
+Heartburst||8x|Event Mutations
+Jingle Bell||8x|Event Mutations
+Lovely||8x|Event Mutations
+Madness||8x|Admin Mutations
+Mastered||8x|Mutations
+Mayhem||8x|Admin Mutations
+Otherworldly||8x|Limited Mutations
+Paradise||8x|Event Mutations
+Petrified||8x|Mutations
+Prism||8x|Mutations
+Radiant||8x|Mutations
+Spectral||8x|Admin Mutations
+Spicy||8x|Mutations
+Vitalic||8x|Mutations
+Tentacle Surge||7.8x|Mutations
+Jackpot||7.77x|Mutations
+Wicked||7.7x|Event Mutations
+Forest Spirit||7.5x|Mutations
+Gusty||7.5x|Mutations
+Mourned||7.5x|Mutations
+Soultouched||7.5x|Mutations
+Liberty||7.42026x|Event Mutations
+Feeding Frenzy||7.4x|Mutations
+Necrotic||7.4x|Event Mutations
+Patriotic||7.4x|Event Mutations
+Acidic||7.3x|Limited Mutations
+Light||7.2x|Limited Mutations
+Magical||7.2x|Mutations
+Crystalline||7.1x|Mutations
+Bathyal||7x|Limited Mutations
+Bellona's Fury||7x|Mutations
+Bliss||7x|Limited Mutations
+Cragged||7x|Mutations
+Diurnal||7x|Limited Mutations
+Eldritch||7x|Event Mutations
+Fluttering||7x|Limited Mutations
+Lustrous||7x|Admin Mutations
+Mango||7x|Admin Mutations
+Refracted||7x|Mutations
+Sacratus||7x|Mutations
+Shrouded||7x|Mutations
+Starshell||7x|Event Mutations
+Suppression||7x|Limited Mutations
+Sweet||7x|Event Mutations
+Tidal||7x|Mutations
+Tropical||7x|Event Mutations
+Unstable||7x|Limited Mutations
+Veilfallen||7x|Limited Mutations
+xperimental||7x|Limited Mutations
+Sunlit||6.8x|Mutations
+Fruit-Crowned||6.7x|Limited Mutations
+Siren's Spite||6.66x|Mutations
+Tormented||6.66x|Admin Mutations
+Banana||6.5x|Event Mutations
+Blueberry||6.5x|Event Mutations
+Lavender||6.5x|Event Mutations
+Lemon||6.5x|Event Mutations
+Lime||6.5x|Event Mutations
+Strawberry||6.5x|Event Mutations
+Aurora||6.5x|Mutations
+Cursed Touch||6.5x|Mutations
+Flowed||6.5x|Limited Mutations
+Luminescent||6.5x|Mutations
+Prismatic||6.5x|Limited Mutations
+Prismize||6.5x|Mutations
+Refined||6.5x|Mutations
+Relic||6.5x|Mutations
+Tainted||6.5x|Mutations
+Venomous||6.5x|Admin Mutations
+Oscar||6.4x|Mutations
+Subspace||6.4x|Mutations
+Sunken||6.3x|Mutations
+Chaotic||6.2x|Mutations
+Summer||6.2x|Event Mutations
+Lucky Gold||6.14x|Event Mutations
+Beached||6x|Event Mutations
+Bioluminescent||6x|Mutations
+Bloom||6x|Mutations
+Boglin||6x|Event Mutations
+Chilled||6x|Mutations
+Doomed||6x|Event Mutations
+Dune||6x|Mutations
+Eerie||6x|Event Mutations
+Fallen||6x|Mutations
+Fortune||6x|Admin Mutations
+Frightful||6x|Event Mutations
+Frostbite||6x|Mutations
+Gravy||6x|Event Mutations
+Grim||6x|Event Mutations
+Guiltbound||6x|Limited Mutations
+Haunted||6x|Admin Mutations
+Heavenly|#F7F6D1|6x|Mutations
+Nova||6x|Mutations
+Nuclear||6x|Mutations
+Rainbow||6x|Mutations
+Sand Castled||6x|Event Mutations
+Spooky||6x|Event Mutations
+Squalled||6x|Mutations
+Toxic||6x|Mutations
+Vile||6x|Event Mutations
+Anomalous||5.55x|Mutations
+King's Blessing||5.5x|Mutations
+Abyssal||5.5x|Mutations
+Mythical||5.5x|Mutations
+Wisp||5.5x|Admin Mutations
+Solar||5.3x|Mutations
+Clockwork||5.25x|Limited Mutations
+Glyphed||5.2x|Exclusive Mutations
+Spirit||5.2x|Mutations
+Colossal Ink||5x|Exclusive Mutations
+Corvid||5x|Exclusive Mutations
+Galactic||5x|Exclusive Mutations
+Nullified||5x|Exclusive Mutations
+Lobster||5x|Limited Mutations
+Ashen Fortune||5x|Mutations
+Barnacle||5x|Mutations
+Carrot||5x|Mutations
+Creamsicle||5x|Event Mutations
+Electric Shock||5x|Mutations
+Emberflame||5x|Mutations
+Gemstone||5x|Mutations
+Gingerbread||5x|Event Mutations
+Greedy||5x|Mutations
+Idol's Spirit||5x|Mutations
+Levitas||5x|Mutations
+Merry||5x|Event Mutations
+Nico's Nyantics||5x|Mutations
+Olympian Infliction||5x|Limited Mutations
+Paranormal||5x|Limited Mutations
+Peppermint||5x|Event Mutations
+Rainbow Cluster||5x|Mutations
+Sandstormy||5x|Admin Mutations
+Sanguine||5x|Mutations
+Skeletal||5x|Mutations
+Terro||5x|Mutations
+Thankful||5x|Event Mutations
+Electrified||4.9x|Mutations
+Blossomed||4.6x|Mutations
+Blarney||4.5x|Event Mutations
+Clover||4.5x|Event Mutations
+Lost||4.5x|Mutations
+Rose||4.5x|Event Mutations
+Blackwater||4.5x|Mutations
+Bunny||4.5x|Event Mutations
+Phantom||4.5x|Mutations
+Wrath||4.5x|Mutations
+Harmonized||4.2x|Mutations
+Doomsday||4x|Admin Mutations
+Easter||4x|Event Mutations
+Firework||4x|Event Mutations
+Amped||4x|Event Mutations
+Atlantean||4x|Mutations
+Blue Moon||4x|Mutations
+Boreal||4x|Mutations
+Bubblegum||4x|Mutations
+Celestial||4x|Mutations
+Cracked||4x|Mutations
+Crimson||4x|Mutations
+Cursed||4x|Mutations
+Entrenched||4x|Mutations
+Fungal||4x|Mutations
+Hades' Infliction||4x|Limited Mutations
+Lovestruck||4x|Event Mutations
+Lumpy||4x|Mutations
+Marrow||4x|Mutations
+Moon-Kissed||4x|Mutations
+Pumpkin||4x|Event Mutations
+Revitalized||4x|Mutations
+Rewind||4x|Limited Mutations
+Rockstar||4x|Mutations
+Stardust||4x|Limited Mutations
+Tiki||4x|Event Mutations
+Zeus's Infliction||3.8x|Limited Mutations
+Aureolin||3.5x|Mutations
+Beach Ball||3.5x|Event Mutations
+Brined||3.5x|Mutations
+Crystalized||3.5x|Mutations
+Dreaming||3.5x|Limited Mutations
+Lucid||3.5x|Mutations
+Poseidon's Infliction||3.5x|Limited Mutations
+Solarblaze||3.5x|Mutations
+Vined||3.5x|Mutations
+Fossilized||3.3x|Mutations
+Mesmerized||3.2x|Limited Mutations
+Minty||3.2x|Event Mutations
+Apollo's Infliction||3.2x|Limited Mutations
+Awesome||3x|Event Mutations
+Brother||3x|Limited Mutations
+Ghastly||3x|Event Mutations
+Astral||3x|Limited Mutations
+Aurulent||3x|Mutations
+Bellona's Infliction||3x|Limited Mutations
+Blighted||3x|Mutations
+Brown Wood||3x|Mutations
+Ember||3x|Mutations
+Floatie||3x|Event Mutations
+Green Leaf||3x|Mutations
+Hexed||3x|Mutations
+Mother Nature||3x|Mutations
+Quiet||3x|Limited Mutations
+Scavenged||3x|Mutations
+Scorched||3x|Mutations
+Sinister||2.9x|Event Mutations
+Kaito's Blessing||2.8x|Mutations
+New Years||2.6x|Event Mutations
+Honey||2.6x|Mutations
+Batty||2.5x|Event Mutations
+Webbed||2.5x|Event Mutations
+Chocolate||2.5x|Event Mutations
+Alpha||2.5x|Attributes
+Aureate||2.5x|Mutations
+Botanic||2.5x|Admin Mutations
+Lunar||2.5x|Mutations
+Marshmallow||2.5x|Event Mutations
+Midas||2.5x|Mutations
+Purified||2.5x|Mutations
+Skrunkly||2.5x|Mutations
+Splashed||2.5x|Event Mutations
+Sludged||2.5x|Mutations
+Festive||2.4x|Event Mutations
+Sleet||2.4x|Mutations
+Oak||2.3x|Admin Mutations
+Jolly||2.2x|Event Mutations
+Electric||2.1x|Mutations
+Beachy||2x|Event Mutations
+Honked||2x|Limited Mutations
+Smurf||2x|Event Mutations
+Aurelian||2x|Mutations
+Candy||2x|Event Mutations
+Forgotten||2x|Mutations
+Golden||2x|Mutations
+Lightning||2x|Mutations
+Mace||2x|Admin Mutations
+Shady||2x|Mutations
+Shiny||1.85x|Attributes
+Sparkling||1.85x|Attributes
+Coral||1.8x|Mutations
+Silver||1.8x|Mutations
+Studded||1.8x|Mutations
+Glossy||1.6x|Mutations
+Cement||1.5x|Mutations
+Albino||1.5x|Mutations
+Aurous||1.5x|Mutations
+Darkened||1.5x|Mutations
+Frozen||1.5x|Mutations
+Mosaic||1.5x|Mutations
+Tanned||1.5x|Event Mutations
+Negative||1.3x|Mutations
+Translucent||1.3x|Mutations
+Fixer||1.25x|Event Mutations
+Mission Specialist||1.25x|Event Mutations
+Paleontologist||1.25x|Event Mutations
+Amber||1.2x|Mutations
+Sandy||1.2x|Mutations
+Stone||1.1x|Mutations
+Corn||1.02x|Event Mutations
+Lightened||1.01x|Admin Mutations
+Fabricated||1x|Admin Mutations
+Neon||1x|Exclusive Mutations
+Blue||1x|Admin Mutations
+Female||1x|Admin Mutations
+Green||1x|Admin Mutations
+Pink||1x|Mutations
+Red||1x|Admin Mutations
+Upside-Down||1x|Limited Mutations
+Yellow||1x|Admin Mutations
+Seasonal||1x|Mutations
+Poisoned||0.9x|Mutations
+Rotting||0.88x|Mutations
+Rusty||0.7x|Mutations
+67||0.67x|Admin Mutations
+Possessed||0.666x|Attributes
+Rooted||0.66x|Admin Mutations
+Soulless||0.66x|Admin Mutations
+Charred||0.5x|Mutations
+Unlucky||0.5x|Mutations
+Decayed||0.45x|Mutations
+Noxious||0.3x|Mutations
+Dirty||0.3x|Mutations
+Husk||0.14x|Mutations
+Exploded||0.1x|Mutations
+Part||0.01x|Limited Mutations
+Unsellable||0x|Mutations
+Pancake||0x|Mutations (Unobtainable)
+Glitched||0x|Attributes
+Surreal||0–8x|Mutations
+Putrid||-0.5x|Mutations
+Tiny||size|Attributes
+Small||size|Attributes
+Big||size|Attributes
+Giant||size|Attributes

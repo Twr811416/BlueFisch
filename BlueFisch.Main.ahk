@@ -4367,7 +4367,7 @@ BfAddCatch(method, secs, name := "", rarity := "", mutation := "") {
 
 ; one row in Documents\BlueFisch\Logs\catches.csv (an older file with other columns is kept aside)
 BfWriteCatchCsv(card, name := "", mutation := "", kg := "", col := -1, rarity := "") {
-	global DataDir, SpecialRod
+	global DataDir, SpecialRod, TargetSection, GuiHwnd
 	static head := "Date,Time,Method,Rod,Seconds,Fish,Rarity,Mutation,WeightKg,Colour"
 	dir := DataDir . "\Logs"
 	if !InStr(FileExist(dir), "D")
@@ -4390,6 +4390,9 @@ BfWriteCatchCsv(card, name := "", mutation := "", kg := "", col := -1, rarity :=
 	row := d . "," . tm . "," . card.method . "," . rod . "," . Round(card.secs, 1) . "," . BfCsv(name) . "," . BfCsv(rarity) . "," . BfCsv(mutation)
 		. "," . kg . "," . (col >= 0 ? Format("#{:06X}", col) : "") . "`r`n"
 	FileAppend, %row%, %f%, UTF-8
+	; an open Logs tab updates itself
+	if (TargetSection = "Logs" and GuiHwnd and DllCall("IsWindowVisible", "Ptr", GuiHwnd))
+		SetTimer, LogsRefresh, -400
 }
 
 BfCsv(v) {
@@ -4826,8 +4829,8 @@ return
 ;====================================================================================================;
 
 BfDataLoad() {
-	global BfMuts, BfFish, BfRarCol, BfTiers
-	BfMuts := [], BfFish := [], BfRarCol := {}, BfTiers := []
+	global BfMuts, BfFish, BfRarCol, BfTiers, BfMutIdx, BfFishIdx
+	BfMuts := [], BfFish := [], BfRarCol := {}, BfTiers := [], BfMutIdx := {}, BfFishIdx := {}
 	Loop, Read, %A_ScriptDir%\mutations.txt
 		{
 		ln := Trim(A_LoopReadLine, " `t`r`n" . Chr(0xFEFF))
@@ -4838,6 +4841,8 @@ BfDataLoad() {
 		if (nm = "")
 			continue
 		BfMuts.Push({n: nm, k: BfKey(nm), col: BfHexCol(p[2])})
+		if (!BfMutIdx.HasKey("k" . BfMuts[BfMuts.MaxIndex()].k))
+			BfMutIdx["k" . BfMuts[BfMuts.MaxIndex()].k] := BfMuts.MaxIndex()
 		}
 	Loop, Read, %A_ScriptDir%\fish.txt
 		{
@@ -4859,7 +4864,11 @@ BfDataLoad() {
 			}
 		nm := Trim(p[1])
 		if (nm != "")
+			{
 			BfFish.Push({n: nm, k: BfKey(nm), r: Trim(p[2])})
+			if (!BfFishIdx.HasKey("k" . BfFish[BfFish.MaxIndex()].k))
+				BfFishIdx["k" . BfFish[BfFish.MaxIndex()].k] := BfFish.MaxIndex()
+			}
 		}
 	BfLog("Lists: " . BfMuts.MaxIndex() . " mutations, " . (BfFish.MaxIndex() ? BfFish.MaxIndex() : 0) . " fish")
 }
@@ -4916,11 +4925,17 @@ BfTol(n) {
 }
 
 ; best entry of list (objects with .k) for text s; returns the index (0 = none close enough)
-BfBestMatch(list, s, ByRef dist) {
+;   idx: {"k" key: index} for an instant exact hit; the slower fuzzy scan only runs on misreads
+BfBestMatch(list, s, ByRef dist, idx := "") {
 	k := BfKey(s)
 	dist := 99
 	if (k = "" or !IsObject(list))
 		return 0
+	if (IsObject(idx) and idx.HasKey("k" . k))
+		{
+		dist := 0
+		return idx["k" . k]
+		}
 	best := 0
 	for i, e in list
 		{
@@ -4941,7 +4956,7 @@ BfBestMatch(list, s, ByRef dist) {
 ; Splits the words between "a" and "at" into mutation + fish, using the lists and the colour
 ;   split (first = index of the first word in the name's colour). Fixes misread letters.
 BfResolveCatch(parts, first, ByRef name, ByRef mutation, ByRef rarity, ByRef mutCol) {
-	global BfMuts, BfFish
+	global BfMuts, BfFish, BfMutIdx, BfFishIdx
 	n := parts.MaxIndex()
 	haveFish := BfFish.MaxIndex() ? true : false
 	haveMut := BfMuts.MaxIndex() ? true : false
@@ -4957,12 +4972,12 @@ BfResolveCatch(parts, first, ByRef name, ByRef mutation, ByRef rarity, ByRef mut
 			else
 				fishRaw .= (fishRaw != "" ? " " : "") . parts[A_Index]
 			}
-		fi := BfBestMatch(BfFish, fishRaw, fd)
+		fi := BfBestMatch(BfFish, fishRaw, fd, BfFishIdx)
 		fs := fi ? fd / Max(StrLen(BfKey(fishRaw)), 1) : (haveFish ? 1 : 0.35)
 		ms := 0, mName := "", mc := -1
 		if (k > 0)
 			{
-			mi := BfBestMatch(BfMuts, mutRaw, md)
+			mi := BfBestMatch(BfMuts, mutRaw, md, BfMutIdx)
 			if (mi)
 				ms := md / Max(StrLen(BfKey(mutRaw)), 1), mName := BfMuts[mi].n, mc := BfMuts[mi].col
 			else
@@ -4971,7 +4986,7 @@ BfResolveCatch(parts, first, ByRef name, ByRef mutation, ByRef rarity, ByRef mut
 				ok := haveMut, tot := 0
 				Loop, %k%
 					{
-					wi := BfBestMatch(BfMuts, parts[A_Index], wd)
+					wi := BfBestMatch(BfMuts, parts[A_Index], wd, BfMutIdx)
 					if (!wi)
 						{
 						ok := false
@@ -5281,6 +5296,417 @@ AlClose:
 AlGuiClose:
 AlGuiEscape:
 Gui, Al:Hide
+return
+
+;====================================================================================================;
+;
+;   LOGS TAB  -  Lifetime stats and the full, searchable list of catches
+;
+;     Reads every catches*.csv in Documents\BlueFisch\Logs (older files with other columns too).
+;
+;====================================================================================================;
+
+BfCsvSplit(ln) {
+	out := [], cur := "", q := false, i := 1, n := StrLen(ln)
+	while (i <= n)
+		{
+		ch := SubStr(ln, i, 1)
+		if (q)
+			{
+			if (ch = """")
+				{
+				if (SubStr(ln, i + 1, 1) = """")
+					cur .= """", i++
+				else
+					q := false
+				}
+			else
+				cur .= ch
+			}
+		else if (ch = """")
+			q := true
+		else if (ch = ",")
+			out.Push(cur), cur := ""
+		else
+			cur .= ch
+		i++
+		}
+	out.Push(cur)
+	return out
+}
+
+; all logged catches, newest first: [{d, t, m, rod, sec, fish, rar, mut, kg}]
+BfLogsLoad(force := false) {
+	global DataDir
+	static cache := "", sig := ""
+	dir := DataDir . "\Logs"
+	s := ""
+	Loop, Files, %dir%\catches*.csv
+		s .= A_LoopFileName . A_LoopFileSize . A_LoopFileTimeModified . "|"
+	if (!force and IsObject(cache) and s = sig)
+		return cache
+	sig := s
+	rows := [], keys := ""
+	Loop, Files, %dir%\catches*.csv
+		{
+		FileRead, txt, %A_LoopFileFullPath%
+		col := {}
+		Loop, Parse, txt, `n, `r
+			{
+			if (A_LoopField = "")
+				continue
+			f := BfCsvSplit(A_LoopField)
+			if (A_Index = 1)
+				{
+				for i, h in f
+					col[Trim(h, " " . Chr(0xFEFF))] := i
+				continue
+				}
+			r := {d: f[col.Date], t: f[col.Time], m: f[col.Method], rod: f[col.Rod], sec: f[col.Seconds]
+				, fish: col.HasKey("Fish") ? f[col.Fish] : "", rar: col.HasKey("Rarity") ? f[col.Rarity] : ""
+				, mut: col.HasKey("Mutation") ? f[col.Mutation] : "", kg: col.HasKey("WeightKg") ? f[col.WeightKg] : ""}
+			if (r.d = "")
+				continue
+			rows.Push(r)
+			keys .= r.d . " " . r.t . "`t" . rows.MaxIndex() . "`n"
+			}
+		}
+	; newest first
+	Sort, keys, R
+	cache := []
+	Loop, Parse, keys, `n
+		if (A_LoopField != "")
+			cache.Push(rows[SubStr(A_LoopField, InStr(A_LoopField, "`t") + 1) + 0])
+	return cache
+}
+
+BfTopN(counts, n) {
+	lst := ""
+	for k, v in counts
+		lst .= Format("{:09}", v) . "`t" . k . "`n"
+	Sort, lst, R
+	out := []
+	Loop, Parse, lst, `n
+		{
+		if (A_LoopField = "" or out.MaxIndex() >= n)
+			continue
+		p := StrSplit(A_LoopField, "`t")
+		out.Push([p[1] + 0, p[2]])
+		}
+	return out
+}
+
+BfDur(sec) {
+	sec := Round(sec)
+	h := sec // 3600, m := Mod(sec, 3600) // 60
+	return h ? h . "h " . m . "m" : m . "m " . Mod(sec, 60) . "s"
+}
+
+BfNum(n) {
+	return RegExReplace(Round(n), "\G\d+?(?=(\d{3})+$)", "$0,")
+}
+
+;---- building the section ---------------------------------------------------------------------------
+
+BuildLogsSection:
+Gui, Font, s9 Bold c%ColorMuted%, Segoe UI
+Gui, Add, Text, x%CARDX% y122 w170 h30 Center +0x100 +0x200 vLogsTabStats gLogsTabClick HwndhLogsTabS, 📊  Lifetime stats
+RoundCtrl(hLogsTabS, 170, 30, 8)
+Gui, Add, Text, x364 y122 w170 h30 Center +0x100 +0x200 vLogsTabList gLogsTabClick HwndhLogsTabL, 📋  All catches
+RoundCtrl(hLogsTabL, 170, 30, 8)
+
+; ---- Lifetime stats ----
+hC := AddPanel(CARDX, 168, CARDW, 84)
+LogsStatsCtrls.Push(hC)
+LogsTiles := {}
+for LgI, LgT in [["catches", "catches"], ["species", "different fish"], ["mutated", "with a mutation"], ["days", "days fishing"]]
+	{
+	LgX := CARDX + (LgI - 1) * 139
+	Gui, Font, s18 Bold c%ColorAccent%, Segoe UI
+	Gui, Add, Text, x%LgX% y176 w139 h34 Center HwndhC, 0
+	LogsStatsCtrls.Push(hC)
+	SpecialBrushes[hC] := {brush: hBrushCard, text: ColorAccentBGR}
+	LogsTiles[LgT[1]] := hC
+	Gui, Font, s8 Norm c%ColorMuted%, Segoe UI
+	Gui, Add, Text, x%LgX% y214 w139 h18 Center HwndhC, % LgT[2]
+	LogsStatsCtrls.Push(hC)
+	SpecialBrushes[hC] := {brush: hBrushCard, text: ColorMutedBGR}
+	}
+
+hC := AddPanel(CARDX, 262, CARDW, 118)
+LogsStatsCtrls.Push(hC)
+Gui, Font, s9 Norm c%ColorMuted%, Segoe UI
+Gui, Add, Text, x%CX% y274 w100 h96 HwndhC, Today`nLast 7 days`nBest day`nFirst catch`nLast catch
+LogsStatsCtrls.Push(hC)
+SpecialBrushes[hC] := {brush: hBrushCard, text: ColorMutedBGR}
+Gui, Add, Text, x474 y274 w100 h96 HwndhC, Rod`nSpear`nHarpoon`nIn minigames`nTotal weight
+LogsStatsCtrls.Push(hC)
+SpecialBrushes[hC] := {brush: hBrushCard, text: ColorMutedBGR}
+Gui, Font, s9 Bold c%ColorText%, Segoe UI
+Gui, Add, Text, x306 y274 w160 h96 HwndhLogsValL,
+LogsStatsCtrls.Push(hLogsValL)
+Gui, Add, Text, x576 y274 w160 h96 HwndhLogsValR,
+LogsStatsCtrls.Push(hLogsValR)
+
+hC := AddPanel(CARDX, 390, CARDW, 78)
+LogsStatsCtrls.Push(hC)
+Gui, Font, s8 Bold c%ColorMuted%, Segoe UI
+Gui, Add, Text, x%CX% y400 w%TXW% h16 HwndhC, BY RARITY
+LogsStatsCtrls.Push(hC)
+SpecialBrushes[hC] := {brush: hBrushCard, text: ColorMutedBGR}
+Gui, Font, s9 Norm c%ColorText%, Segoe UI
+Gui, Add, Text, x%CX% y420 w%TXW% h40 HwndhLogsRar,
+LogsStatsCtrls.Push(hLogsRar)
+
+hC := AddPanel(CARDX, 478, CARDW, 214)
+LogsStatsCtrls.Push(hC)
+Gui, Font, s8 Bold c%ColorMuted%, Segoe UI
+Gui, Add, Text, x%CX% y488 w250 h16 HwndhC, MOST CAUGHT
+LogsStatsCtrls.Push(hC)
+SpecialBrushes[hC] := {brush: hBrushCard, text: ColorMutedBGR}
+Gui, Add, Text, x474 y488 w250 h16 HwndhC, TOP MUTATIONS
+LogsStatsCtrls.Push(hC)
+SpecialBrushes[hC] := {brush: hBrushCard, text: ColorMutedBGR}
+Gui, Font, s9 Norm c%ColorText%, Segoe UI
+Gui, Add, Text, x%CX% y508 w262 h176 HwndhLogsTopF,
+LogsStatsCtrls.Push(hLogsTopF)
+Gui, Add, Text, x474 y508 w262 h176 HwndhLogsTopM,
+LogsStatsCtrls.Push(hLogsTopM)
+
+hC := AddPanel(CARDX, 702, CARDW, 92)
+LogsStatsCtrls.Push(hC)
+Gui, Font, s8 Bold c%ColorMuted%, Segoe UI
+Gui, Add, Text, x%CX% y712 w%TXW% h16 HwndhC, HEAVIEST
+LogsStatsCtrls.Push(hC)
+SpecialBrushes[hC] := {brush: hBrushCard, text: ColorMutedBGR}
+Gui, Font, s9 Norm c%ColorText%, Segoe UI
+Gui, Add, Text, x%CX% y732 w%TXW% h54 HwndhLogsHeavy,
+LogsStatsCtrls.Push(hLogsHeavy)
+Gui, Font, s8 Norm c%ColorMuted%, Segoe UI
+Gui, Add, Text, x%CARDX% y802 w%CARDW% h18 HwndhC, Every catch BlueFisch has logged on this PC (Documents\BlueFisch\Logs). Names need "Read catch pop-ups".
+LogsStatsCtrls.Push(hC)
+SpecialBrushes[hC] := {brush: hBrushBG, text: ColorMutedBGR}
+
+; ---- All catches ----
+Gui, Font, s9 Norm c%ColorText%, Segoe UI
+Gui, Add, Edit, x%CARDX% y166 w172 h24 vLogsSearch gLogsFilterSoon HwndhC
+LogsListCtrls.Push(hC)
+ThemedCtrls.Push(hC)
+DllCall("SendMessage", "Ptr", hC, "UInt", 0x1501, "Ptr", 1, "WStr", "Search fish, rod...")   ; cue banner
+Gui, Add, DropDownList, x366 y166 w138 h300 vLogsMutF gLogsFilter HwndhLogsMutDD, All mutations||
+LogsListCtrls.Push(hLogsMutDD)
+ThemedCtrls.Push(hLogsMutDD)
+Gui, Add, DropDownList, x510 y166 w124 h300 vLogsRarF gLogsFilter HwndhLogsRarDD, All rarities||
+LogsListCtrls.Push(hLogsRarDD)
+ThemedCtrls.Push(hLogsRarDD)
+Gui, Add, DropDownList, x640 y166 w104 h120 vLogsMetF gLogsFilter HwndhC, All methods||Rod|Spear|Harpoon
+LogsListCtrls.Push(hC)
+ThemedCtrls.Push(hC)
+Gui, Font, s8 Norm c%ColorMuted%, Segoe UI
+Gui, Add, Text, x%CARDX% y198 w420 h18 HwndhLogsCount,
+LogsListCtrls.Push(hLogsCount)
+SpecialBrushes[hLogsCount] := {brush: hBrushBG, text: ColorMutedBGR}
+Gui, Font, s8 Bold c%ColorAccent%, Segoe UI
+Gui, Add, Text, x614 y196 w130 h20 Right +0x100 gLogsOpenFolder HwndhC, Open the CSV folder
+LogsListCtrls.Push(hC)
+SpecialBrushes[hC] := {brush: hBrushBG, text: ColorAccentBGR}
+Gui, Font, s9 Norm c%ColorText%, Segoe UI
+Gui, Add, ListView, x%CARDX% y220 w%CARDW% h286 vLogsLV HwndhLogsLV -Multi Grid Background%ColorInput% c%ColorText% +LV0x10000, Date|Time|Fish|Mutation|Rarity|Kg|Method|Rod
+LogsListCtrls.Push(hLogsLV)
+ThemedCtrls.Push(hLogsLV)
+Gui, ListView, LogsLV
+LV_ModifyCol(1, 78), LV_ModifyCol(2, 58), LV_ModifyCol(3, 140), LV_ModifyCol(4, 86), LV_ModifyCol(5, 74)
+LV_ModifyCol(6, "50 Float"), LV_ModifyCol(7, 58), LV_ModifyCol(8, 90)
+if (!LogsTab)
+	LogsTab := "Stats"
+return
+
+;---- behaviour ---------------------------------------------------------------------------------------
+
+LogsTabClick:
+LogsTab := (A_GuiControl = "LogsTabList") ? "List" : "Stats"
+TargetSection := "Logs"
+gosub, ShowSection
+return
+
+LogsOpenFolder:
+LogsDir := DataDir . "\Logs"
+if !InStr(FileExist(LogsDir), "D")
+	FileCreateDir, %LogsDir%
+Run, explore "%LogsDir%"
+return
+
+LogsFilterSoon:
+SetTimer, LogsFilter, -250
+return
+
+; fills the stats page, or the filter lists and the list page, from the CSV files
+LogsRefresh:
+LogsRows := BfLogsLoad()
+if (LogsTab = "List")
+	{
+	; mutations and rarities that appear in the log
+	LgMuts := {}, LgRars := {}
+	for LgI, LgR in LogsRows
+		{
+		if (LgR.mut != "")
+			LgMuts[LgR.mut] := 1
+		if (LgR.rar != "")
+			LgRars[LgR.rar] := 1
+		}
+	GuiControlGet, LogsMutF, 1:, LogsMutF
+	GuiControlGet, LogsRarF, 1:, LogsRarF
+	LgList := "|All mutations|Any mutation|No mutation"
+	for LgK in LgMuts
+		LgList .= "|" . LgK
+	GuiControl, 1:, LogsMutF, %LgList%
+	GuiControl, 1:ChooseString, LogsMutF, % (LogsMutF = "" ? "All mutations" : LogsMutF)
+	if (ErrorLevel)
+		GuiControl, 1:Choose, LogsMutF, 1
+	LgList := "|All rarities"
+	for LgI, LgT in BfTiers
+		if (LgRars.HasKey(LgT))
+			LgList .= "|" . LgT
+	for LgK in LgRars
+		{
+		LgKnown := false
+		for LgI, LgT in BfTiers
+			if (LgT = LgK)
+				LgKnown := true
+		if (!LgKnown)
+			LgList .= "|" . LgK
+		}
+	GuiControl, 1:, LogsRarF, %LgList%
+	GuiControl, 1:ChooseString, LogsRarF, % (LogsRarF = "" ? "All rarities" : LogsRarF)
+	if (ErrorLevel)
+		GuiControl, 1:Choose, LogsRarF, 1
+	gosub, LogsFilter
+	return
+	}
+; ---- lifetime stats ----
+LgDays := {}, LgFish := {}, LgMutC := {}, LgRarC := {}, LgMet := {Rod: 0, Spear: 0, Harpoon: 0}
+LgMutated := 0, LgKg := 0, LgSec := 0, LgToday := 0, LgWeek := 0, LgHeavy := []
+FormatTime, LgNow, , yyyy-MM-dd
+LgWk := A_Now
+EnvAdd, LgWk, -6, Days
+FormatTime, LgWk, %LgWk%, yyyy-MM-dd
+for LgI, LgR in LogsRows
+	{
+	LgDays[LgR.d] := LgDays.HasKey(LgR.d) ? LgDays[LgR.d] + 1 : 1
+	if (LgR.fish != "")
+		LgFish[LgR.fish] := LgFish.HasKey(LgR.fish) ? LgFish[LgR.fish] + 1 : 1
+	if (LgR.mut != "")
+		{
+		LgMutated++
+		LgMutC[LgR.mut] := LgMutC.HasKey(LgR.mut) ? LgMutC[LgR.mut] + 1 : 1
+		}
+	if (LgR.rar != "")
+		LgRarC[LgR.rar] := LgRarC.HasKey(LgR.rar) ? LgRarC[LgR.rar] + 1 : 1
+	if (LgMet.HasKey(LgR.m))
+		LgMet[LgR.m] += 1
+	LgV := LgR.kg
+	if LgV is number
+		{
+		LgKg += LgR.kg
+		LgHeavy.Push(LgR)
+		}
+	LgV := LgR.sec
+	if LgV is number
+		LgSec += LgR.sec
+	if (LgR.d = LgNow)
+		LgToday++
+	if (LgR.d >= LgWk)
+		LgWeek++
+	}
+LgTotal := LogsRows.MaxIndex() ? LogsRows.MaxIndex() : 0
+LgSpecies := 0
+for LgK in LgFish
+	LgSpecies++
+LgNDays := 0
+for LgK in LgDays
+	LgNDays++
+LgBest := BfTopN(LgDays, 1)
+GuiControl, 1:, % LogsTiles.catches, % BfNum(LgTotal)
+GuiControl, 1:, % LogsTiles.species, % BfNum(LgSpecies)
+GuiControl, 1:, % LogsTiles.mutated, % BfNum(LgMutated) . (LgTotal ? "  (" . Round(LgMutated * 100 / LgTotal) . "%)" : "")
+GuiControl, 1:, % LogsTiles.days, % BfNum(LgNDays)
+GuiControl, 1:, %hLogsValL%, % BfNum(LgToday) . "`n" . BfNum(LgWeek) . "`n" . (LgBest.MaxIndex() ? BfNum(LgBest[1][1]) . "  on " . LgBest[1][2] : "-")
+	. "`n" . (LgTotal ? LogsRows[LgTotal].d : "-") . "`n" . (LgTotal ? LogsRows[1].d . "  " . SubStr(LogsRows[1].t, 1, 5) : "-")
+GuiControl, 1:, %hLogsValR%, % BfNum(LgMet.Rod) . "`n" . BfNum(LgMet.Spear) . "`n" . BfNum(LgMet.Harpoon) . "`n" . BfDur(LgSec) . "`n" . Round(LgKg, 1) . " kg"
+LgTxt := ""
+for LgI, LgT in BfTiers
+	if (LgRarC.HasKey(LgT))
+		LgTxt .= (LgTxt != "" ? "   ·   " : "") . LgT . "  " . BfNum(LgRarC[LgT])
+GuiControl, 1:, %hLogsRar%, % (LgTxt != "" ? LgTxt : "No rarities logged yet - they come from the catch pop-up reader and fish.txt.")
+LgTxt := ""
+for LgI, LgP in BfTopN(LgFish, 10)
+	LgTxt .= Format("{:5}", BfNum(LgP[1])) . "    " . LgP[2] . "`n"
+GuiControl, 1:, %hLogsTopF%, % (LgTxt != "" ? LgTxt : "No fish names logged yet.")
+LgTxt := ""
+for LgI, LgP in BfTopN(LgMutC, 10)
+	LgTxt .= Format("{:5}", BfNum(LgP[1])) . "    " . LgP[2] . "`n"
+GuiControl, 1:, %hLogsTopM%, % (LgTxt != "" ? LgTxt : "No mutations logged yet.")
+LgHv := {}
+for LgI, LgR in LgHeavy
+	LgHv[LgI] := Round(LgR.kg * 1000)
+LgTxt := ""
+for LgI, LgP in BfTopN(LgHv, 3)
+	{
+	LgR := LgHeavy[LgP[2] + 0]
+	LgTxt .= LgR.kg . " kg   " . (LgR.mut != "" ? LgR.mut . " " : "") . (LgR.fish != "" ? LgR.fish : "fish") . (LgR.rar != "" ? "  (" . LgR.rar . ")" : "") . "   ·   " . LgR.d . "`n"
+	}
+GuiControl, 1:, %hLogsHeavy%, % (LgTxt != "" ? LgTxt : "No weights logged yet.")
+return
+
+LogsFilter:
+if (!hLogsLV)
+	return
+GuiControlGet, LogsSearch, 1:, LogsSearch
+GuiControlGet, LogsMutF, 1:, LogsMutF
+GuiControlGet, LogsRarF, 1:, LogsRarF
+GuiControlGet, LogsMetF, 1:, LogsMetF
+if (!IsObject(LogsRows))
+	LogsRows := BfLogsLoad()
+LgTerms := StrSplit(Trim(LogsSearch), " ")
+Gui, 1:Default
+Gui, ListView, LogsLV
+GuiControl, 1:-Redraw, LogsLV
+LV_Delete()
+LgShown := 0, LgMatch := 0
+for LgI, LgR in LogsRows
+	{
+	if (LogsMutF = "Any mutation" and LgR.mut = "")
+		continue
+	if (LogsMutF = "No mutation" and LgR.mut != "")
+		continue
+	if (LogsMutF != "" and LogsMutF != "All mutations" and LogsMutF != "Any mutation" and LogsMutF != "No mutation" and LgR.mut != LogsMutF)
+		continue
+	if (LogsRarF != "" and LogsRarF != "All rarities" and LgR.rar != LogsRarF)
+		continue
+	if (LogsMetF != "" and LogsMetF != "All methods" and LgR.m != LogsMetF)
+		continue
+	if (LgTerms.MaxIndex() and LgTerms[1] != "")
+		{
+		LgHay := LgR.fish . " " . LgR.mut . " " . LgR.rar . " " . LgR.rod . " " . LgR.m . " " . LgR.d
+		LgOk := true
+		for LgJ, LgW in LgTerms
+			if (LgW != "" and !InStr(LgHay, LgW))
+				{
+				LgOk := false
+				break
+				}
+		if (!LgOk)
+			continue
+		}
+	LgMatch++
+	if (LgShown >= 5000)
+		continue
+	LV_Add("", LgR.d, SubStr(LgR.t, 1, 5), (LgR.fish != "" ? LgR.fish : "(not read)"), LgR.mut, LgR.rar, LgR.kg, LgR.m, LgR.rod)
+	LgShown++
+	}
+GuiControl, 1:+Redraw, LogsLV
+LgTot := LogsRows.MaxIndex() ? LogsRows.MaxIndex() : 0
+GuiControl, 1:, %hLogsCount%, % (LgTot = 0) ? "No catches logged yet." : BfNum(LgMatch) . " of " . BfNum(LgTot) . " catches" . (LgShown < LgMatch ? "  (newest " . BfNum(LgShown) . " shown)" : "")
 return
 
 ;====================================================================================================;
@@ -5713,7 +6139,7 @@ if (BfOcrOn and !MgInPlay and RobloxHwnd and WinActive("ahk_id " . RobloxHwnd))
 		if (BfKg != "")
 			BfPC.segs.Push({t: "· " . BfKg . " kg", c: PnlTh.muted, b: 0})
 		BfLog("Catch: " . BfPC.text . (BfCol >= 0 ? Format("  (colour #{:06X})", BfCol) : ""))
-		if (BfRar = "Legendary" or BfRar = "Mythical" or BfRar = "Exotic" or BfRar = "Secret" or BfRar = "Divine Secret" or BfRar = "Relic" or BfRar = "Limited")
+		if BfRar in Legendary,Mythical,Exotic,Secret,Divine Secret,Relic,Apex,Gemstone,Extinct,Limited+
 			BfToast(BfPC.text . "!", "ok", 5000)
 		PnlKick()
 		BfAlertCheck(BfName, BfMut, BfRar, BfKg, BfPC.text, BfNameCol)
@@ -18164,11 +18590,13 @@ WM_SETCURSOR(wParam, lParam, msg, hwnd) {
 }
 
 WM_MOUSEWHEEL(wParam, lParam, msg, hwnd) {
-	global hFaqBox, GuiHwnd, SIDEW, HEADH, BARH, DpiF
+	global hFaqBox, hLogsLV, GuiHwnd, SIDEW, HEADH, BARH, DpiF
 	mwD := (wParam >> 16) & 0xFFFF
 	if (mwD > 32767)
 		mwD -= 65536
 	MouseGetPos, , , , mwCtl, 2
+	if (hLogsLV and mwCtl = hLogsLV)
+		return
 	if (hFaqBox and mwCtl = hFaqBox)
 		{
 		mwLines := (mwD > 0) ? -3 : 3
@@ -18623,6 +19051,8 @@ WebhookBodyCtrls := []
 FaqCtrls := []
 AboutCtrls := []
 VersionsCtrls := []
+LogsStatsCtrls := []
+LogsListCtrls := []
 ReadThisCtrls := []
 ThemedCtrls := []
 CMCtrls := []
@@ -18748,7 +19178,7 @@ SpecialBrushes[hSidebarBG] := {brush: hBrushPanel, text: ColorTextBGR}
 
 NavDefs := [ ["ReadThis","⚠  READ THIS"], ["General","🎣  General"], ["Cast","🎯  Cast"], ["Shake","🐚  Shake"]
 	, ["Minigame","🎮  Minigame"], ["Spear","🔱  Spear / Harpoon"], ["Utilities","🧰  Utilities"]
-	, ["Faq","❓  FAQ"], ["About","ℹ️  About"] ]
+	, ["Logs","📒  Logs"], ["Faq","❓  FAQ"], ["About","ℹ️  About"] ]
 
 Gui, Font, s10 Bold c%ColorText%, Segoe UI
 NavY := SideY + 12
@@ -18756,14 +19186,14 @@ for i, d in NavDefs
 	{
 	nk := d[1]
 	nl := d[2]
-	Gui, Add, Text, x4 y%NavY% w4 h30 vNavBar%nk% HwndhNB
+	Gui, Add, Text, x4 y%NavY% w4 h28 vNavBar%nk% HwndhNB
 	SpecialBrushes[hNB] := {brush: hBrushPanel, text: ColorTextBGR}
-	RoundCtrl(hNB, 4, 30, 2)
+	RoundCtrl(hNB, 4, 28, 2)
 	NavHwnd["bar" . nk] := hNB
-	Gui, Add, Text, x12 y%NavY% w158 h30 +0x200 vNav%nk% gSidebarClick HwndhNV, %nl%
+	Gui, Add, Text, x12 y%NavY% w158 h28 +0x200 vNav%nk% gSidebarClick HwndhNV, %nl%
 	SpecialBrushes[hNV] := {brush: hBrushPanel, text: (nk = "ReadThis") ? ColorRedBGR : ColorTextBGR}
 	NavHwnd[nk] := hNV
-	NavY += 34
+	NavY += 31
 	}
 
 Gui, Font, s9 Bold c%ColorRed%, Segoe UI
@@ -18890,6 +19320,11 @@ else if (NeedSection = "About")
 	{
 	gosub, BuildAboutSection
 	NewLists := [AboutCtrls]
+	}
+else if (NeedSection = "Logs")
+	{
+	gosub, BuildLogsSection
+	NewLists := [LogsStatsCtrls, LogsListCtrls]
 	}
 else if (NeedSection = "Versions")
 	{
@@ -21448,6 +21883,10 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.5", ["New Logs tab: Lifetime stats (totals, best day, by rarity, most caught, top mutations, heaviest)"
+	, "All catches: every logged catch, searchable, filtered by mutation, rarity or method, sortable by column"
+	, "Full lists from the Official Fisch Wiki: 1,735 fish with their rarity and 392 mutations and attributes"
+	, "Stacked attributes (Shiny, Sparkling, Big, Giant...) and two-word mutations are split off the fish name"]])
 VersionNotes.Push(["BlueFisch 1.4", ["Catch pop-ups are read properly: mutation, fish, weight, and the colours they are drawn in"
 	, "mutations.txt and fish.txt (kept up to date by the launcher) fix misread letters and give the real rarity"
 	, "Catch cards show rarity, mutation and fish each in their own colour"
@@ -21631,7 +22070,8 @@ OnMini := (TargetSection = "Minigame")
 OnCast := (TargetSection = "Cast")
 OnSetup := (OnMini and MiniTab != "Colors")
 OnColors := (OnMini and MiniTab = "Colors")
-SecTopEdge := OnMini ? 158 : 120
+OnLogs := (TargetSection = "Logs")
+SecTopEdge := (OnMini or OnLogs) ? 158 : 120
 
 ShowList(GeneralCtrls, TargetSection = "General")
 ShowList(CastCtrls, OnCast)
@@ -21643,6 +22083,18 @@ ShowList(UtilCtrls, OnUtil)
 ShowList(FaqCtrls, TargetSection = "Faq")
 ShowList(AboutCtrls, TargetSection = "About")
 ShowList(VersionsCtrls, TargetSection = "Versions")
+; ---- Logs: Lifetime stats and All catches ----
+ShowList(LogsStatsCtrls, OnLogs and LogsTab != "List")
+ShowList(LogsListCtrls, OnLogs and LogsTab = "List")
+if (hLogsTabS)
+	{
+	GuiControl, % (OnLogs ? "1:Show" : "1:Hide"), %hLogsTabS%
+	GuiControl, % (OnLogs ? "1:Show" : "1:Hide"), %hLogsTabL%
+	SpecialBrushes[hLogsTabS] := (LogsTab != "List") ? {brush: hBrushAccent, text: 0x101010} : {brush: hBrushBorder, text: ColorTextBGR}
+	SpecialBrushes[hLogsTabL] := (LogsTab = "List") ? {brush: hBrushAccent, text: 0x101010} : {brush: hBrushBorder, text: ColorTextBGR}
+	}
+if (OnLogs)
+	gosub, LogsRefresh
 ShowList(ReadThisCtrls, TargetSection = "ReadThis")
 
 ; ---- Minigame: two faces, Setup and the Color Manager ----

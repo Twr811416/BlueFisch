@@ -22,6 +22,7 @@ Already using BlueFisch? On its first start, BlueFisch copies the `Settings.ini`
 - **The catch log:** every catch is saved to `Documents\BlueFisch\Logs\catches.csv`.
 - **Stop limits:** stop after a number of minutes or catches (General tab).
 - **Themes:** Blue, Midnight, Ocean and Ember (General tab).
+- **The Logs tab** has two pages. *Lifetime stats* shows every number from your catch log: total catches, different fish, mutated catches, days fishing, today and the last 7 days, your best day, catches per method, time spent in minigames, total weight, catches by rarity, your most caught fish, top mutations and your heaviest catches. *All catches* lists every catch, newest first. You can search it, filter it by mutation (any, none or a specific one), rarity or method, and sort it by clicking a column.
 - **The setup wizard** runs on first start. To run it again, use the tray menu or the General tab.
 
 ## It adapts by itself
@@ -40,6 +41,7 @@ Already using BlueFisch? On its first start, BlueFisch copies the `Settings.ini`
 ## For the maintainer
 
 - `BlueFisch.Main.ahk` is the macro. `BlueFisch.ahk` is the launcher.
+- `fish.txt` and `mutations.txt` come from the Official Fisch Wiki (fischipedia.org, CC BY-NC-SA 4.0).
 - `mutations.txt` (`Name|#RRGGBB|multiplier`) and `fish.txt` (`RARITY|Tier|#RRGGBB` lines, then `Fish Name|Tier`) are plain lists. Edit them and publish, and every PC gets the new lists on its next launch.
 - `manifest.txt` lists each file's SHA-256 fingerprint, and every launch compares the local files against it.
 - To release a change, run `powershell -ExecutionPolicy Bypass -File tools\publish.ps1 -Version x.y.z`. Then push the changed files and `manifest.txt` together.
