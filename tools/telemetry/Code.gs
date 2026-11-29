@@ -107,48 +107,133 @@ function store(d) {
   add('Rarities', Object.keys(rar).slice(0, 30).map(k => [now, id, v, str(k, 20), n0(rar[k])]));
 }
 
-/** Run once from the editor: makes the sheets and the Dashboard. Safe to run again. */
+/** Run once from the editor: makes the sheets and builds the Dashboard. Safe to run again. */
 function setup() {
-  Object.keys(HEAD).forEach(sheet);
   const ss = SpreadsheetApp.getActive();
+  Object.keys(HEAD).forEach(n => {
+    const sh = sheet(n);
+    sh.getRange(1, 1, 1, HEAD[n].length).setFontWeight('bold').setBackground('#1d3152').setFontColor('#ffffff');
+    sh.setTabColor('#475569');
+  });
+  const old = ss.getSheetByName('Sheet1');
+  if (old && old.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(old);
+
+  // per-day totals for the chart, out of sight
+  let calc = ss.getSheetByName('Calc');
+  if (!calc) calc = ss.insertSheet('Calc');
+  calc.clear();
+  calc.getRange('A1').setFormula('=IFERROR(QUERY(Sessions!A2:I, "select toDate(A), sum(I) where A is not null group by toDate(A) order by toDate(A) label toDate(A) \'Day\', sum(I) \'Minigames\'", 0), {"Day", "Minigames"})');
+  calc.hideSheet();
+
   let db = ss.getSheetByName('Dashboard');
   if (!db) db = ss.insertSheet('Dashboard', 0);
-  db.clear();
-  const cells = [
-    ['A1', 'BlueFisch community stats'],
-    ['A3', 'Players active, last 24 h'], ['B3', '=IFERROR(COUNTUNIQUE(FILTER(Sessions!B2:B, Sessions!A2:A > NOW()-1)), 0)'],
-    ['A4', 'Players active, last 7 days'], ['B4', '=IFERROR(COUNTUNIQUE(FILTER(Sessions!B2:B, Sessions!A2:A > NOW()-7)), 0)'],
-    ['A5', 'Players ever'], ['B5', '=IFERROR(COUNTUNIQUE(Sessions!B2:B), 0)'],
-    ['A6', 'Hours fished, last 7 days'], ['B6', '=IFERROR(SUM(FILTER(Sessions!G2:G, Sessions!A2:A > NOW()-7)) / 60, 0)'],
-    ['A7', 'Minigames, last 7 days'], ['B7', '=IFERROR(SUM(FILTER(Sessions!I2:I, Sessions!A2:A > NOW()-7)), 0)'],
-    ['A8', 'Per hour, last 7 days'], ['B8', '=IFERROR(B7 / B6, 0)'],
-    ['A9', 'Avg time on fish %, last 7 days'], ['B9', '=IFERROR(AVERAGE(FILTER(Sessions!O2:O, Sessions!A2:A > NOW()-7, Sessions!O2:O <> "")), "")'],
-
-    ['A12', 'MOST USED RODS'],
-    ['A13', '=IFERROR(QUERY(Rods!E2:O, "select E, sum(H), avg(J), sum(L), sum(M), sum(N) where E is not null group by E order by sum(H) desc limit 25 label sum(H) \'Fights\', avg(J) \'Avg time on fish %\', sum(L) \'Bar lost\', sum(M) \'No fish line\', sum(N) \'No fish 60 s\'", 0), "No data yet")'],
-
-    ['H12', 'PROBLEMS BY VERSION'],
-    ['H13', '=IFERROR(QUERY(Issues!C2:E, "select C, D, sum(E) where D is not null group by C, D order by C desc, sum(E) desc label C \'Version\', D \'Problem\', sum(E) \'Count\'", 0), "No data yet")'],
-
-    ['L12', 'FISH NAMES NOT IN fish.txt'],
-    ['L13', '=IFERROR(QUERY(\'Fish not in list\'!D2:E, "select D, E, count(D) where D is not null group by D, E order by count(D) desc limit 50 label D \'Read as\', E \'Rarity\', count(D) \'Times\'", 0), "No data yet")'],
-
-    ['P12', 'PLAYERS'],
-    ['P13', '=IFERROR(QUERY(Sessions!B2:O, "select B, C, max(D), sum(G), sum(I), avg(O) where B is not null group by B, C order by sum(I) desc limit 100 label B \'Install ID\', C \'Nickname\', max(D) \'Version\', sum(G) \'Minutes\', sum(I) \'Minigames\', avg(O) \'Avg time on fish %\'", 0), "No data yet")'],
-
-    ['W12', 'VERSIONS IN USE (7 days)'],
-    ['W13', '=IFERROR(QUERY(FILTER(Sessions!B2:D, Sessions!A2:A > NOW()-7), "select Col3, count(Col1) group by Col3 order by Col3 desc label Col3 \'Version\', count(Col1) \'Reports\'", 0), "No data yet")'],
-
-    ['Z12', 'RARITIES'],
-    ['Z13', '=IFERROR(QUERY(Rarities!D2:E, "select D, sum(E) where D is not null group by D order by sum(E) desc label D \'Rarity\', sum(E) \'Catches\'", 0), "No data yet")']
-  ];
-  cells.forEach(([a, val]) => {
-    const r = db.getRange(a);
-    if (String(val).charAt(0) === '=') r.setFormula(val); else r.setValue(val);
-  });
-  db.getRange('A1').setFontSize(16).setFontWeight('bold');
-  ['A12', 'H12', 'L12', 'P12', 'W12', 'Z12'].forEach(a => db.getRange(a).setFontWeight('bold').setFontColor('#3b82f6'));
-  db.getRange('B6:B9').setNumberFormat('0.0');
-  db.setFrozenRows(1);
+  buildDashboard(db, calc);
+  ss.setActiveSheet(db);
+  ss.moveActiveSheet(1);
+  db.setTabColor('#3ba8ff');
   SpreadsheetApp.flush();
+}
+
+function buildDashboard(db, calc) {
+  const BG = '#0a1222', CARD = '#112039', CARD2 = '#0e1a2f', HEADC = '#1a2d52', LINE = '#1d3152';
+  const TEXT = '#d3e4ff', MUTED = '#7e9ac4', ACCENT = '#3ba8ff';
+  const all = db.getRange(1, 1, db.getMaxRows(), db.getMaxColumns());
+  db.getCharts().forEach(c => db.removeChart(c));
+  db.getBandings().forEach(b => b.remove());
+  db.setConditionalFormatRules([]);
+  all.breakApart();
+  db.clear();
+  all.setBackground(BG).setFontColor(TEXT).setFontFamily('Roboto').setFontSize(10).setVerticalAlignment('middle');
+  db.setHiddenGridlines(true);
+
+  // columns: gutter, six card / table columns, gutter, six chart / side columns
+  db.setColumnWidth(1, 20);
+  for (let c = 2; c <= 7; c++) db.setColumnWidth(c, 168);
+  db.setColumnWidth(8, 24);
+  for (let c = 9; c <= 14; c++) db.setColumnWidth(c, 118);
+  db.setColumnWidth(15, 20);
+
+  // title
+  db.setRowHeight(1, 14);
+  db.getRange('B2:N2').merge().setValue('BlueFisch  ·  Community stats').setFontSize(20).setFontWeight('bold').setFontColor('#ffffff');
+  db.setRowHeight(2, 46);
+  db.getRange('B3:N3').merge().setValue('Live totals from players who switched on "Send anonymised rod data". Raw rows are in the tabs at the bottom.').setFontColor(MUTED);
+  db.setRowHeight(4, 18);
+
+  // stat cards
+  const since = (d) => '">"&(NOW()-' + d + ')';
+  const cards = [
+    ['ACTIVE TODAY', '=COUNTUNIQUEIFS(Sessions!B2:B, Sessions!A2:A, ' + since(1) + ')', 'players, last 24 hours', '0'],
+    ['ACTIVE THIS WEEK', '=COUNTUNIQUEIFS(Sessions!B2:B, Sessions!A2:A, ' + since(7) + ')', 'players, last 7 days', '0'],
+    ['PLAYERS EVER', '=COUNTUNIQUEIFS(Sessions!B2:B, Sessions!B2:B, "<>")', 'since stats began', '0'],
+    ['HOURS FISHED', '=SUMIFS(Sessions!G2:G, Sessions!A2:A, ' + since(7) + ') / 60', 'all players, last 7 days', '0.0'],
+    ['CATCHES PER HOUR', '=IFERROR(SUMIFS(Sessions!I2:I, Sessions!A2:A, ' + since(7) + ') / (SUMIFS(Sessions!G2:G, Sessions!A2:A, ' + since(7) + ') / 60), 0)', 'minigames, last 7 days', '0'],
+    ['TIME ON FISH', '=IFERROR(AVERAGEIFS(Sessions!O2:O, Sessions!A2:A, ' + since(7) + ', Sessions!O2:O, "<>") / 100, "–")', 'average rod fight, 7 days', '0.0%']
+  ];
+  cards.forEach(([label, f, note, fmt], i) => {
+    const col = 2 + i;
+    db.getRange(5, col).setValue(label).setFontSize(9).setFontWeight('bold').setFontColor(MUTED).setVerticalAlignment('bottom');
+    db.getRange(6, col).setFormula(f).setFontSize(24).setFontWeight('bold').setFontColor('#ffffff').setNumberFormat(fmt).setHorizontalAlignment('left');
+    db.getRange(7, col).setValue(note).setFontSize(9).setFontColor(MUTED).setVerticalAlignment('top');
+  });
+  db.getRange('B5:G7').setBackground(CARD).setBorder(true, true, true, true, true, false, BG, SpreadsheetApp.BorderStyle.SOLID_THICK);
+  db.getRange('B5:G5').setBorder(true, null, null, null, null, null, ACCENT, SpreadsheetApp.BorderStyle.SOLID_MEDIUM);
+  db.setRowHeight(5, 30); db.setRowHeight(6, 46); db.setRowHeight(7, 26); db.setRowHeight(8, 22);
+
+  // a table: title, a QUERY that spills from its header row, banding over its rows
+  const table = (row, col, title, formula, headers, rows, fmts) => {
+    db.getRange(row, col).setValue(title).setFontSize(11).setFontWeight('bold').setFontColor(ACCENT);
+    db.getRange(row + 1, col).setFormula('=IFERROR(' + formula + ', {"' + headers.join('", "') + '"})');
+    const r = db.getRange(row + 1, col, rows + 1, headers.length);
+    const band = r.applyRowBanding(SpreadsheetApp.BandingTheme.BLUE, true, false);
+    band.setHeaderRowColor(HEADC).setFirstRowColor(CARD2).setSecondRowColor(CARD);
+    db.getRange(row + 1, col, 1, headers.length).setFontWeight('bold').setFontColor('#ffffff').setFontSize(9);
+    r.setBorder(null, null, true, null, null, null, LINE, SpreadsheetApp.BorderStyle.SOLID);
+    (fmts || []).forEach(([c, f]) => db.getRange(row + 2, col + c, rows, 1).setNumberFormat(f).setHorizontalAlignment('right'));
+    return db.getRange(row + 2, col, rows, headers.length);
+  };
+  const q = (src, sql) => 'QUERY(' + src + ', "' + sql.replace(/"/g, '""') + '", 0)';
+
+  const rods = table(9, 2, 'MOST USED RODS',
+    q('Rods!E2:O', "select E, sum(H), avg(J), sum(L), sum(M), sum(N) where E is not null group by E order by sum(H) desc limit 25 label E 'Rod', sum(H) 'Fights', avg(J) 'Time on fish %', sum(L) 'Bar lost', sum(M) 'No fish line', sum(N) 'No fish 60 s'"),
+    ['Rod', 'Fights', 'Time on fish %', 'Bar lost', 'No fish line', 'No fish 60 s'], 25, [[1, '0'], [2, '0.0'], [3, '0'], [4, '0'], [5, '0']]);
+
+  table(38, 2, 'PROBLEMS BY VERSION',
+    q('Issues!C2:E', "select C, D, sum(E) where D is not null group by C, D order by C desc, sum(E) desc limit 25 label C 'Version', D 'Problem', sum(E) 'Count'"),
+    ['Version', 'Problem', 'Count'], 25, [[2, '0']]);
+  table(38, 5, 'FISH NAMES NOT IN fish.txt',
+    q("'Fish not in list'!D2:E", "select D, E, count(D) where D is not null group by D, E order by count(D) desc limit 25 label D 'Read as', E 'Rarity', count(D) 'Times'"),
+    ['Read as', 'Rarity', 'Times'], 25, [[2, '0']]);
+  table(38, 9, 'VERSIONS IN USE  ·  7 DAYS',
+    q('FILTER(Sessions!B2:D, Sessions!A2:A > NOW()-7)', "select Col3, count(Col1) group by Col3 order by Col3 desc label Col3 'Version', count(Col1) 'Reports'"),
+    ['Version', 'Reports'], 25, [[1, '0']]);
+  table(38, 12, 'RARITIES CAUGHT',
+    q('Rarities!D2:E', "select D, sum(E) where D is not null group by D order by sum(E) desc label D 'Rarity', sum(E) 'Catches'"),
+    ['Rarity', 'Catches'], 25, [[1, '0']]);
+
+  table(67, 2, 'PLAYERS',
+    q('Sessions!B2:O', "select B, C, max(D), sum(G), sum(I), avg(O) where B is not null group by B, C order by sum(I) desc limit 50 label B 'Install ID', C 'Nickname', max(D) 'Version', sum(G) 'Minutes', sum(I) 'Minigames', avg(O) 'Time on fish %'"),
+    ['Install ID', 'Nickname', 'Version', 'Minutes', 'Minigames', 'Time on fish %'], 50, [[3, '0'], [4, '0'], [5, '0.0']]);
+
+  // time on the fish: red below 70 %, amber around 82 %, green from 95 %
+  const heat = (rng) => SpreadsheetApp.newConditionalFormatRule()
+    .setGradientMinpointWithValue('#7f1d1d', SpreadsheetApp.InterpolationType.NUMBER, '70')
+    .setGradientMidpointWithValue('#78350f', SpreadsheetApp.InterpolationType.NUMBER, '82')
+    .setGradientMaxpointWithValue('#14532d', SpreadsheetApp.InterpolationType.NUMBER, '95')
+    .setRanges([rng]).build();
+  db.setConditionalFormatRules([heat(db.getRange('D11:D35')), heat(db.getRange('G69:G118'))]);
+
+  // charts in the same colours
+  const style = (b, title) => b
+    .setOption('title', title)
+    .setOption('titleTextStyle', { color: TEXT, fontSize: 13, bold: true })
+    .setOption('backgroundColor', BG)
+    .setOption('chartArea', { backgroundColor: CARD2, left: 60, top: 40, width: '82%', height: '72%' })
+    .setOption('legend', { position: 'none' })
+    .setOption('colors', [ACCENT])
+    .setOption('hAxis', { textStyle: { color: MUTED }, gridlines: { color: LINE }, baselineColor: LINE })
+    .setOption('vAxis', { textStyle: { color: MUTED }, gridlines: { color: LINE }, baselineColor: LINE, minValue: 0 })
+    .setOption('width', 700).setOption('height', 560);
+  db.insertChart(style(db.newChart().asColumnChart().addRange(calc.getRange('A1:B400')).setPosition(9, 9, 0, 0), 'Minigames per day').build());
+  db.insertChart(style(db.newChart().asBarChart().addRange(db.getRange('B10:C35')).setPosition(67, 9, 0, 0), 'Fights per rod').build());
 }
