@@ -2151,6 +2151,7 @@ BarMinigameSingle:
 MgFightMode := true
 MgRealSeenT := A_TickCount
 BfFightT := A_TickCount
+BfFishColClean()
 BfPnW := 0, BfPnT := 0, BfPnV := 0, BfPnBadN := 0, PnFlashAt := 0, BfPnBadAt := 0, BfPnVL := 0, BfPnVR := 0, BfPnAltT := 0
 BfRecStart()
 HudBel := "", BelSplit := 0
@@ -4895,7 +4896,10 @@ BfAutoCalib() {
 			for j, p in samples
 				lums.Push(((p & 0xFF) + ((p >> 8) & 0xFF) + ((p >> 16) & 0xFF)) * 1000 + j)
 			pick := samples[Mod(MedianOf(lums), 1000)]
-			if (!ColCount(FishColor) or !ColorListHitPx(ColorListParse(FishColor), pick, FishBarColorTolerance))
+			; the fish line hidden behind the bar gives the bar's own colour: never learn that
+			if (BfNearBarCol(pick))
+				pick := -1
+			if (pick >= 0 and (!ColCount(FishColor) or !ColorListHitPx(ColorListParse(FishColor), pick, FishBarColorTolerance)))
 				{
 				hex := Format("0x{:06X}", pick)
 				CMStore("FishColor", ColListAdd(FishColor, hex))
@@ -24994,6 +24998,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.0.8", ["Normal rods: fish line colours that are really the bar's own white or pink are removed at the start of every fight and are no longer learned. They made the macro read the edge of its own bar as the fish, so the bar slid to the side and only chased once the real fish had left it"]])
 VersionNotes.Push(["BlueFisch 2.0.7", ["Catch reader: a mutation read with extra letters stuck to it (""BigaNuclear"" when two catch pop-ups were on screen) becomes the known mutation inside it, and text that is no known mutation is no longer shown as one"]])
 VersionNotes.Push(["BlueFisch 2.0.6", ["Pinions Aria: every note (Note priority 100) - the bar stays on the fish until the last moment it can still reach the next note (worked out from the note's fall, the distance its edge must cover, turning round and the bar's measured speed and braking), catches it and goes back; it only gives up notes that cannot be reached"]])
 VersionNotes.Push(["BlueFisch 2.0.5", ["Pinions Aria: before leaving the fish for a note it uses how fast progress really drains (measured during the fight; recorded 11-13 % a second) instead of a fixed 9.2 %, so it stops taking notes that leave too little progress"]])
@@ -26123,6 +26128,31 @@ ColArrayToList(arr) {
 	for i, v in arr
 		out .= (out = "" ? "" : ", ") . Format("0x{:06X}", v)
 	return out
+}
+
+; a colour within 24 per channel of one of the bar's colours
+BfNearBarCol(px) {
+	global BarLeftColor, BarRightColor
+	return ColorListHitPx(ColorListParse(BarLeftColor . "," . BarRightColor), px, 24)
+}
+
+; Fish line colours that are really the bar's own colours (learned while the fish line was hidden
+;   behind the bar) make the macro read the edge of its own bar as the fish: it follows that
+;   phantom and lets the real fish swim off. Dropped at the start of every fight.
+BfFishColClean() {
+	global FishColor
+	arr := ColListToArray(FishColor), keep := [], gone := ""
+	for i, v in arr
+		{
+		if (arr.MaxIndex() > 1 and BfNearBarCol(v))
+			gone .= Format(" 0x{:06X}", v)
+		else
+			keep.Push(v)
+		}
+	if (gone = "" or !keep.MaxIndex())
+		return
+	CMStore("FishColor", ColArrayToList(keep))
+	BfLog("Fish line colours that matched the bar removed:" . gone)
 }
 
 ColListAdd(str, hex) {
