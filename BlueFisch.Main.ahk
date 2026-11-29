@@ -4135,6 +4135,18 @@ Loop, Parse, BfRepList, `n
 		FileCopy, %DataDir%\Logs\Fights\%A_LoopField%, %BfRepDir%\fight-%A_LoopField%, 1
 		}
 BfRepList := ""
+; and the last 5 recorded Perfect casts
+BfRepN := 0
+Loop, Files, %DataDir%\Logs\Casts\*.csv
+	BfRepList .= A_LoopFileName . "`n"
+Sort, BfRepList, R
+Loop, Parse, BfRepList, `n
+	if (A_LoopField != "" and BfRepN < 5)
+		{
+		BfRepN++
+		FileCopy, %DataDir%\Logs\Casts\%A_LoopField%, %BfRepDir%\cast-%A_LoopField%, 1
+		}
+BfRepList := ""
 FileCopy, %ActiveProfileFile%, %BfRepDir%\Profile-%ActiveProfile%.ini, 1
 ; the webhook address is private: blank it in the copy
 IniWrite, %A_Space%, %BfRepDir%\Settings.ini, Webhook, URL
@@ -4238,6 +4250,58 @@ BfPnPark(fishX) {
 		return fishX
 	PnWhy := "no note (parked)"
 	return fishX + off * w
+}
+
+;---- cast recorder: watches Perfect casts, changes nothing -------------------------------------
+;   Every frame: fill %, the predicted fill BlueFisch acts on, its lead, the fill speed. Then the
+;   release, and ~350 ms after it, to see where the fill really stopped. Logs\Casts, newest 100.
+
+BfCastRecStart() {
+	global BfCRec, BfCT0, PCStart
+	BfCRec := "ms,fill,predicted,lead,speed,swings,armed,event`r`n", BfCT0 := PCStart
+}
+
+BfCastRecRow(ev) {
+	global BfCRec, BfCT0, PCCapT, QpcFreq, PCFill, PCPredicted, PCOffset, PCAvgSpeed, PCCycles, PCReachedBottom
+	if (BfCRec = "" or StrLen(BfCRec) > 300000)
+		return
+	BfCRec .= Round((PCCapT - BfCT0) * 1000 / QpcFreq, 1) . "," . Round(PCFill, 1) . "," . Round(PCPredicted, 1) . "," . Round(PCOffset, 2)
+		. "," . Round(PCAvgSpeed, 1) . "," . PCCycles . "," . (PCReachedBottom ? 1 : 0) . "," . ev . "`r`n"
+}
+
+BfCastRecEnd(ev) {
+	global BfCRec, BfCT0, DataDir, QpcFreq, PCCapT, PCFill, PCGreenY, PCWhiteTop, PCWhiteBottom
+	if (BfCRec = "")
+		return
+	DllCall("QueryPerformanceCounter", "Int64*", t)
+	BfCRec .= Round((t - BfCT0) * 1000 / QpcFreq, 1) . ",,,,,,," . ev . "`r`n"
+	if (InStr(ev, "release"))
+		{
+		; where does the fill go after letting go?
+		t1 := t
+		while ((t - t1) < 0.35 * QpcFreq)
+			{
+			if (PerfectTrackFrame() > 1 and PCWhiteBottom > PCGreenY)
+				BfCRec .= Round((PCCapT - BfCT0) * 1000 / QpcFreq, 1) . "," . Round((1 - ((PCWhiteTop - PCGreenY) / (PCWhiteBottom - PCGreenY))) * 100, 1) . ",,,,,,after`r`n"
+			else
+				BfCRec .= Round((t - BfCT0) * 1000 / QpcFreq, 1) . ",,,,,,,bar gone`r`n"
+			Sleep, 10
+			DllCall("QueryPerformanceCounter", "Int64*", t)
+			}
+		}
+	dir := DataDir . "\Logs\Casts"
+	if !InStr(FileExist(dir), "D")
+		FileCreateDir, %dir%
+	FormatTime, st, , yyyy-MM-dd_HH-mm-ss
+	FileAppend, %BfCRec%, %dir%\%st%.csv, UTF-8
+	BfCRec := ""
+	lst := ""
+	Loop, Files, %dir%\*.csv
+		lst .= A_LoopFileName . "`n"
+	Sort, lst, R
+	Loop, Parse, lst, `n
+		if (A_Index > 100 and A_LoopField != "")
+			FileDelete, %dir%\%A_LoopField%
 }
 
 ;---- fight recorder: watches Pinions Aria fights, changes nothing ---------------------------------
@@ -7734,6 +7798,7 @@ if (PCWaitN < 0 or PCWaitN > 5)
 DllCall("QueryPerformanceCounter", "Int64*", PCStart)
 PCLastT := PCStart
 PCCapT := PCStart
+BfCastRecStart()
 
 PerfectCastLoop:
 if (!MacroRunning)
@@ -7747,6 +7812,7 @@ PCElapsed := (PCNow - PCStart) / QpcFreq
 if (PCElapsed > PerfectFailTimeout)
 	{
 	Tip(8, "Action: Perfect cast timed out - released")
+	BfCastRecEnd("timeout")
 	gosub, HideCastHud
 	return
 	}
@@ -7847,6 +7913,7 @@ if (PCLastFill >= 0)
 	}
 
 PCPredicted := PCFill + PCOffset
+BfCastRecRow("")
 
 if (!PCReachedBottom)
 	{
@@ -7873,6 +7940,7 @@ if (PCReachedBottom and PCCycles >= PCWaitN and PCDir > 0 and PCPredicted >= PCT
 	{
 	send {lbutton up}
 	PCReleased := true
+	BfCastRecEnd("release")
 	gosub, HideCastHud
 	return
 	}
@@ -7891,6 +7959,7 @@ if (PCReachedBottom and PCCycles >= PCWaitN and PCDir > 0 and PCSpeedCount >= 3 
 			PreciseSleep(PCWaitMs)
 		send {lbutton up}
 		PCReleased := true
+		BfCastRecEnd("release (timed " . Round(PCWaitMs) . " ms)")
 		gosub, HideCastHud
 		return
 		}
@@ -22392,6 +22461,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.6.0", ["Perfect cast recorder (fill, prediction and what happens after release) - included in F12 reports; it changes nothing about casting"]])
 VersionNotes.Push(["BlueFisch 1.5.9", ["Pinions Aria: fixed the bar-glitch filter (it lasted 0.1 s instead of 1 s) and it now recognises the mirrored bar image that made the steering fight itself"
 	, "Pinions Aria: the progress flash after a note is caught however it ramps up, so the bar no longer leaves the fish for far notes on a false 100 %"
 	, "Pinions Aria: plans with the bar speed it actually measures (slow fish make the bar slow), so it stays on the fish instead of chasing unreachable notes"
