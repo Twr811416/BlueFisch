@@ -4456,6 +4456,61 @@ BfCastLearn(after) {
 	return (err != 0)
 }
 
+; Cast-grade text colour (about #F5F5C8): bright, red and green alike, blue lower. The name tag
+;   under it is grey-pink and the level text small, so keeping only this colour leaves the grade.
+;   Machine code from this C (gcc -O1, ms_abi, no calls or data), checked against the AHK version:
+;   for each pixel: cream ? 0xFF000000 : 0xFFFFFFFF; returns how many were cream.
+BfCreamMask(p, n) {
+	static fn := ""
+	if (fn = "")
+		{
+		fn := 0
+		hex := "57565385D27E7F4989C84863D2488D1C91BF00000000BEFFFFFFFFEB1883C701B8000000FFEB0289F04189024983C0044939D874564D89C2418B080FB6D589C8C1E8100FB6C04189D34129C34189C14129D1450F48CB3DCD000000410F9FC381FACD0000000F9FC24184D374BA4183F91B7FB40FB6C929C883F8167E0583F96E7F9B89F0EBA3BF0000000089F85B5E5FC3"
+		if (A_PtrSize = 8)
+			{
+			sz := StrLen(hex) // 2
+			m := DllCall("VirtualAlloc", "Ptr", 0, "Ptr", sz, "UInt", 0x3000, "UInt", 0x04, "Ptr")
+			if (m)
+				{
+				Loop, %sz%
+					NumPut("0x" . SubStr(hex, 2 * A_Index - 1, 2), m + 0, A_Index - 1, "UChar")
+				if (DllCall("VirtualProtect", "Ptr", m, "Ptr", sz, "UInt", 0x20, "UIntP", op))
+					{
+					; self-test on a few known pixels before trusting it
+					VarSetCapacity(tb, 24, 0), VarSetCapacity(ta, 24, 0)
+					for i, v in [0xFFF5F5C8, 0xFFB0A0B0, 0xFF785032, 0xFFFFFFFF, 0xFFE6E0A0, 0xFF101828]
+						NumPut(v, tb, (i - 1) * 4, "UInt"), NumPut(v, ta, (i - 1) * 4, "UInt")
+					a := DllCall(m, "Ptr", &tb, "Int", 6, "Int")
+					b := BfCreamMaskAhk(&ta, 6)
+					same := (a = b and a = 2)
+					Loop, 6
+						if (NumGet(tb, (A_Index - 1) * 4, "UInt") != NumGet(ta, (A_Index - 1) * 4, "UInt"))
+							same := false
+					if (same)
+						fn := m
+					else
+						DllCall("VirtualFree", "Ptr", m, "Ptr", 0, "UInt", 0x8000)
+					}
+				}
+			}
+		}
+	return fn ? DllCall(fn, "Ptr", p, "Int", n, "Int") : BfCreamMaskAhk(p, n)
+}
+
+BfCreamMaskAhk(p, n) {
+	hits := 0
+	Loop, %n%
+		{
+		a := p + (A_Index - 1) * 4, v := NumGet(a + 0, 0, "UInt")
+		b := v & 255, g := (v >> 8) & 255, r := (v >> 16) & 255
+		if (r > 205 and g > 205 and Abs(r - g) < 28 and r - b > 22 and b > 110)
+			NumPut(0xFF000000, a + 0, 0, "UInt"), hits++
+		else
+			NumPut(0xFFFFFFFF, a + 0, 0, "UInt")
+		}
+	return hits
+}
+
 ; PERFECT! / Amazing!! / Great! / Good! / Meh.. / Bad, read once or twice above the character
 BfCastGradeRead() {
 	global RobloxHwnd, BfOcrOn, SettingsFile
@@ -4467,8 +4522,11 @@ BfCastGradeRead() {
 		return ""
 	IniWrite, 1, %SettingsFile%, GUI, OcrInProgress
 	found := ""
-	for i, md in [0, 1]
+	for i, md in [3, 3]
 		{
+		; the grade can come up a moment later than the first look
+		if (i = 2)
+			Sleep, 250
 		BfOcr(Round(ow * 0.34), Round(oh * 0.26), Round(ow * 0.32), Round(oh * 0.26), words, px, md)
 		for j, wd in words
 			{
@@ -7561,6 +7619,13 @@ BfOcr(x, y, w, h, ByRef words := "", ByRef px := "", mode := 0) {
 		return ""
 	VarSetCapacity(px, w * h * 4, 0)
 	DllCall("RtlMoveMemory", "Ptr", &px, "Ptr", bits, "UPtr", w * h * 4)
+	; mode 3: only the cream-yellow of the cast grade survives, as black on white; nothing to read
+	;   (the usual case between casts) costs no text recognition at all
+	if (mode = 3 and BfCreamMask(&px, w * h) < 30)
+		{
+		DllCall("DeleteObject", "Ptr", hbm)
+		return ""
+		}
 	pSrc := 0
 	DllCall("gdiplus\GdipCreateBitmapFromScan0", "Int", w, "Int", h, "Int", w * 4, "Int", 0x22009, "Ptr", &px, "Ptr*", pSrc)   ; 32bpp RGB
 	DllCall("DeleteObject", "Ptr", hbm)
@@ -24498,6 +24563,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.8.5", ["Cast grades are read by their cream-yellow colour only, so your name tag under them no longer garbles the text (tested on real screenshots: all four grades read)"]])
 VersionNotes.Push(["BlueFisch 1.8.4", ["Perfect cast reads the game's grade after each cast (PERFECT! / Amazing!! / Great! / Good! / Meh.. / Bad) and tunes each rod's timing towards better grades"
 	, "The grade says how close a cast was but not early or late, so the direction is found by trial: a small shift is tried for 4 casts and kept only if the grades get better"
 	, "Cast tab and Logs > Rod tuning show each rod's Perfect rate; needs Read catch pop-ups (General)"]])
