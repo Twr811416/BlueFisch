@@ -511,6 +511,7 @@ Menu, Tray, Default, Show BlueFisch
 Menu, Tray, Add, Open settings folder, OpenDataDir
 Menu, Tray, Add, Save problem report, BfMakeReport
 Menu, Tray, Add, Setup wizard, WizOpen
+Menu, Tray, Add, Reset learned tuning, BfTuneReset
 Menu, Tray, Click, 1
 
 gosub, BuildGui
@@ -2111,6 +2112,7 @@ BarMinigameSingle:
 MgFightMode := true
 MgRealSeenT := A_TickCount
 BfFightT := A_TickCount
+BfTuneStart()
 BarCalcFailsafeCounter := 0
 Tip(10, "")
 MgCastCharged := false
@@ -2870,6 +2872,13 @@ if (!FoundBar)
 	}
 
 BarX := RunLeft + (RunWidth/2)
+; self-tune score: how much of the fight the fish sits inside the bar
+if (BfTuneActive and FishX >= 0 and RunWidth > 8)
+	{
+	BfTrkN++
+	if (Abs(FishX - BarX) <= RunWidth / 2)
+		BfTrkIn++
+	}
 CastBlindN := 0
 MoveHudBarSpan(RunLeft, RunWidth)
 
@@ -3203,6 +3212,7 @@ send {rbutton up}
 PrecisionDown := false
 MgInPlay := false
 BfLog("Rod minigame over (" . (MgOverWhy = "" ? "bar gone" : MgOverWhy) . ")")
+BfTuneFinish(MgOverWhy)
 BfAddCatch("Rod", BfFightT ? (A_TickCount - BfFightT) / 1000 : 0)
 BfWatchT := A_TickCount
 BfWatchKicks := 0
@@ -4306,7 +4316,7 @@ BfMutationColour(m) {
 ; One finished minigame: panel card, CSV row, best-hour stats.
 ;   name / rarity / mutation stay empty until catch pop-ups can be read.
 BfAddCatch(method, secs, name := "", rarity := "", mutation := "") {
-	global BfCatchCards, BfSessT, DataDir, SpecialRod, PnlTh
+	global BfCatchCards, BfSessT, DataDir, SpecialRod, PnlTh, BfPendingCard
 	if (!IsObject(BfCatchCards))
 		BfCatchCards := []
 	if (!IsObject(BfSessT))
@@ -4325,10 +4335,21 @@ BfAddCatch(method, secs, name := "", rarity := "", mutation := "") {
 		text := "Caught a fish  ·  " . method . (secs > 0 ? "  ·  " . Round(secs) . " s" : "")
 		col := 0
 		}
-	BfCatchCards.InsertAt(1, {t: A_TickCount, clock: clock, text: text, col: col})
+	card := {t: A_TickCount, clock: clock, text: text, col: col, method: method, secs: secs}
+	BfCatchCards.InsertAt(1, card)
 	while (BfCatchCards.MaxIndex() > 4)
 		BfCatchCards.Pop()
-	; catches.csv in Documents\BlueFisch\Logs
+	; a catch still waiting to be read gets written as it is
+	if (IsObject(BfPendingCard))
+		BfWriteCatchCsv(BfPendingCard, "", "", "")
+	BfPendingCard := card
+	SetTimer, BfCatchRead, -700
+	PnlKick()
+}
+
+; one row in Documents\BlueFisch\Logs\catches.csv
+BfWriteCatchCsv(card, name, rarity, mutation) {
+	global DataDir, SpecialRod
 	dir := DataDir . "\Logs"
 	if !InStr(FileExist(dir), "D")
 		FileCreateDir, %dir%
@@ -4337,10 +4358,9 @@ BfAddCatch(method, secs, name := "", rarity := "", mutation := "") {
 		FileAppend, Date`,Time`,Method`,Rod`,Seconds`,Fish`,Rarity`,Mutation`r`n, %f%, UTF-8
 	FormatTime, d, , yyyy-MM-dd
 	FormatTime, tm, , HH:mm:ss
-	rod := (method = "Rod") ? SpecialRod : ""
-	row := d . "," . tm . "," . method . "," . rod . "," . Round(secs, 1) . "," . BfCsv(name) . "," . BfCsv(rarity) . "," . BfCsv(mutation) . "`r`n"
+	rod := (card.method = "Rod") ? SpecialRod : ""
+	row := d . "," . tm . "," . card.method . "," . rod . "," . Round(card.secs, 1) . "," . BfCsv(name) . "," . BfCsv(rarity) . "," . BfCsv(mutation) . "`r`n"
 	FileAppend, %row%, %f%, UTF-8
-	PnlKick()
 }
 
 BfCsv(v) {
@@ -4764,6 +4784,397 @@ else if (WizTestN > 40 and !WizTestHits)
 if (WizTestMethod = "Rod" and !WizSeen and WizTestN > 8)
 	WizMsg .= "`nBar " . (MgSawBar ? "✔" : "✘") . "   Fish line " . (MgSawFish ? "✔" : "✘")
 GuiControl, Wiz:, WizTestOut, %WizMsg%
+return
+
+;====================================================================================================;
+;
+;   SCREEN TEXT (OCR) AND PER-ROD SELF-TUNING
+;
+;   OCR      Windows' built-in, on-device text recognition (Windows.Media.Ocr). Nothing is
+;            installed and nothing leaves the PC. After each catch the middle of the Roblox
+;            window is read once to find the fish's rarity, name and mutation.
+;   Tuning   Every rod has a different bar width (its Control stat), so the bar's width is used
+;            as the rod's fingerprint. Each fingerprint keeps its own Kp / Kd / Stopping Distance
+;            in Documents\BlueFisch\Tuning.ini. Each fight is scored by how much of the time the
+;            fish stayed inside the bar; small changes are tried and kept only when they score
+;            better over two fights.
+;
+;====================================================================================================;
+
+BfWinRtFactory(cls, iid) {
+	DllCall("combase\WindowsCreateString", "WStr", cls, "UInt", StrLen(cls), "Ptr*", hs)
+	VarSetCapacity(g, 16, 0)
+	DllCall("ole32\CLSIDFromString", "WStr", iid, "Ptr", &g)
+	fac := 0
+	hr := DllCall("combase\RoGetActivationFactory", "Ptr", hs, "Ptr", &g, "Ptr*", fac)
+	DllCall("combase\WindowsDeleteString", "Ptr", hs)
+	return (hr = 0) ? fac : 0
+}
+
+; waits for a WinRT IAsyncOperation and returns its result (0 on failure or after 3 s)
+BfAwait(op) {
+	if (!op)
+		return 0
+	info := ComObjQuery(op, "{00000036-0000-0000-C000-000000000046}")
+	if (!info)
+		{
+		ObjRelease(op)
+		return 0
+		}
+	t0 := A_TickCount
+	Loop
+		{
+		st := 0
+		DllCall(NumGet(NumGet(info + 0) + 7 * A_PtrSize), "Ptr", info, "UInt*", st)
+		if (st != 0 or A_TickCount - t0 > 3000)
+			break
+		Sleep, 10
+		}
+	res := 0
+	if (st = 0)
+		DllCall(NumGet(NumGet(info + 0) + 9 * A_PtrSize), "Ptr", info)   ; Cancel
+	if (st = 1)
+		DllCall(NumGet(NumGet(op + 0) + 8 * A_PtrSize), "Ptr", op, "Ptr*", res)
+	DllCall(NumGet(NumGet(info + 0) + 10 * A_PtrSize), "Ptr", info)
+	ObjRelease(info)
+	ObjRelease(op)
+	return res
+}
+
+BfHStr(h) {
+	if (!h)
+		return ""
+	p := DllCall("combase\WindowsGetStringRawBuffer", "Ptr", h, "UInt*", n, "Ptr")
+	s := StrGet(p, n, "UTF-16")
+	DllCall("combase\WindowsDeleteString", "Ptr", h)
+	return s
+}
+
+; Reads the text in a rectangle of the Roblox window (client coordinates). One line per row.
+BfOcr(x, y, w, h) {
+	static engine := 0, ready := false, clsidPng, iidRas
+	global RobloxHwnd, SettingsFile
+	if (!ready)
+		{
+		ready := true
+		if (!HudGdipStart())
+			return ""
+		VarSetCapacity(clsidPng, 16, 0)
+		DllCall("ole32\CLSIDFromString", "WStr", "{557CF406-1A04-11D3-9A73-0000F81EF32E}", "Ptr", &clsidPng)
+		VarSetCapacity(iidRas, 16, 0)
+		DllCall("ole32\CLSIDFromString", "WStr", "{905A0FE1-BC53-11DF-8C49-001E4FC686DA}", "Ptr", &iidRas)
+		stat := BfWinRtFactory("Windows.Media.Ocr.OcrEngine", "{5BFFA85A-3384-3540-9940-699120D428A8}")
+		if (stat)
+			{
+			eng := 0
+			DllCall(NumGet(NumGet(stat + 0) + 10 * A_PtrSize), "Ptr", stat, "Ptr*", eng)   ; TryCreateFromUserProfileLanguages
+			ObjRelease(stat)
+			engine := eng
+			}
+		BfLog(engine ? "OCR ready (Windows text recognition)" : "OCR unavailable - no Windows OCR language installed")
+		}
+	if (!engine or !RobloxHwnd or w < 20 or h < 20)
+		return ""
+	; grab the rectangle into a PNG in memory
+	RobloxClientRect(RobloxHwnd, ox, oy)
+	hdcS := DllCall("GetDC", "Ptr", 0, "Ptr")
+	hdcM := DllCall("CreateCompatibleDC", "Ptr", hdcS, "Ptr")
+	hbm := DllCall("CreateCompatibleBitmap", "Ptr", hdcS, "Int", w, "Int", h, "Ptr")
+	old := DllCall("SelectObject", "Ptr", hdcM, "Ptr", hbm, "Ptr")
+	DllCall("BitBlt", "Ptr", hdcM, "Int", 0, "Int", 0, "Int", w, "Int", h, "Ptr", hdcS, "Int", ox + x, "Int", oy + y, "UInt", 0x00CC0020)
+	DllCall("SelectObject", "Ptr", hdcM, "Ptr", old)
+	DllCall("DeleteDC", "Ptr", hdcM)
+	DllCall("ReleaseDC", "Ptr", 0, "Ptr", hdcS)
+	pBmp := 0
+	DllCall("gdiplus\GdipCreateBitmapFromHBITMAP", "Ptr", hbm, "Ptr", 0, "Ptr*", pBmp)
+	DllCall("DeleteObject", "Ptr", hbm)
+	if (!pBmp)
+		return ""
+	pStream := 0
+	DllCall("ole32\CreateStreamOnHGlobal", "Ptr", 0, "Int", 1, "Ptr*", pStream)
+	DllCall("gdiplus\GdipSaveImageToStream", "Ptr", pBmp, "Ptr", pStream, "Ptr", &clsidPng, "Ptr", 0)
+	DllCall("gdiplus\GdipDisposeImage", "Ptr", pBmp)
+	DllCall(NumGet(NumGet(pStream + 0) + 5 * A_PtrSize), "Ptr", pStream, "Int64", 0, "UInt", 0, "Ptr", 0)   ; IStream::Seek to start
+	pRas := 0
+	DllCall("shcore\CreateRandomAccessStreamOverStream", "Ptr", pStream, "UInt", 0, "Ptr", &iidRas, "Ptr*", pRas)
+	ObjRelease(pStream)
+	if (!pRas)
+		return ""
+	text := ""
+	decStat := BfWinRtFactory("Windows.Graphics.Imaging.BitmapDecoder", "{438CCB26-BCEF-4E95-BAD6-23A822E58D01}")
+	if (decStat)
+		{
+		op := 0
+		DllCall(NumGet(NumGet(decStat + 0) + 14 * A_PtrSize), "Ptr", decStat, "Ptr", pRas, "Ptr*", op)   ; CreateAsync
+		ObjRelease(decStat)
+		dec := BfAwait(op)
+		if (dec)
+			{
+			frame := ComObjQuery(dec, "{FE287C9A-420C-4963-87AD-691436E08383}")   ; IBitmapFrameWithSoftwareBitmap
+			if (frame)
+				{
+				op := 0
+				DllCall(NumGet(NumGet(frame + 0) + 6 * A_PtrSize), "Ptr", frame, "Ptr*", op)   ; GetSoftwareBitmapAsync
+				sb := BfAwait(op)
+				if (sb)
+					{
+					op := 0
+					DllCall(NumGet(NumGet(engine + 0) + 6 * A_PtrSize), "Ptr", engine, "Ptr", sb, "Ptr*", op)   ; RecognizeAsync
+					res := BfAwait(op)
+					if (res)
+						{
+						lines := 0
+						DllCall(NumGet(NumGet(res + 0) + 6 * A_PtrSize), "Ptr", res, "Ptr*", lines)   ; get_Lines
+						if (lines)
+							{
+							n := 0
+							DllCall(NumGet(NumGet(lines + 0) + 7 * A_PtrSize), "Ptr", lines, "UInt*", n)   ; get_Size
+							Loop, %n%
+								{
+								ln := 0
+								DllCall(NumGet(NumGet(lines + 0) + 6 * A_PtrSize), "Ptr", lines, "UInt", A_Index - 1, "Ptr*", ln)   ; GetAt
+								if (ln)
+									{
+									hs := 0
+									DllCall(NumGet(NumGet(ln + 0) + 7 * A_PtrSize), "Ptr", ln, "Ptr*", hs)   ; get_Text
+									text .= BfHStr(hs) . "`n"
+									ObjRelease(ln)
+									}
+								}
+							ObjRelease(lines)
+							}
+						ObjRelease(res)
+						}
+					ObjRelease(sb)
+					}
+				ObjRelease(frame)
+				}
+			ObjRelease(dec)
+			}
+		}
+	ObjRelease(pRas)
+	return text
+}
+
+; Finds rarity / mutation / fish name in OCR text. Returns false when no rarity word is seen.
+BfParseCatch(text, ByRef name, ByRef rarity, ByRef mutation) {
+	static rar := ["Divine Secret", "Legendary", "Mythical", "Uncommon", "Unusual", "Common", "Exotic", "Secret", "Limited", "Trash", "Relic", "Rare"]
+	static mut := ["Solarblaze", "Sparkling", "Electric", "Darkened", "Withered", "Abyssal", "Frozen", "Glossy", "Albino", "Mosaic", "Aurora", "Shiny", "Midas", "Royal", "Coral", "Lunar"]
+	name := "", rarity := "", mutation := ""
+	lines := StrSplit(Trim(text, "`n"), "`n")
+	hit := 0
+	for i, ln in lines
+		{
+		for j, r in rar
+			if (RegExMatch(ln, "i)\b" . r . "\b"))
+				{
+				rarity := r
+				hit := i
+				break
+				}
+		if (hit)
+			break
+		}
+	if (!hit)
+		return false
+	for j, m in mut
+		if (RegExMatch(text, "i)\b" . m . "\b"))
+			{
+			mutation := m
+			break
+			}
+	; the fish name: what is left on the rarity line, else the line above, else below
+	for k, idx in [hit, hit - 1, hit + 1]
+		{
+		if (idx < 1 or idx > lines.MaxIndex())
+			continue
+		c := lines[idx]
+		c := RegExReplace(c, "i)\b(" . rarity . (mutation != "" ? "|" . mutation : "") . "|you|caught|a|an|the|new|kg|lbs?)\b", " ")
+		c := RegExReplace(c, "[0-9.,:%!\[\]\(\)\-+/|]", " ")
+		c := Trim(RegExReplace(c, "\s+", " "))
+		if (StrLen(c) >= 3 and StrLen(c) <= 32)
+			{
+			name := c
+			break
+			}
+		}
+	StringUpper, f, rarity, T
+	rarity := f
+	return true
+}
+
+; runs ~0.7 s after a catch: read the pop-up, finish the catch card and write the CSV row
+BfCatchRead:
+if (!IsObject(BfPendingCard))
+	return
+BfPC := BfPendingCard
+BfPendingCard := ""
+BfName := "", BfRarity := "", BfMut := ""
+if (BfOcrOn and !MgInPlay and RobloxHwnd and WinActive("ahk_id " . RobloxHwnd))
+	{
+	; safety net: if BlueFisch dies inside OCR, the next start turns OCR off
+	IniWrite, 1, %SettingsFile%, GUI, OcrInProgress
+	RobloxClientRect(RobloxHwnd, BfOx, BfOy, BfOw, BfOh)
+	BfOcrText := BfOcr(Round(BfOw * 0.22), Round(BfOh * 0.12), Round(BfOw * 0.56), Round(BfOh * 0.76))
+	IniWrite, 0, %SettingsFile%, GUI, OcrInProgress
+	if (BfOcrText != "")
+		BfLog("OCR: " . SubStr(StrReplace(BfOcrText, "`n", " | "), 1, 160))
+	if (BfParseCatch(BfOcrText, BfName, BfRarity, BfMut))
+		{
+		BfPC.text := "You caught " . Format("{:U}", BfRarity) . " " . (BfMut != "" ? BfMut . " " : "") . (BfName != "" ? BfName : "fish")
+		BfPC.col := BfMutationColour(BfMut) ? BfMutationColour(BfMut) : BfRarityColour(BfRarity)
+		if BfRarity in Legendary,Mythical,Exotic,Secret,Relic,Limited,Divine Secret
+			BfToast(BfPC.text . "!", "ok", 5000)
+		PnlKick()
+		}
+	}
+BfWriteCatchCsv(BfPC, BfName, BfRarity, BfMut)
+return
+
+;----------------------------------------------------------------------------------------------------
+
+BfTuneKey() {
+	global WhiteBarSize, FishBarLeft, FishBarRight, SpecialRod
+	span := FishBarRight - FishBarLeft
+	if (span <= 0 or WhiteBarSize <= 0)
+		return ""
+	return SpecialRod . "_w" . Round(WhiteBarSize / span * 50)
+}
+
+; fight start: pick this rod's values (or start it from the profile's), new rod => relearn colours
+BfTuneStart() {
+	global BfTuneOn, ControlMode, SpecialRod, Kp, Kd, StoppingDistanceMultiplier, DataDir
+	global BfTuneKeyNow, BfTuneActive, BfTrkN, BfTrkIn, BfProfKp, BfProfKd, BfProfSd, BfTuneLastKey
+	global BfCalibDone, BfCalibTries, BfTuneUseCand
+	BfTrkN := 0
+	BfTrkIn := 0
+	if (!BfTuneActive)
+		{
+		BfProfKp := Kp
+		BfProfKd := Kd
+		BfProfSd := StoppingDistanceMultiplier
+		}
+	BfTuneActive := false
+	if (!BfTuneOn or ControlMode = "Manual" or (SpecialRod != "None" and SpecialRod != "Splitbranch Twig"))
+		return
+	key := BfTuneKey()
+	if (key = "")
+		return
+	f := DataDir . "\Tuning.ini"
+	IniRead, seen, %f%, %key%, Seen, 0
+	if (seen != 1)
+		{
+		IniWrite, 1, %f%, %key%, Seen
+		IniWrite, %BfProfKp%, %f%, %key%, Kp
+		IniWrite, %BfProfKd%, %f%, %key%, Kd
+		IniWrite, %BfProfSd%, %f%, %key%, Sd
+		BfLog("Self-tune: new rod " . key . " - starting from the profile's values")
+		BfToast("New rod - BlueFisch will tune itself to it", "info", 4000)
+		}
+	if (key != BfTuneLastKey and BfTuneLastKey != "")
+		{
+		BfCalibDone := false
+		BfCalibTries := 0
+		}
+	BfTuneLastKey := key
+	IniRead, cOn, %f%, %key%, CandOn, 0
+	sec := (cOn = 1) ? "c" : ""
+	IniRead, kp, %f%, %key%, %sec%Kp, %BfProfKp%
+	IniRead, kd, %f%, %key%, %sec%Kd, %BfProfKd%
+	IniRead, sd, %f%, %key%, %sec%Sd, %BfProfSd%
+	Kp := kp + 0, Kd := kd + 0, StoppingDistanceMultiplier := sd + 0
+	BfTuneKeyNow := key
+	BfTuneUseCand := (cOn = 1)
+	BfTuneActive := true
+}
+
+; fight end: score it, keep or revert the trial, put the profile's values back
+BfTuneFinish(why) {
+	global BfTuneActive, BfTuneKeyNow, BfTrkN, BfTrkIn, DataDir, Kp, Kd, StoppingDistanceMultiplier
+	global BfProfKp, BfProfKd, BfProfSd
+	if (!BfTuneActive)
+		return
+	BfTuneActive := false
+	Kp := BfProfKp, Kd := BfProfKd, StoppingDistanceMultiplier := BfProfSd
+	if (BfTrkN < 60 or why = "forcereset" or why = "stopped")
+		return
+	score := BfTrkIn / BfTrkN
+	key := BfTuneKeyNow
+	f := DataDir . "\Tuning.ini"
+	IniRead, n, %f%, %key%, Fights, 0
+	IniRead, base, %f%, %key%, Score, 0
+	IniRead, cOn, %f%, %key%, CandOn, 0
+	IniRead, step, %f%, %key%, Step, 0
+	n += 1
+	IniWrite, %n%, %f%, %key%, Fights
+	if (cOn = 1)
+		{
+		IniRead, cSum, %f%, %key%, CandSum, 0
+		IniRead, cN, %f%, %key%, CandN, 0
+		cSum += score
+		cN += 1
+		if (cN < 2)
+			{
+			IniWrite, %cSum%, %f%, %key%, CandSum
+			IniWrite, %cN%, %f%, %key%, CandN
+			return
+			}
+		avg := cSum / cN
+		if (avg > base + 0.015)
+			{
+			for i, k in ["Kp", "Kd", "Sd"]
+				{
+				IniRead, v, %f%, %key%, c%k%, 0
+				IniWrite, %v%, %f%, %key%, %k%
+				}
+			IniWrite, % Round(avg, 3), %f%, %key%, Score
+			BfLog("Self-tune " . key . ": kept the change (" . Round(base * 100) . "% -> " . Round(avg * 100) . "% of the time on the fish)")
+			BfToast("Steering improved for this rod: " . Round(avg * 100) . "% on the fish", "ok", 4000)
+			}
+		else
+			BfLog("Self-tune " . key . ": reverted the change (" . Round(avg * 100) . "% vs " . Round(base * 100) . "%)")
+		IniWrite, 0, %f%, %key%, CandOn
+		IniWrite, % step + 1, %f%, %key%, Step
+		return
+		}
+	base := (n <= 1) ? score : base * 0.7 + score * 0.3
+	IniWrite, % Round(base, 3), %f%, %key%, Score
+	BfLog("Self-tune " . key . ": fight scored " . Round(score * 100) . "% on the fish (average " . Round(base * 100) . "%)")
+	; explore once there is a baseline, and only while there is room to improve
+	if (n < 2 or base >= 0.95)
+		return
+	IniRead, kp, %f%, %key%, Kp, %BfProfKp%
+	IniRead, kd, %f%, %key%, Kd, %BfProfKd%
+	IniRead, sd, %f%, %key%, Sd, %BfProfSd%
+	which := Mod(step, 6)
+	if (which = 0)
+		kp += 0.05
+	else if (which = 1)
+		kp -= 0.05
+	else if (which = 2)
+		kd += 0.05
+	else if (which = 3)
+		kd -= 0.05
+	else if (which = 4)
+		sd += 0.3
+	else
+		sd -= 0.3
+	kp := (kp < 0.15) ? 0.15 : ((kp > 1.2) ? 1.2 : kp)
+	kd := (kd < 0.05) ? 0.05 : ((kd > 1.0) ? 1.0 : kd)
+	sd := (sd < 1.0) ? 1.0 : ((sd > 6.0) ? 6.0 : sd)
+	IniWrite, % Round(kp, 3), %f%, %key%, cKp
+	IniWrite, % Round(kd, 3), %f%, %key%, cKd
+	IniWrite, % Round(sd, 2), %f%, %key%, cSd
+	IniWrite, 0, %f%, %key%, CandSum
+	IniWrite, 0, %f%, %key%, CandN
+	IniWrite, 1, %f%, %key%, CandOn
+}
+
+BfTuneReset:
+FileDelete, %DataDir%\Tuning.ini
+BfTuneLastKey := ""
+BfLog("Self-tune: learned tuning reset")
+BfToast("Learned tuning cleared - rods start from your profile again", "ok")
 return
 
 ;----------------------------------------------------------------------------------------------------
@@ -5257,6 +5668,7 @@ AqBusy := false
 KbBusy := false
 MacroPreview := false
 MgInPlay := false
+BfTuneFinish("stopped")
 BfRuntimeRunning(false)
 if (HiResOn)
 	{
@@ -5411,6 +5823,21 @@ if BfStopCatches is not integer
 BfVersionLoad()
 BfUpdateReady := false
 IniRead, BfAutoCalibOn, %SettingsFile%, GUI, AutoCalibrate, 1
+IniRead, BfTuneOn, %SettingsFile%, GUI, SelfTune, 1
+BfTuneOn := (BfTuneOn = 0) ? 0 : 1
+IniRead, BfOcrOn, %SettingsFile%, GUI, ReadCatchText, 1
+BfOcrOn := (BfOcrOn = 0) ? 0 : 1
+; BlueFisch closed in the middle of reading text last time: leave it off this time
+IniRead, BfOcrCrashed, %SettingsFile%, GUI, OcrInProgress, 0
+if (BfOcrCrashed = 1)
+	{
+	BfOcrOn := 0
+	IniWrite, 0, %SettingsFile%, GUI, ReadCatchText
+	IniWrite, 0, %SettingsFile%, GUI, OcrInProgress
+	}
+BfTuneActive := false
+BfTuneLastKey := ""
+BfPendingCard := ""
 BfAutoCalibOn := (BfAutoCalibOn = 0) ? 0 : 1
 IniRead, BfWatchSec, %SettingsFile%, GUI, WatchdogSeconds, 240
 if BfWatchSec is not integer
@@ -17974,7 +18401,7 @@ Gui, Font, s8 Norm c%ColorMuted%, Segoe UI
 Gui, Add, Text, x%CX% y780 w%TXW% h20 HwndhL, %PanelToggleKey% hides or shows the panel  ·  %ReportKey% saves a problem report (both in Roblox).
 GeneralCtrls.Push(hL)
 
-hC := AddPanel(CARDX, 820, CARDW, 150)
+hC := AddPanel(CARDX, 820, CARDW, 202)
 GeneralCtrls.Push(hC)
 Gui, Font, s8 Bold c%ColorMuted%, Segoe UI
 Gui, Add, Text, x%CX% y830 w%TXW% h16 HwndhL, SESSION & LOOK
@@ -18002,6 +18429,15 @@ Gui, Add, Text, x%CX% y932 w170 h26 Center +0x100 +0x200 gWizOpen HwndhC, ✨  S
 GeneralCtrls.Push(hC)
 SpecialBrushes[hC] := {brush: hBrushBorder, text: ColorAccentBGR}
 RoundCtrl(hC, 170, 26, 7)
+Gui, Font, s9 c%ColorText%, Segoe UI
+stChk := BfTuneOn ? "Checked" : ""
+Gui, Add, CheckBox, x%CX% y966 w420 h20 c%ColorText% vBfTuneOn %stChk% gSessionSettingChanged HwndhC, Self-tune the steering for each rod (Precision / Lines)
+GeneralCtrls.Push(hC)
+IconTips[hC] := "Each rod is recognised by its bar width and gets its own`nKp, Kd and Stopping Distance, saved in Documents\BlueFisch\Tuning.ini.`nEach fight is scored by how long the fish stays in the bar;`nsmall changes are kept only when they do better.`nTray menu > Reset learned tuning starts over."
+ocChk := BfOcrOn ? "Checked" : ""
+Gui, Add, CheckBox, x%CX% y990 w420 h20 c%ColorText% vBfOcrOn %ocChk% gSessionSettingChanged HwndhC, Read catch pop-ups (fish name, rarity, mutation)
+GeneralCtrls.Push(hC)
+IconTips[hC] := "Uses Windows' built-in text recognition, on this PC only,`nonce after each catch, for the catch log and catches.csv."
 Gui, Font, s8 Norm c%ColorMuted%, Segoe UI
 Gui, Add, Text, x382 y936 w340 h20 HwndhL, Catches are logged to Documents\BlueFisch\Logs\catches.csv
 GeneralCtrls.Push(hL)
@@ -20307,6 +20743,10 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.3", ["Self-tuning: each rod (recognised by its bar width) gets its own steering values that improve fight by fight"
+	, "A new rod also relearns the minigame colours"
+	, "Reads catch pop-ups with Windows' built-in text recognition: fish name, rarity and mutation in the catch log"
+	, "Both can be switched off in General > Session & Look; tray menu > Reset learned tuning starts over"]])
 VersionNotes.Push(["BlueFisch 1.2", ["Recent catches on the panel, plus catches.csv in Documents\BlueFisch\Logs"
 	, "Stop after a number of minutes or catches (General tab)"
 	, "Best hour this run, shown under the chart"
@@ -22016,6 +22456,10 @@ BfStopMin := BfStopMinIn + 0
 BfStopCatches := BfStopCatchesIn + 0
 IniWrite, %BfStopMin%, %SettingsFile%, GUI, StopAfterMinutes
 IniWrite, %BfStopCatches%, %SettingsFile%, GUI, StopAfterCatches
+GuiControlGet, BfTuneOn, 1:, BfTuneOn
+GuiControlGet, BfOcrOn, 1:, BfOcrOn
+IniWrite, %BfTuneOn%, %SettingsFile%, GUI, SelfTune
+IniWrite, %BfOcrOn%, %SettingsFile%, GUI, ReadCatchText
 if (BfThemeChoice != "" and BfThemeChoice != BfThemeName)
 	{
 	IniWrite, %BfThemeChoice%, %SettingsFile%, GUI, Theme

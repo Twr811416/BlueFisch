@@ -24,6 +24,11 @@ Already using BlueFisch? On its first start, BlueFisch copies the `Settings.ini`
 - **Themes:** Blue, Midnight, Ocean and Ember (General tab).
 - **The setup wizard** runs on first start. To run it again, use the tray menu or the General tab.
 
+## It adapts by itself
+
+- **Self-tuning per rod.** BlueFisch recognises each rod by its bar width and gives it its own steering values (Kp, Kd, Stopping Distance), saved in `Documents\BlueFisch\Tuning.ini`. Every fight is scored by how long the fish stays inside the bar. BlueFisch tries small changes and keeps them only if they score better. A new rod also relearns the minigame colours. This works with the Precision and Lines control modes. To start over, use **Reset learned tuning** in the tray menu.
+- **Reading catch pop-ups.** After each catch, Windows' built-in text recognition reads the pop-up once, on your PC only, to get the fish name, rarity and mutation for the catch log. If Windows has no text-recognition language installed, this is skipped.
+
 ## If something goes wrong
 
 - **F12** (in Roblox), or **Save problem report** in the tray menu, saves a screenshot, a log of what BlueFisch saw and did, and your settings to `Documents\BlueFisch\Reports`. Then it opens that folder. Send the folder to the maintainer. The webhook address is removed from the copy.
