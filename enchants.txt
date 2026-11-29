@@ -1,0 +1,124 @@
+# BlueFisch enchantment list, from the Official Fisch Wiki "Fishing Rods" page (fischipedia.org, CC BY-NC-SA 4.0).
+#   Name|#RRGGBB   (the colour the wiki uses for it; the hotbar shows the enchantment above the rod name)
+Aberrant|#649F4B
+Abyssal|#2739AD
+Anomalous|#FF1D1D
+Ballistic|#F1C439
+Barbed|#9C1B00
+Beached|#FFD582
+Beached Affix|#3B2C22
+Blessed|#FF4FA4
+Blessed Song|#00AAFF
+Blunted|#C9A076
+Breezed|#BCD0FF
+Chainshot|#476AA0
+Chaotic|#141316
+Chronos|#1D54D3
+Clever|#FF6EA6
+Controlled|#AF9BFF
+Crested|#FFBC70
+Crested Affix|#311E39
+Cryogenic|#94EBFF
+Cupid|#FDFFDD
+Cupid Affix|#2D052B
+Deadeye|#E64E38
+Divine|#C6E5DC
+Doomed|#FF491C
+Dune|#FFE3AA
+Eerie|#54D372
+Eerie Affix|#133B1D
+Eldritch|#D481FE
+Empyrean|#9CDCFF
+Ferocious|#901518
+Festive Affix|#2A0A0A
+Finisher|#F1D232
+Flashline|#FFFFFF
+Foraging|#FFBF66
+Forgiving|#D5A6BD
+Fractured|#D5CFB9
+Frenzy|#614A9E
+Frightful|#7B68A5
+Frightful Affix|#2C2532
+Ghastly|#81DFAD
+Gingerbread|#8C462B
+Glimmering Crown|#FFCAE1
+Glittered|#FFF1A0
+Greed|#FFBF00
+Grim|#D5F2FF
+Hasty|#E5D15C
+Herculean|#FFEA00
+Hunter|#561EE5
+Immortal|#E8D9FF
+Immortal Might|#E5C3B8
+Insight|#80FF72
+Invincible|#FF6219
+Lightened|#73C3D1
+Long|#DFA540
+Lucky|#7EE5A4
+Lunging|#6897E0
+Magnitude Might|#FFA87D
+Menacing Spirit|#FFAB4B
+Merry|#16831A
+Momentum|#D3B380
+Mutated|#93E570
+Mystical|#C2DFFF
+Noir|#FFFFFF
+Overclocked|#00FFCC
+Paradise|#FF85B0
+Paradise Affix|#462721
+Peppermint|#FF0000
+Pharaohs Curse|#9C8B69
+Piercing|#0DA78D
+Pointy|#E06666
+Polished|#FFE69E
+Propensity Spirit|#FF93B5
+Putrid|#435831
+Quality|#9EFF37
+Quantum|#FF00B3
+Rage|#D11111
+Reinforced|#6D6D6D
+Resilient|#6AFFC6
+Restricted|#FF1C3E
+Sacrificial|#4A0808
+Sanctified Affix|#002553
+Santa|#EA3939
+Santa Affix|#2A0A0A
+Savage|#C94025
+Scavenger|#FFBF66
+Scrapper|#FF9B53
+Sea King|#354DD3
+Sea Overlord|#33A8D3
+Sea Prince|#5476D3
+Sharpened|#4170C8
+Sifting|
+Sifting Affix|#231E19
+Splintered|#8E4D46
+Spooky|#DC9751
+Spooky Affix|#302112
+Stable|#76A5AF
+Starforged Spirit|#C2AAE5
+Steady|#E5CFBF
+Steady Crown|#E5C3B8
+Stonewake Crown|#999999
+Storming|#FFEC83
+Superior|#31EFC4
+Swift|#B5E3E5
+Swift Might|#AABCFF
+Tenacity|#FFF8AB
+Tropical|#5ADC3C
+Tropical Affix|#16340E
+Tryhard|#FF0000
+Twisted|
+Twisted Affix|#1E004C
+Unbreakable|#E1B3E5
+Unshakeable|
+Unshakeable Affix|#230D03
+Valentine's|#EA97CA
+Valentines Affix|#2D1724
+Vicious|#FF674C
+Vile|#C1FF15
+Weak|#868686
+Weighted|#949494
+Wise|#C869FF
+Wobbly|#565B70
+Wormhole|#915AFF

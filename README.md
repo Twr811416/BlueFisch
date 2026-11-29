@@ -23,6 +23,8 @@ Already using BlueFisch? On its first start, BlueFisch copies the `Settings.ini`
 - **Stop limits:** stop after a number of minutes or catches (General tab).
 - **Themes:** Blue, Midnight, Ocean and Ember (General tab).
 - **The Logs tab** has two pages. *Lifetime stats* shows every number from your catch log: total catches, different fish, mutated catches, days fishing, today and the last 7 days, your best day, catches per method, time spent in minigames, total weight, catches by rarity, your most caught fish, top mutations and your heaviest catches. *All catches* lists every catch, newest first. You can search it, filter it by mutation (any, none or a specific one), rarity or method, and sort it by clicking a column.
+- **Rod detection:** when rod fishing starts, BlueFisch reads your rod's hotbar slot (the Rod slot key) and splits off its enchantments, using `rods.txt` and `enchants.txt`. With **Special rod: Auto** (the default) it switches on that rod's mode, for example Pinions Aria. **Normal** always plays the rod as a normal rod, and picking a rod by name forces that mode. The panel shows the rod and its mode. Rod fishing only.
+- **Self-tuning per rod:** each rod (by name and bar width) learns its own steering values with Twiddle, a standard trial-and-error tuning method: one value is nudged at a time, judged over 3 fights, with steps that grow after a win and shrink after a miss. Perfect cast also learns its release timing per rod from where the fill stops. **Logs > Rod tuning** charts what each rod has learned against your profile and its score over the last 40 fights, and gives you a share code. A rod seen for the first time starts from `rodpresets.txt` if it's listed there.
 - **Keys in Roblox:** F1 starts and stops fishing, F2 reloads, F3 stops and opens the BlueFisch window, F5 / F6 / F7 switch to Rod / Spear / Harpoon, F8 hides or shows the panel, and F12 saves a problem report. To quit, close the window or use the tray menu.
 - **Spear prime mode:** BlueFisch plays each spear minigame you start yourself, then waits primed for your next strike until you press F1.
 - **Auto-lower graphics** reads your graphics level from Roblox's settings file before lowering it, and puts it back when you stop.
@@ -44,7 +46,8 @@ Already using BlueFisch? On its first start, BlueFisch copies the `Settings.ini`
 ## For the maintainer
 
 - `BlueFisch.Main.ahk` is the macro. `BlueFisch.ahk` is the launcher.
-- `fish.txt` and `mutations.txt` come from the Official Fisch Wiki (fischipedia.org, CC BY-NC-SA 4.0).
+- `rods.txt` (`Rod Name|Special mode`), `enchants.txt` (`Name|#RRGGBB`) and `rodpresets.txt` (`Rod Name|Kp|Kd|Stopping distance`) are plain lists too. Add good share codes (`BFT1|Rod|Kp|Kd|Sd`) to `rodpresets.txt` and publish them.
+- `fish.txt`, `mutations.txt`, `rods.txt` and `enchants.txt` come from the Official Fisch Wiki (fischipedia.org, CC BY-NC-SA 4.0).
 - `mutations.txt` (`Name|#RRGGBB|multiplier`) and `fish.txt` (`RARITY|Tier|#RRGGBB` lines, then `Fish Name|Tier`) are plain lists. Edit them and publish, and every PC gets the new lists on its next launch.
 - `manifest.txt` lists each file's SHA-256 fingerprint, and every launch compares the local files against it.
 - Before releasing, run `python tools/ahkcheck.py BlueFisch.Main.ahk` (and `BlueFisch.ahk`). It catches the errors that stop AutoHotkey v1 from loading the script: bad strings (quotes are escaped as `""`, never `\"`), characters that aren't allowed outside strings, unbalanced brackets, and calls to functions that don't exist. It exits with 1 when it finds any.

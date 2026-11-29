@@ -1,0 +1,3 @@
+# BlueFisch shared rod presets: Rod Name|Kp|Kd|Stopping distance
+# A rod seen for the first time starts from its preset here instead of the profile's values.
+# Add lines from "share tuning" codes people send in (BFT1|Rod|Kp|Kd|Sd) - the launcher delivers this file to everyone.

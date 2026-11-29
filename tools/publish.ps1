@@ -4,7 +4,7 @@
 # changed files together with manifest.txt; every launcher picks the update up on its next start.
 param([Parameter(Mandatory=$true)][string]$Version)
 $root = Split-Path -Parent $PSScriptRoot
-$files = @('BlueFisch.ahk', 'BlueFisch.Main.ahk', 'mutations.txt', 'fish.txt')
+$files = @('BlueFisch.ahk', 'BlueFisch.Main.ahk', 'mutations.txt', 'fish.txt', 'rods.txt', 'enchants.txt', 'rodpresets.txt')
 $lines = @("version=$Version")
 foreach ($f in $files) {
     $p = Join-Path $root $f
