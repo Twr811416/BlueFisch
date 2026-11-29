@@ -2697,6 +2697,21 @@ if (FishX < 0 and SpecialRod = "Noiseform")
 	}
 if (SpecialRod = "Noiseform")
 	NoiseLostN := 0
+; Pinions: a note well away from the bar is chased flat out (held = right, let go = left). The
+;   steering brakes early for the bar's momentum, which near a far note made it crawl and lose
+;   the note; it takes over again once the note is within 3/4 of a bar width.
+if (SpecialRod = "Pinions Aria" and FishX >= 0 and RunWidth > 0 and (PnWhy = "hold" or SubStr(PnWhy, 1, 3) = "go "))
+	{
+	PnGap := FishX - (RunLeft + RunWidth / 2)
+	if (Abs(PnGap) > RunWidth * 0.75)
+		{
+		if (PnGap > 0)
+			gosub, PrecisionHold
+		else
+			gosub, PrecisionRelease
+		goto BarMinigame2
+		}
+	}
 if (FishX >= 0)
 	{
 	if (ControlMode = "Precision" or ControlMode = "Lines" or SpecialRod = "Requiem")
@@ -24604,6 +24619,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.8.9", ["Pinions Aria: a note well away from the bar is chased at full speed; the normal steering, which brakes early, only takes over once the note is close (it used to crawl towards far notes and lose them)"]])
 VersionNotes.Push(["BlueFisch 1.8.8", ["Pinions Aria: the reach check counts the bar's edge, not its centre, since the bar catches a note along its whole width"]])
 VersionNotes.Push(["BlueFisch 1.8.7", ["Pinions Aria: reachable notes were skipped as ""too far"" - the bar's top speed was judged from slow drifting between notes. It now uses the fastest it has really moved this fight (either way, fading slowly) and never less than a sensible minimum"]])
 VersionNotes.Push(["BlueFisch 1.8.6", ["Graphics restore: the number of F10 presses is worked out before lowering and kept, Shift is let go first, and each press is held briefly so Roblox sees all of them"
