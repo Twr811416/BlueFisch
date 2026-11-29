@@ -1,0 +1,30 @@
+# BlueFisch mutation list - one per line:  Name|#RRGGBB|value multiplier   (colour and multiplier optional)
+# Used to split the mutation from the fish name in catch pop-ups and to fix misread letters.
+# STARTER LIST: the wiki could not be downloaded automatically. Replace it with the full list
+# from https://fischipedia.org/wiki/Mutations - the launcher sends the new file to every PC.
+Albino||
+Darkened||
+Electric||
+Frozen||
+Glossy||
+Midas||
+Mosaic||
+Negative||
+Translucent||
+Lunar||
+Hexed||
+Abyssal||
+Atlantean||
+Fossilized||
+Ghastly||
+Silver||
+Sinister||
+Amber||
+Scorched||
+Nuclear||
+Aurora||
+Solarblaze||
+Celestial||
+Heavenly|#F7F6D1|
+Shiny||
+Sparkling||

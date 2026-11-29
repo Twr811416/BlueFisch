@@ -1,0 +1,21 @@
+# BlueFisch fish list.
+#   RARITY|Tier|#RRGGBB   one line per rarity tier (colour optional; used for catch cards)
+#   Fish Name|Tier        one line per fish (corrects misread names, logs the real rarity)
+# STARTER FILE: the wiki could not be downloaded automatically, so no fish are listed yet.
+# Fill it from https://fischipedia.org/wiki/Fish - the launcher sends the new file to every PC.
+RARITY|Trash|
+RARITY|Common|
+RARITY|Uncommon|
+RARITY|Unusual|
+RARITY|Rare|
+RARITY|Legendary|
+RARITY|Mythical|
+RARITY|Exotic|
+RARITY|Secret|
+RARITY|Divine Secret|
+RARITY|Relic|
+RARITY|Limited|
+RARITY|Apex|
+RARITY|Gemstone|
+RARITY|Special|
+RARITY|Fragment|

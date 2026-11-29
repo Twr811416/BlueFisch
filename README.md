@@ -27,7 +27,8 @@ Already using BlueFisch? On its first start, BlueFisch copies the `Settings.ini`
 ## It adapts by itself
 
 - **Self-tuning per rod.** BlueFisch recognises each rod by its bar width and gives it its own steering values (Kp, Kd, Stopping Distance), saved in `Documents\BlueFisch\Tuning.ini`. Every fight is scored by how long the fish stays inside the bar. BlueFisch tries small changes and keeps them only if they score better. A new rod also relearns the minigame colours. This works with the Precision and Lines control modes. To start over, use **Reset learned tuning** in the tray menu.
-- **Reading catch pop-ups.** After each catch, Windows' built-in text recognition reads the pop-up once, on your PC only, to get the fish name, rarity and mutation for the catch log. If Windows has no text-recognition language installed, this is skipped.
+- **Reading catch pop-ups.** After each catch, Windows' built-in text recognition reads the pop-up once, on your PC only. Fisch writes the fish name in its rarity colour and the mutation in its own colour, so BlueFisch reads the colours as well as the words. It then checks them against `mutations.txt` and `fish.txt` to fix misread letters and to look up the real rarity. If Windows has no text-recognition language installed, this is skipped.
+- **Catch alerts.** Open them with **Catch alerts** on the General tab or in the tray menu. Each rule names a mutation, a fish (or a rarity such as *Mythical*), and an optional minimum weight. Each field can be *Any*, and you can list several names with commas. When a rule matches, BlueFisch does whatever you ticked: a panel toast, a sound, a Windows notification, a Discord message (using the Webhook tab's address), or stopping the macro. Small misreads still match.
 
 ## If something goes wrong
 
@@ -39,6 +40,7 @@ Already using BlueFisch? On its first start, BlueFisch copies the `Settings.ini`
 ## For the maintainer
 
 - `BlueFisch.Main.ahk` is the macro. `BlueFisch.ahk` is the launcher.
+- `mutations.txt` (`Name|#RRGGBB|multiplier`) and `fish.txt` (`RARITY|Tier|#RRGGBB` lines, then `Fish Name|Tier`) are plain lists. Edit them and publish, and every PC gets the new lists on its next launch.
 - `manifest.txt` lists each file's SHA-256 fingerprint, and every launch compares the local files against it.
 - To release a change, run `powershell -ExecutionPolicy Bypass -File tools\publish.ps1 -Version x.y.z`. Then push the changed files and `manifest.txt` together.
 - `BlueFisch.exe` in the zip is AutoHotkey v1.1.37.02 (`AutoHotkeyU64.exe`), renamed. AutoHotkey is GPL v2; see `AutoHotkey-license.txt` in the zip.

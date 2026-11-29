@@ -511,6 +511,7 @@ Menu, Tray, Default, Show BlueFisch
 Menu, Tray, Add, Open settings folder, OpenDataDir
 Menu, Tray, Add, Save problem report, BfMakeReport
 Menu, Tray, Add, Setup wizard, WizOpen
+Menu, Tray, Add, Catch alerts, AlOpen
 Menu, Tray, Add, Reset learned tuning, BfTuneReset
 Menu, Tray, Click, 1
 
@@ -987,7 +988,19 @@ PnlRender() {
 			PnlFillRR(g, pad + dx, ty, W - 2 * pad, 19 * s, 6 * s, ((ca * 0x10 // 255) << 24) | (col & 0xFFFFFF))
 			PnlFillRR(g, pad + dx, ty + 3 * s, 3 * s, 13 * s, 1.5 * s, (ca << 24) | (col & 0xFFFFFF))
 			PnlText(g, cd.clock, pad + 10 * s + dx, ty, 44 * s, 19 * s, 10 * s, (ca << 24) | (PnlTh.muted & 0xFFFFFF), 0, 0)
-			PnlText(g, cd.text, pad + 52 * s + dx, ty, W - 2 * pad - 58 * s, 19 * s, 11 * s, (ca << 24) | (col & 0xFFFFFF), (cd.col != 0), 0)
+			if (IsObject(cd.segs))
+				{
+				; rarity, mutation and name each in their own colour
+				sx := pad + 52 * s + dx, sEnd := W - pad - 6 * s
+				for k, sg in cd.segs
+					{
+					if (sx >= sEnd - 8 * s)
+						break
+					sx += PnlText(g, sg.t, sx, ty, sEnd - sx, 19 * s, 11 * s, (ca << 24) | (sg.c & 0xFFFFFF), sg.b, 0, true) + 3.5 * s
+					}
+				}
+			else
+				PnlText(g, cd.text, pad + 52 * s + dx, ty, W - 2 * pad - 58 * s, 19 * s, 11 * s, (ca << 24) | (col & 0xFFFFFF), (cd.col != 0), 0)
 			ty += 21 * s
 			}
 		}
@@ -1132,7 +1145,7 @@ PnlFish(g, x, y, s, argb) {
 }
 
 ; align: 0 left, 1 centre, 2 right. Text is vertically centred in the box and trimmed with "…".
-PnlText(g, txt, x, y, w, h, px, argb, bold := 0, align := 0) {
+PnlText(g, txt, x, y, w, h, px, argb, bold := 0, align := 0, measure := false) {
 	static fam := 0, fonts := {}, fmts := {}
 	if (!fam)
 		DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", "Segoe UI", "Ptr", 0, "Ptr*", fam)
@@ -1158,6 +1171,11 @@ PnlText(g, txt, x, y, w, h, px, argb, bold := 0, align := 0) {
 	DllCall("gdiplus\GdipCreateSolidFill", "UInt", argb, "Ptr*", br)
 	DllCall("gdiplus\GdipDrawString", "Ptr", g, "WStr", txt . "", "Int", -1, "Ptr", fonts[fk], "Ptr", &rc, "Ptr", fmts[align], "Ptr", br)
 	DllCall("gdiplus\GdipDeleteBrush", "Ptr", br)
+	if (!measure)
+		return 0
+	VarSetCapacity(bb, 16, 0)
+	DllCall("gdiplus\GdipMeasureString", "Ptr", g, "WStr", txt . "", "Int", -1, "Ptr", fonts[fk], "Ptr", &rc, "Ptr", fmts[align], "Ptr", &bb, "Ptr", 0, "Ptr", 0)
+	return NumGet(bb, 8, "Float")
 }
 
 ;====================================================================================================;
@@ -4341,25 +4359,36 @@ BfAddCatch(method, secs, name := "", rarity := "", mutation := "") {
 		BfCatchCards.Pop()
 	; a catch still waiting to be read gets written as it is
 	if (IsObject(BfPendingCard))
-		BfWriteCatchCsv(BfPendingCard, "", "", "")
+		BfWriteCatchCsv(BfPendingCard)
 	BfPendingCard := card
 	SetTimer, BfCatchRead, -700
 	PnlKick()
 }
 
-; one row in Documents\BlueFisch\Logs\catches.csv
-BfWriteCatchCsv(card, name, rarity, mutation) {
+; one row in Documents\BlueFisch\Logs\catches.csv (an older file with other columns is kept aside)
+BfWriteCatchCsv(card, name := "", mutation := "", kg := "", col := -1, rarity := "") {
 	global DataDir, SpecialRod
+	static head := "Date,Time,Method,Rod,Seconds,Fish,Rarity,Mutation,WeightKg,Colour"
 	dir := DataDir . "\Logs"
 	if !InStr(FileExist(dir), "D")
 		FileCreateDir, %dir%
 	f := dir . "\catches.csv"
+	if (FileExist(f))
+		{
+		FileReadLine, first, %f%, 1
+		if (!InStr(first, head))
+			{
+			FormatTime, st, , yyyyMMdd-HHmmss
+			FileMove, %f%, %dir%\catches-old-%st%.csv
+			}
+		}
 	if (!FileExist(f))
-		FileAppend, Date`,Time`,Method`,Rod`,Seconds`,Fish`,Rarity`,Mutation`r`n, %f%, UTF-8
+		FileAppend, %head%`r`n, %f%, UTF-8
 	FormatTime, d, , yyyy-MM-dd
 	FormatTime, tm, , HH:mm:ss
 	rod := (card.method = "Rod") ? SpecialRod : ""
-	row := d . "," . tm . "," . card.method . "," . rod . "," . Round(card.secs, 1) . "," . BfCsv(name) . "," . BfCsv(rarity) . "," . BfCsv(mutation) . "`r`n"
+	row := d . "," . tm . "," . card.method . "," . rod . "," . Round(card.secs, 1) . "," . BfCsv(name) . "," . BfCsv(rarity) . "," . BfCsv(mutation)
+		. "," . kg . "," . (col >= 0 ? Format("#{:06X}", col) : "") . "`r`n"
 	FileAppend, %row%, %f%, UTF-8
 }
 
@@ -4788,6 +4817,474 @@ return
 
 ;====================================================================================================;
 ;
+;   FISH AND MUTATION LISTS, CATCH ALERTS
+;
+;     mutations.txt and fish.txt sit next to BlueFisch.Main.ahk and are kept up to date by the
+;     launcher. They turn what OCR read into real names (fixing misread letters), split the
+;     mutation from the fish, and give the fish's real rarity.
+;
+;====================================================================================================;
+
+BfDataLoad() {
+	global BfMuts, BfFish, BfRarCol, BfTiers
+	BfMuts := [], BfFish := [], BfRarCol := {}, BfTiers := []
+	Loop, Read, %A_ScriptDir%\mutations.txt
+		{
+		ln := Trim(A_LoopReadLine, " `t`r`n" . Chr(0xFEFF))
+		if (ln = "" or SubStr(ln, 1, 1) = "#")
+			continue
+		p := StrSplit(ln, "|")
+		nm := Trim(p[1])
+		if (nm = "")
+			continue
+		BfMuts.Push({n: nm, k: BfKey(nm), col: BfHexCol(p[2])})
+		}
+	Loop, Read, %A_ScriptDir%\fish.txt
+		{
+		ln := Trim(A_LoopReadLine, " `t`r`n" . Chr(0xFEFF))
+		if (ln = "" or SubStr(ln, 1, 1) = "#")
+			continue
+		p := StrSplit(ln, "|")
+		if (Trim(p[1]) = "RARITY")
+			{
+			tier := Trim(p[2])
+			if (tier != "")
+				{
+				BfTiers.Push(tier)
+				c := BfHexCol(p[3])
+				if (c >= 0)
+					BfRarCol[BfKey(tier)] := c
+				}
+			continue
+			}
+		nm := Trim(p[1])
+		if (nm != "")
+			BfFish.Push({n: nm, k: BfKey(nm), r: Trim(p[2])})
+		}
+	BfLog("Lists: " . BfMuts.MaxIndex() . " mutations, " . (BfFish.MaxIndex() ? BfFish.MaxIndex() : 0) . " fish")
+}
+
+BfHexCol(s) {
+	s := Trim(s, " #")
+	return RegExMatch(s, "i)^[0-9a-f]{6}$") ? ("0x" . s) + 0 : -1
+}
+
+; letters and digits only, lower case, with OCR's usual mix-ups folded together
+BfKey(s) {
+	StringLower, s, s
+	s := RegExReplace(s, "[^a-z0-9]")
+	s := StrReplace(s, "rn", "m")
+	s := StrReplace(s, "vv", "w")
+	return RegExReplace(RegExReplace(RegExReplace(s, "[1i|]", "l"), "0", "o"), "5", "s")
+}
+
+; edit distance, giving up (returns lim + 1) once it is past lim
+BfLev(a, b, lim := 99) {
+	la := StrLen(a), lb := StrLen(b)
+	if (Abs(la - lb) > lim)
+		return lim + 1
+	if (a == b)
+		return 0
+	prev := []
+	Loop, % lb + 1
+		prev[A_Index] := A_Index - 1
+	Loop, Parse, a
+		{
+		ca := A_LoopField
+		cur := [A_Index]
+		rowMin := A_Index
+		j := 0
+		Loop, Parse, b
+			{
+			j++
+			cost := (ca == A_LoopField) ? 0 : 1
+			v := Min(prev[j + 1] + 1, cur[j] + 1, prev[j] + cost)
+			cur[j + 1] := v
+			if (v < rowMin)
+				rowMin := v
+			}
+		if (rowMin > lim)
+			return lim + 1
+		prev := cur
+		}
+	return prev[lb + 1]
+}
+
+; how many misread letters a name of this length may have
+BfTol(n) {
+	return (n <= 3) ? 0 : (n <= 6 ? 1 : Floor(n / 5))
+}
+
+; best entry of list (objects with .k) for text s; returns the index (0 = none close enough)
+BfBestMatch(list, s, ByRef dist) {
+	k := BfKey(s)
+	dist := 99
+	if (k = "" or !IsObject(list))
+		return 0
+	best := 0
+	for i, e in list
+		{
+		tol := BfTol(StrLen(e.k))
+		if (Abs(StrLen(e.k) - StrLen(k)) > tol)
+			continue
+		d := BfLev(k, e.k, Min(tol, dist))
+		if (d <= tol and d < dist)
+			{
+			dist := d, best := i
+			if (d = 0)
+				break
+			}
+		}
+	return best
+}
+
+; Splits the words between "a" and "at" into mutation + fish, using the lists and the colour
+;   split (first = index of the first word in the name's colour). Fixes misread letters.
+BfResolveCatch(parts, first, ByRef name, ByRef mutation, ByRef rarity, ByRef mutCol) {
+	global BfMuts, BfFish
+	n := parts.MaxIndex()
+	haveFish := BfFish.MaxIndex() ? true : false
+	haveMut := BfMuts.MaxIndex() ? true : false
+	bestS := 99
+	Loop, %n%
+		{
+		k := A_Index - 1                 ; words 1..k are the mutation
+		fishRaw := "", mutRaw := ""
+		Loop, %n%
+			{
+			if (A_Index <= k)
+				mutRaw .= (mutRaw != "" ? " " : "") . parts[A_Index]
+			else
+				fishRaw .= (fishRaw != "" ? " " : "") . parts[A_Index]
+			}
+		fi := BfBestMatch(BfFish, fishRaw, fd)
+		fs := fi ? fd / Max(StrLen(BfKey(fishRaw)), 1) : (haveFish ? 1 : 0.35)
+		ms := 0, mName := "", mc := -1
+		if (k > 0)
+			{
+			mi := BfBestMatch(BfMuts, mutRaw, md)
+			if (mi)
+				ms := md / Max(StrLen(BfKey(mutRaw)), 1), mName := BfMuts[mi].n, mc := BfMuts[mi].col
+			else
+				{
+				; stacked mutations ("Shiny Albino"): every word has to be one
+				ok := haveMut, tot := 0
+				Loop, %k%
+					{
+					wi := BfBestMatch(BfMuts, parts[A_Index], wd)
+					if (!wi)
+						{
+						ok := false
+						break
+						}
+					tot += wd / Max(StrLen(BfKey(parts[A_Index])), 1)
+					mName .= (mName != "" ? " " : "") . BfMuts[wi].n
+					if (mc < 0)
+						mc := BfMuts[wi].col
+					}
+				if (ok)
+					ms := tot / k
+				else
+					ms := haveMut ? 1 : 0.2, mName := mutRaw, mc := -1
+				}
+			}
+		sc := fs + ms - ((k = first - 1) ? 0.3 : 0)
+		if (sc < bestS)
+			{
+			bestS := sc
+			name := fi ? BfFish[fi].n : fishRaw
+			rarity := fi ? BfFish[fi].r : ""
+			mutation := mName
+			mutCol := mc
+			}
+		}
+	return (name != "")
+}
+
+;----------------------------------------------------------------------------------------------------
+;   Catch alerts: Documents\BlueFisch\Alerts.ini, one [RuleN] section per rule.
+;     Mutation / Fish: "Any", or names separated by commas. Fish may also be a rarity
+;     (Legendary, Mythical...). Mutation "None" means no mutation. MinKg 0 = any weight.
+
+BfAlertsLoad() {
+	global BfAlerts, DataDir
+	BfAlerts := []
+	f := DataDir . "\Alerts.ini"
+	Loop, 50
+		{
+		sec := "Rule" . A_Index
+		IniRead, m, %f%, %sec%, Mutation, %A_Space%
+		if (m = "ERROR" or m = "")
+			{
+			IniRead, chk, %f%, %sec%, Fish, %A_Space%
+			if (chk = "ERROR" or chk = "")
+				continue
+			m := "Any"
+			}
+		r := {mutation: m}
+		for i, key in ["Fish", "MinKg", "On", "Toast", "Sound", "Windows", "Discord", "Stop"]
+			{
+			IniRead, v, %f%, %sec%, %key%, %A_Space%
+			r[key] := (v = "ERROR") ? "" : v
+			}
+		if (r.Fish = "")
+			r.Fish := "Any"
+		r.On := (r.On = "") ? 1 : r.On
+		BfAlerts.Push(r)
+		}
+}
+
+BfAlertsSave() {
+	global BfAlerts, DataDir
+	f := DataDir . "\Alerts.ini"
+	FileDelete, %f%
+	for i, r in BfAlerts
+		{
+		sec := "Rule" . i
+		IniWrite, % r.mutation, %f%, %sec%, Mutation
+		for j, key in ["Fish", "MinKg", "On", "Toast", "Sound", "Windows", "Discord", "Stop"]
+			IniWrite, % r[key], %f%, %sec%, %key%
+		}
+}
+
+; one rule field against what was caught (comma list, "Any", rarities, small misreads allowed)
+BfAlertField(field, value, rarity := "", isMut := false) {
+	field := Trim(field)
+	if (field = "" or field = "any" or field = "*")
+		return true
+	for i, term in StrSplit(field, ",")
+		{
+		term := Trim(term)
+		if (term = "")
+			continue
+		if (isMut and term = "none")
+			{
+			if (value = "")
+				return true
+			continue
+			}
+		if (term = "any" or term = "*")
+			return (isMut ? value != "" : true)
+		if (!isMut and rarity != "" and BfKey(term) = BfKey(rarity))
+			return true
+		tk := BfKey(term), vk := BfKey(value)
+		if (tk = "" or vk = "")
+			continue
+		if (BfLev(tk, vk, BfTol(StrLen(tk))) <= BfTol(StrLen(tk)))
+			return true
+		; stacked mutations: any one of them
+		if (isMut)
+			for j, w in StrSplit(value, " ")
+				if (BfLev(tk, BfKey(w), BfTol(StrLen(tk))) <= BfTol(StrLen(tk)))
+					return true
+		}
+	return false
+}
+
+BfAlertCheck(name, mutation, rarity, kg, text, col) {
+	global BfAlerts, MacroRunning, WebhookURL
+	if (!IsObject(BfAlerts) or name = "")
+		return
+	for i, r in BfAlerts
+		{
+		if (!r.On)
+			continue
+		if (!BfAlertField(r.mutation, mutation, "", true) or !BfAlertField(r.Fish, name, rarity))
+			continue
+		if (r.MinKg + 0 > 0 and kg != "" and kg + 0 < r.MinKg + 0)
+			continue
+		msg := text . (rarity != "" ? "  (" . rarity . ")" : "") . (r.MinKg + 0 > 0 and kg = "" ? "  - weight not read" : "")
+		BfLog("Alert rule " . i . ": " . msg)
+		BfAlertFire(r, msg, col)
+		}
+}
+
+BfAlertFire(r, msg, col := -1) {
+	global MacroRunning, WebhookURL
+	if (r.Toast)
+		BfToast("Alert: " . msg, "ok", 9000)
+	if (r.Sound)
+		{
+		snd := A_WinDir . "\Media\Windows Notify System Generic.wav"
+		if (FileExist(snd))
+			SoundPlay, %snd%
+		else
+			SoundPlay, *64
+		}
+	if (r.Windows)
+		TrayTip, BlueFisch catch alert, %msg%, 10, 1
+	if (r.Discord and WebhookURL != "")
+		WhSendAsync(WhBuildJson("Catch alert", msg, (col >= 0) ? col : 3066993, "", "BlueFisch"))
+	if (r.Stop and MacroRunning)
+		{
+		MacroRunning := false
+		BfLog("Stopping: catch alert")
+		BfToast("Stopped - " . msg, "ok", 10000)
+		}
+}
+
+BfAlertActions(r) {
+	s := ""
+	for i, a in [["Toast", "toast"], ["Sound", "sound"], ["Windows", "Windows"], ["Discord", "Discord"], ["Stop", "stop"]]
+		if (r[a[1]])
+			s .= (s != "" ? ", " : "") . a[2]
+	return (s = "") ? "-" : s
+}
+
+;---- the Catch alerts window ----------------------------------------------------------------------
+
+AlOpen:
+if (!IsObject(BfAlerts))
+	BfAlertsLoad()
+if (AlBuilt)
+	{
+	gosub, AlRefresh
+	Gui, Al:Show
+	return
+	}
+AlBuilt := true
+Gui, Al:New, +Owner1 +AlwaysOnTop -MinimizeBox +HwndhAlGui, BlueFisch catch alerts
+Gui, Al:Color, %ColorBG%, %ColorInput%
+Gui, Al:Margin, 0, 0
+Gui, Al:Font, s14 Bold c%ColorText%, Segoe UI
+Gui, Al:Add, Text, x20 y14 w560 h28, Catch alerts
+Gui, Al:Font, s9 Norm c%ColorMuted%, Segoe UI
+Gui, Al:Add, Text, x20 y44 w560 h32 vAlNote, Tell me when a fish like this is caught. Uses the catch pop-up reader (General tab), so small misreads are allowed.
+Gui, Al:Font, s9 Norm c%ColorText%, Segoe UI
+Gui, Al:Add, ListView, x20 y80 w560 h150 vAlList gAlPick AltSubmit -Multi Checked Background%ColorInput% c%ColorText% Grid, Mutation|Fish or rarity|Min kg|Then
+LV_ModifyCol(1, 130), LV_ModifyCol(2, 190), LV_ModifyCol(3, 60), LV_ModifyCol(4, 176)
+AlMutList := "Any|None"
+for AlI, AlM in BfMuts
+	AlMutList .= "|" . AlM.n
+AlFishList := "Any"
+for AlI, AlT in BfTiers
+	AlFishList .= "|" . AlT
+for AlI, AlF in BfFish
+	AlFishList .= "|" . AlF.n
+Gui, Al:Font, s9 Norm c%ColorMuted%, Segoe UI
+Gui, Al:Add, Text, x20 y242 w160 h20, Mutation
+Gui, Al:Add, Text, x190 y242 w250 h20, Fish or rarity (commas for several)
+Gui, Al:Add, Text, x450 y242 w130 h20, At least (kg, 0 = any)
+Gui, Al:Font, s9 Norm c%ColorText%, Segoe UI
+Gui, Al:Add, ComboBox, x20 y262 w160 h200 vAlMut, %AlMutList%
+Gui, Al:Add, ComboBox, x190 y262 w250 h200 vAlFishE, %AlFishList%
+Gui, Al:Add, Edit, x450 y262 w130 h22 vAlKg, 0
+Gui, Al:Add, CheckBox, x20 y298 w100 h20 c%ColorText% vAlToast Checked, Panel toast
+Gui, Al:Add, CheckBox, x124 y298 w70 h20 c%ColorText% vAlSound Checked, Sound
+Gui, Al:Add, CheckBox, x198 y298 w140 h20 c%ColorText% vAlWin, Windows notification
+Gui, Al:Add, CheckBox, x342 y298 w110 h20 c%ColorText% vAlDisc, Discord webhook
+Gui, Al:Add, CheckBox, x456 y298 w124 h20 c%ColorText% vAlStop, Stop the macro
+Gui, Al:Font, s9 Bold c%ColorAccent%, Segoe UI
+Gui, Al:Add, Button, x20 y332 w100 h28 gAlAdd, Add rule
+Gui, Al:Add, Button, x126 y332 w110 h28 gAlUpdate, Save changes
+Gui, Al:Add, Button, x242 y332 w80 h28 gAlDelete, Delete
+Gui, Al:Add, Button, x328 y332 w80 h28 gAlTest, Test
+Gui, Al:Add, Button, x500 y332 w80 h28 gAlClose, Close
+Gui, Al:Font, s8 Norm c%ColorMuted%, Segoe UI
+Gui, Al:Add, Text, x20 y370 w560 h30 vAlFoot, % "Examples:  Any + Megalodon  ·  Albino + Any, at least 50 kg  ·  Any + Mythical, Exotic.`nDiscord uses the webhook address from the Webhook tab."
+Gui, 1:Default
+gosub, AlRefresh
+Gui, Al:Show, w600 h408
+return
+
+AlRefresh:
+AlRefreshing := true
+Gui, Al:Default
+LV_Delete()
+for AlI, AlR in BfAlerts
+	LV_Add(AlR.On ? "Check" : "", AlR.mutation, AlR.Fish, (AlR.MinKg + 0 > 0) ? AlR.MinKg : "-", BfAlertActions(AlR))
+GuiControl, Al:, AlNote, % BfOcrOn ? "Tell me when a fish like this is caught. Small misreads in the pop-up are allowed."
+	: "Turn on ""Read catch pop-ups"" on the General tab first - alerts need it."
+AlRefreshing := false
+Gui, 1:Default
+return
+
+AlPick:
+Gui, Al:Default
+if (A_GuiEvent = "I" and !AlRefreshing and BfAlerts.HasKey(A_EventInfo))
+	{
+	; ticking or unticking a rule switches it on or off
+	if (InStr(ErrorLevel, "C", true))
+		BfAlerts[A_EventInfo].On := 1, BfAlertsSave()
+	else if (InStr(ErrorLevel, "c", true))
+		BfAlerts[A_EventInfo].On := 0, BfAlertsSave()
+	}
+AlRow := LV_GetNext(0)
+if (AlRow and BfAlerts.HasKey(AlRow) and (A_GuiEvent = "Normal" or A_GuiEvent = "I"))
+	{
+	AlR := BfAlerts[AlRow]
+	GuiControl, Al:Text, AlMut, % AlR.mutation
+	GuiControl, Al:Text, AlFishE, % AlR.Fish
+	GuiControl, Al:, AlKg, % (AlR.MinKg = "" ? 0 : AlR.MinKg)
+	GuiControl, Al:, AlToast, % AlR.Toast ? 1 : 0
+	GuiControl, Al:, AlSound, % AlR.Sound ? 1 : 0
+	GuiControl, Al:, AlWin, % AlR.Windows ? 1 : 0
+	GuiControl, Al:, AlDisc, % AlR.Discord ? 1 : 0
+	GuiControl, Al:, AlStop, % AlR.Stop ? 1 : 0
+	}
+Gui, 1:Default
+return
+
+AlFromForm:
+Gui, Al:Submit, NoHide
+AlKg := StrReplace(Trim(AlKg), ",", ".")
+if AlKg is not number
+	AlKg := 0
+AlNew := {mutation: (Trim(AlMut) = "" ? "Any" : Trim(AlMut)), Fish: (Trim(AlFishE) = "" ? "Any" : Trim(AlFishE)), MinKg: AlKg + 0
+	, On: 1, Toast: AlToast, Sound: AlSound, Windows: AlWin, Discord: AlDisc, Stop: AlStop}
+return
+
+AlAdd:
+gosub, AlFromForm
+if (!AlToast and !AlSound and !AlWin and !AlDisc and !AlStop)
+	{
+	MsgBox, 0x40030, BlueFisch, Tick at least one thing to do when the fish is caught.
+	return
+	}
+BfAlerts.Push(AlNew)
+BfAlertsSave()
+gosub, AlRefresh
+return
+
+AlUpdate:
+Gui, Al:Default
+AlRow := LV_GetNext(0)
+Gui, 1:Default
+if (!AlRow or !BfAlerts.HasKey(AlRow))
+	return
+gosub, AlFromForm
+AlNew.On := BfAlerts[AlRow].On
+BfAlerts[AlRow] := AlNew
+BfAlertsSave()
+gosub, AlRefresh
+return
+
+AlDelete:
+Gui, Al:Default
+AlRow := LV_GetNext(0)
+Gui, 1:Default
+if (!AlRow or !BfAlerts.HasKey(AlRow))
+	return
+BfAlerts.RemoveAt(AlRow)
+BfAlertsSave()
+gosub, AlRefresh
+return
+
+AlTest:
+gosub, AlFromForm
+AlNew.Stop := 0
+BfAlertFire(AlNew, "Test: " . (AlNew.mutation = "Any" or AlNew.mutation = "None" ? "" : AlNew.mutation . " ") . (AlNew.Fish = "Any" ? "Pufferfish" : AlNew.Fish)
+	. "  (stop the macro is not tested)")
+return
+
+AlClose:
+AlGuiClose:
+AlGuiEscape:
+Gui, Al:Hide
+return
+
+;====================================================================================================;
+;
 ;   SCREEN TEXT (OCR) AND PER-ROD SELF-TUNING
 ;
 ;   OCR      Windows' built-in, on-device text recognition (Windows.Media.Ocr). Nothing is
@@ -4851,9 +5348,11 @@ BfHStr(h) {
 }
 
 ; Reads the text in a rectangle of the Roblox window (client coordinates). One line per row.
-BfOcr(x, y, w, h) {
+;   words: [{t, ln, x, y, w, h}] in rectangle pixels.  px: the captured pixels (BGRA, w*4 per row).
+BfOcr(x, y, w, h, ByRef words := "", ByRef px := "") {
 	static engine := 0, ready := false, clsidPng, iidRas
 	global RobloxHwnd, SettingsFile
+	words := []
 	if (!ready)
 		{
 		ready := true
@@ -4875,21 +5374,44 @@ BfOcr(x, y, w, h) {
 		}
 	if (!engine or !RobloxHwnd or w < 20 or h < 20)
 		return ""
-	; grab the rectangle into a PNG in memory
+	; grab the rectangle into a top-down 32-bit DIB so its pixels can be read too
 	RobloxClientRect(RobloxHwnd, ox, oy)
+	VarSetCapacity(bi, 40, 0)
+	NumPut(40, bi, 0, "UInt"), NumPut(w, bi, 4, "Int"), NumPut(-h, bi, 8, "Int"), NumPut(1, bi, 12, "UShort"), NumPut(32, bi, 14, "UShort")
 	hdcS := DllCall("GetDC", "Ptr", 0, "Ptr")
 	hdcM := DllCall("CreateCompatibleDC", "Ptr", hdcS, "Ptr")
-	hbm := DllCall("CreateCompatibleBitmap", "Ptr", hdcS, "Int", w, "Int", h, "Ptr")
+	bits := 0
+	hbm := DllCall("CreateDIBSection", "Ptr", hdcM, "Ptr", &bi, "UInt", 0, "Ptr*", bits, "Ptr", 0, "UInt", 0, "Ptr")
 	old := DllCall("SelectObject", "Ptr", hdcM, "Ptr", hbm, "Ptr")
 	DllCall("BitBlt", "Ptr", hdcM, "Int", 0, "Int", 0, "Int", w, "Int", h, "Ptr", hdcS, "Int", ox + x, "Int", oy + y, "UInt", 0x00CC0020)
 	DllCall("SelectObject", "Ptr", hdcM, "Ptr", old)
 	DllCall("DeleteDC", "Ptr", hdcM)
 	DllCall("ReleaseDC", "Ptr", 0, "Ptr", hdcS)
-	pBmp := 0
-	DllCall("gdiplus\GdipCreateBitmapFromHBITMAP", "Ptr", hbm, "Ptr", 0, "Ptr*", pBmp)
-	DllCall("DeleteObject", "Ptr", hbm)
-	if (!pBmp)
+	if (!hbm or !bits)
 		return ""
+	VarSetCapacity(px, w * h * 4, 0)
+	DllCall("RtlMoveMemory", "Ptr", &px, "Ptr", bits, "UPtr", w * h * 4)
+	pSrc := 0
+	DllCall("gdiplus\GdipCreateBitmapFromScan0", "Int", w, "Int", h, "Int", w * 4, "Int", 0x22009, "Ptr", &px, "Ptr*", pSrc)   ; 32bpp RGB
+	DllCall("DeleteObject", "Ptr", hbm)
+	if (!pSrc)
+		return ""
+	; twice the size reads small text (low resolutions, small windows) far better
+	pBmp := 0
+	DllCall("gdiplus\GdipCreateBitmapFromScan0", "Int", w * 2, "Int", h * 2, "Int", 0, "Int", 0x22009, "Ptr", 0, "Ptr*", pBmp)
+	if (pBmp)
+		{
+		g := 0
+		DllCall("gdiplus\GdipGetImageGraphicsContext", "Ptr", pBmp, "Ptr*", g)
+		DllCall("gdiplus\GdipSetInterpolationMode", "Ptr", g, "Int", 7)
+		DllCall("gdiplus\GdipSetPixelOffsetMode", "Ptr", g, "Int", 4)
+		DllCall("gdiplus\GdipDrawImageRectI", "Ptr", g, "Ptr", pSrc, "Int", 0, "Int", 0, "Int", w * 2, "Int", h * 2)
+		DllCall("gdiplus\GdipDeleteGraphics", "Ptr", g)
+		DllCall("gdiplus\GdipDisposeImage", "Ptr", pSrc)
+		}
+	else
+		pBmp := pSrc
+	scale := (pBmp = pSrc) ? 1 : 2
 	pStream := 0
 	DllCall("ole32\CreateStreamOnHGlobal", "Ptr", 0, "Int", 1, "Ptr*", pStream)
 	DllCall("gdiplus\GdipSaveImageToStream", "Ptr", pBmp, "Ptr", pStream, "Ptr", &clsidPng, "Ptr", 0)
@@ -4931,15 +5453,38 @@ BfOcr(x, y, w, h) {
 							DllCall(NumGet(NumGet(lines + 0) + 7 * A_PtrSize), "Ptr", lines, "UInt*", n)   ; get_Size
 							Loop, %n%
 								{
+								lnIdx := A_Index
 								ln := 0
 								DllCall(NumGet(NumGet(lines + 0) + 6 * A_PtrSize), "Ptr", lines, "UInt", A_Index - 1, "Ptr*", ln)   ; GetAt
-								if (ln)
+								if (!ln)
+									continue
+								hs := 0
+								DllCall(NumGet(NumGet(ln + 0) + 7 * A_PtrSize), "Ptr", ln, "Ptr*", hs)   ; get_Text
+								text .= BfHStr(hs) . "`n"
+								wv := 0
+								DllCall(NumGet(NumGet(ln + 0) + 6 * A_PtrSize), "Ptr", ln, "Ptr*", wv)   ; get_Words
+								if (wv)
 									{
-									hs := 0
-									DllCall(NumGet(NumGet(ln + 0) + 7 * A_PtrSize), "Ptr", ln, "Ptr*", hs)   ; get_Text
-									text .= BfHStr(hs) . "`n"
-									ObjRelease(ln)
+									nw := 0
+									DllCall(NumGet(NumGet(wv + 0) + 7 * A_PtrSize), "Ptr", wv, "UInt*", nw)
+									Loop, %nw%
+										{
+										wd := 0
+										DllCall(NumGet(NumGet(wv + 0) + 6 * A_PtrSize), "Ptr", wv, "UInt", A_Index - 1, "Ptr*", wd)
+										if (!wd)
+											continue
+										VarSetCapacity(rc, 16, 0)
+										DllCall(NumGet(NumGet(wd + 0) + 6 * A_PtrSize), "Ptr", wd, "Ptr", &rc)   ; get_BoundingRect
+										hs := 0
+										DllCall(NumGet(NumGet(wd + 0) + 7 * A_PtrSize), "Ptr", wd, "Ptr*", hs)   ; get_Text
+										words.Push({t: BfHStr(hs), ln: lnIdx
+											, x: Round(NumGet(rc, 0, "Float") / scale), y: Round(NumGet(rc, 4, "Float") / scale)
+											, w: Round(NumGet(rc, 8, "Float") / scale), h: Round(NumGet(rc, 12, "Float") / scale)})
+										ObjRelease(wd)
+										}
+									ObjRelease(wv)
 									}
+								ObjRelease(ln)
 								}
 							ObjRelease(lines)
 							}
@@ -4956,51 +5501,182 @@ BfOcr(x, y, w, h) {
 	return text
 }
 
-; Finds rarity / mutation / fish name in OCR text. Returns false when no rarity word is seen.
-BfParseCatch(text, ByRef name, ByRef rarity, ByRef mutation) {
-	static rar := ["Divine Secret", "Legendary", "Mythical", "Uncommon", "Unusual", "Common", "Exotic", "Secret", "Limited", "Trash", "Relic", "Rare"]
-	static mut := ["Solarblaze", "Sparkling", "Electric", "Darkened", "Withered", "Abyssal", "Frozen", "Glossy", "Albino", "Mosaic", "Aurora", "Shiny", "Midas", "Royal", "Coral", "Lunar"]
-	name := "", rarity := "", mutation := ""
-	lines := StrSplit(Trim(text, "`n"), "`n")
-	hit := 0
-	for i, ln in lines
-		{
-		for j, r in rar
-			if (RegExMatch(ln, "i)\b" . r . "\b"))
-				{
-				rarity := r
-				hit := i
-				break
-				}
-		if (hit)
+; Fisch's pop-up:  "You just caught a Heavenly Flying Pufferfish at 1.7kg! (1/13)"
+;   The fish name is drawn in its rarity colour and a mutation in its own colour, so the words
+;   between "a" and "at" are split by colour: the last word's colour is the name's.
+;   Returns false when no catch line is found. col = the name's colour (0xRRGGBB) or -1.
+BfParseCatch(text, words, ByRef px, pw, ph, ByRef name, ByRef mutation, ByRef weight, ByRef col, ByRef rarity := "", ByRef mutCol := "") {
+	name := "", mutation := "", weight := "", col := -1, rarity := "", mutCol := -1
+	; the line that says "caught"
+	ci := 0
+	for i, wd in words
+		if (RegExMatch(Trim(wd.t, ".,!:"), "i)^ca[a-z]?[gq]h?[tf]$"))
+			{
+			ci := i
 			break
-		}
-	if (!hit)
+			}
+	if (!ci)
 		return false
-	for j, m in mut
-		if (RegExMatch(text, "i)\b" . m . "\b"))
-			{
-			mutation := m
-			break
-			}
-	; the fish name: what is left on the rarity line, else the line above, else below
-	for k, idx in [hit, hit - 1, hit + 1]
+	ln := words[ci].ln
+	s := ci + 1
+	if (s <= words.MaxIndex() and words[s].ln = ln and RegExMatch(words[s].t, "i)^an?$"))
+		s++
+	parts := []
+	lineText := ""
+	for i, wd in words
+		if (wd.ln = ln)
+			lineText .= wd.t . " "
+	i := s
+	while (i <= words.MaxIndex() and words[i].ln = ln)
 		{
-		if (idx < 1 or idx > lines.MaxIndex())
-			continue
-		c := lines[idx]
-		c := RegExReplace(c, "i)\b(" . rarity . (mutation != "" ? "|" . mutation : "") . "|you|caught|a|an|the|new|kg|lbs?)\b", " ")
-		c := RegExReplace(c, "[0-9.,:%!\[\]\(\)\-+/|]", " ")
-		c := Trim(RegExReplace(c, "\s+", " "))
-		if (StrLen(c) >= 3 and StrLen(c) <= 32)
-			{
-			name := c
+		t := words[i].t
+		if (RegExMatch(t, "i)^at$") or RegExMatch(t, "^[0-9(]"))
 			break
+		t := Trim(t, "!.,:;""'")
+		if (t != "")
+			parts.Push(words[i])
+		i++
+		}
+	if (RegExMatch(lineText, "i)\bat\s+([0-9][0-9.,]*)\s*(kg|g|lbs?)\b", m))
+		{
+		weight := StrReplace(m1, ",")
+		if (m2 = "g")
+			weight := Round(weight / 1000, 3)
+		}
+	if (!parts.MaxIndex())
+		return false
+	; colours: line background from the strips above and below the text
+	lx := 99999, ly := 99999, lr := 0, lb := 0
+	for i, wd in words
+		if (wd.ln = ln)
+			{
+			lx := Min(lx, wd.x), ly := Min(ly, wd.y), lr := Max(lr, wd.x + wd.w), lb := Max(lb, wd.y + wd.h)
+			}
+	bg := BfBgBins(px, pw, ph, lx, ly, lr, lb)
+	cols := []
+	for i, wd in parts
+		cols.Push(BfWordColour(px, pw, ph, wd.x, wd.y, wd.w, wd.h, bg))
+	nLast := parts.MaxIndex()
+	col := cols[nLast]
+	first := nLast
+	if (col >= 0)
+		{
+		while (first > 1 and cols[first - 1] >= 0 and BfColDist(cols[first - 1], col) <= 90)
+			first--
+		}
+	else
+		first := 1
+	; the fish and mutation lists settle the split and fix misread letters
+	texts := []
+	for i, wd in parts
+		texts.Push(Trim(wd.t, "!.,:;""'"))
+	BfResolveCatch(texts, first, name, mutation, rarity, mutCol)
+	if (mutCol < 0 and mutation != "" and first > 1 and cols[1] >= 0)
+		mutCol := cols[1]
+	return (name != "")
+}
+
+BfColDist(a, b) {
+	return Abs((a >> 16 & 255) - (b >> 16 & 255)) + Abs((a >> 8 & 255) - (b >> 8 & 255)) + Abs((a & 255) - (b & 255))
+}
+
+; colour bins (r>>4, g>>4, b>>4) that cover at least 10 % of the strips above and below a text line
+BfBgBins(ByRef px, pw, ph, x0, y0, x1, y1) {
+	h := Max(y1 - y0, 6)
+	cnt := {}, n := 0
+	Loop, 2
+		{
+		ya := (A_Index = 1) ? y0 - h : y1 + 3
+		yb := (A_Index = 1) ? y0 - 3 : y1 + h
+		y := Max(ya, 0)
+		while (y < Min(yb, ph))
+			{
+			x := Max(x0, 0)
+			while (x < Min(x1, pw))
+				{
+				c := NumGet(px, (y * pw + x) * 4, "UInt")
+				k := ((c >> 20) & 15) << 8 | ((c >> 12) & 15) << 4 | ((c >> 4) & 15)
+				cnt[k] := cnt.HasKey(k) ? cnt[k] + 1 : 1
+				n++
+				x += 3
+				}
+			y += 2
 			}
 		}
-	StringUpper, f, rarity, T
-	rarity := f
-	return true
+	out := []
+	for k, v in cnt
+		if (v * 10 >= n)
+			out.Push(k)
+	return out
+}
+
+; The fill colour of one word: the most common colour among bright pixels next to the dark glyph
+;   outline, leaving out the background. Returns 0xRRGGBB or -1.
+BfWordColour(ByRef px, pw, ph, x, y, w, h, bg) {
+	x0 := Max(x, 2), y0 := Max(y, 2), x1 := Min(x + w, pw - 2), y1 := Min(y + h, ph - 2)
+	if (x1 - x0 < 3 or y1 - y0 < 3)
+		return -1
+	hist := {}
+	yy := y0
+	while (yy < y1)
+		{
+		xx := x0
+		while (xx < x1)
+			{
+			c := NumGet(px, (yy * pw + xx) * 4, "UInt")
+			r := (c >> 16) & 255, g := (c >> 8) & 255, b := c & 255
+			if ((r * 299 + g * 587 + b * 114) // 1000 >= 80)
+				{
+				k := (r >> 4) << 8 | (g >> 4) << 4 | (b >> 4)
+				isBg := false
+				for i, bk in bg
+					if (Abs((k >> 8) - (bk >> 8)) <= 1 and Abs((k >> 4 & 15) - (bk >> 4 & 15)) <= 1 and Abs((k & 15) - (bk & 15)) <= 1)
+						{
+						isBg := true
+						break
+						}
+				if (!isBg and BfNearDark(px, pw, xx, yy))
+					hist[k] := hist.HasKey(k) ? hist[k] + 1 : 1
+				}
+			xx++
+			}
+		yy++
+		}
+	best := -1, bn := 0
+	for k, v in hist
+		if (v > bn)
+			best := k, bn := v
+	if (best < 0 or bn < 8)
+		return -1
+	; average the real pixels in and next to the winning bin
+	sr := 0, sg := 0, sb := 0, sn := 0
+	yy := y0
+	while (yy < y1)
+		{
+		xx := x0
+		while (xx < x1)
+			{
+			c := NumGet(px, (yy * pw + xx) * 4, "UInt")
+			r := (c >> 16) & 255, g := (c >> 8) & 255, b := c & 255
+			if (Abs((r >> 4) - (best >> 8)) <= 1 and Abs((g >> 4) - (best >> 4 & 15)) <= 1 and Abs((b >> 4) - (best & 15)) <= 1
+				and (r * 299 + g * 587 + b * 114) // 1000 >= 80)
+				sr += r, sg += g, sb += b, sn++
+			xx++
+			}
+		yy++
+		}
+	return sn ? ((sr // sn) << 16 | (sg // sn) << 8 | (sb // sn)) : -1
+}
+
+BfNearDark(ByRef px, pw, x, y) {
+	for i, d in [-2, 0, 2]
+		for j, e in [-2, 0, 2]
+			{
+			c := NumGet(px, ((y + e) * pw + x + d) * 4, "UInt")
+			if ((((c >> 16) & 255) * 299 + ((c >> 8) & 255) * 587 + (c & 255) * 114) // 1000 < 60)
+				return true
+			}
+	return false
 }
 
 ; runs ~0.7 s after a catch: read the pop-up, finish the catch card and write the CSV row
@@ -5009,27 +5685,50 @@ if (!IsObject(BfPendingCard))
 	return
 BfPC := BfPendingCard
 BfPendingCard := ""
-BfName := "", BfRarity := "", BfMut := ""
+BfName := "", BfMut := "", BfKg := "", BfCol := -1, BfRar := "", BfMutCol := -1
 if (BfOcrOn and !MgInPlay and RobloxHwnd and WinActive("ahk_id " . RobloxHwnd))
 	{
 	; safety net: if BlueFisch dies inside OCR, the next start turns OCR off
 	IniWrite, 1, %SettingsFile%, GUI, OcrInProgress
 	RobloxClientRect(RobloxHwnd, BfOx, BfOy, BfOw, BfOh)
-	BfOcrText := BfOcr(Round(BfOw * 0.22), Round(BfOh * 0.12), Round(BfOw * 0.56), Round(BfOh * 0.76))
-	IniWrite, 0, %SettingsFile%, GUI, OcrInProgress
+	BfOcrW := Round(BfOw * 0.6), BfOcrH := Round(BfOh * 0.2)
+	BfOcrText := BfOcr(Round(BfOw * 0.2), Round(BfOh * 0.7), BfOcrW, BfOcrH, BfOcrWords, BfOcrPx)
 	if (BfOcrText != "")
 		BfLog("OCR: " . SubStr(StrReplace(BfOcrText, "`n", " | "), 1, 160))
-	if (BfParseCatch(BfOcrText, BfName, BfRarity, BfMut))
+	BfOcrOk := BfParseCatch(BfOcrText, BfOcrWords, BfOcrPx, BfOcrW, BfOcrH, BfName, BfMut, BfKg, BfCol, BfRar, BfMutCol)
+	IniWrite, 0, %SettingsFile%, GUI, OcrInProgress
+	VarSetCapacity(BfOcrPx, 0)
+	if (BfOcrOk)
 		{
-		BfPC.text := "You caught " . Format("{:U}", BfRarity) . " " . (BfMut != "" ? BfMut . " " : "") . (BfName != "" ? BfName : "fish")
-		BfPC.col := BfMutationColour(BfMut) ? BfMutationColour(BfMut) : BfRarityColour(BfRarity)
-		if BfRarity in Legendary,Mythical,Exotic,Secret,Relic,Limited,Divine Secret
+		; the list's rarity colour when there is one, else the colour seen on screen
+		BfNameCol := BfRarCol.HasKey(BfKey(BfRar)) ? BfRarCol[BfKey(BfRar)] : BfCol
+		BfPC.text := "You caught " . (BfRar != "" ? Format("{:U}", BfRar) . " " : "") . (BfMut != "" ? BfMut . " " : "") . BfName . (BfKg != "" ? "  ·  " . BfKg . " kg" : "")
+		BfPC.col := (BfNameCol >= 0) ? 0xFF000000 | BfReadable(BfNameCol) : 0
+		BfPC.segs := [{t: "You caught", c: PnlTh.sub, b: 0}]
+		if (BfRar != "")
+			BfPC.segs.Push({t: Format("{:U}", BfRar), c: BfPC.col ? BfPC.col : PnlTh.text, b: 1})
+		if (BfMut != "")
+			BfPC.segs.Push({t: BfMut, c: (BfMutCol >= 0) ? BfReadable(BfMutCol) : PnlTh.text, b: 1})
+		BfPC.segs.Push({t: BfName, c: BfPC.col ? BfPC.col : PnlTh.text, b: 1})
+		if (BfKg != "")
+			BfPC.segs.Push({t: "· " . BfKg . " kg", c: PnlTh.muted, b: 0})
+		BfLog("Catch: " . BfPC.text . (BfCol >= 0 ? Format("  (colour #{:06X})", BfCol) : ""))
+		if (BfRar = "Legendary" or BfRar = "Mythical" or BfRar = "Exotic" or BfRar = "Secret" or BfRar = "Divine Secret" or BfRar = "Relic" or BfRar = "Limited")
 			BfToast(BfPC.text . "!", "ok", 5000)
 		PnlKick()
+		BfAlertCheck(BfName, BfMut, BfRar, BfKg, BfPC.text, BfNameCol)
 		}
 	}
-BfWriteCatchCsv(BfPC, BfName, BfRarity, BfMut)
+BfWriteCatchCsv(BfPC, BfName, BfMut, BfKg, BfCol, BfRar)
 return
+
+; very dark name colours are lifted a little so they stay readable on the panel
+BfReadable(c) {
+	r := (c >> 16) & 255, g := (c >> 8) & 255, b := c & 255
+	if ((r * 299 + g * 587 + b * 114) // 1000 < 110)
+		r := r + (255 - r) * 2 // 5, g := g + (255 - g) * 2 // 5, b := b + (255 - b) * 2 // 5
+	return r << 16 | g << 8 | b
+}
 
 ;----------------------------------------------------------------------------------------------------
 
@@ -5821,6 +6520,8 @@ if BfStopMin is not integer
 if BfStopCatches is not integer
 	BfStopCatches := 0
 BfVersionLoad()
+BfDataLoad()
+BfAlertsLoad()
 BfUpdateReady := false
 IniRead, BfAutoCalibOn, %SettingsFile%, GUI, AutoCalibrate, 1
 IniRead, BfTuneOn, %SettingsFile%, GUI, SelfTune, 1
@@ -18401,7 +19102,7 @@ Gui, Font, s8 Norm c%ColorMuted%, Segoe UI
 Gui, Add, Text, x%CX% y780 w%TXW% h20 HwndhL, %PanelToggleKey% hides or shows the panel  ·  %ReportKey% saves a problem report (both in Roblox).
 GeneralCtrls.Push(hL)
 
-hC := AddPanel(CARDX, 820, CARDW, 202)
+hC := AddPanel(CARDX, 820, CARDW, 222)
 GeneralCtrls.Push(hC)
 Gui, Font, s8 Bold c%ColorMuted%, Segoe UI
 Gui, Add, Text, x%CX% y830 w%TXW% h16 HwndhL, SESSION & LOOK
@@ -18429,17 +19130,21 @@ Gui, Add, Text, x%CX% y932 w170 h26 Center +0x100 +0x200 gWizOpen HwndhC, ✨  S
 GeneralCtrls.Push(hC)
 SpecialBrushes[hC] := {brush: hBrushBorder, text: ColorAccentBGR}
 RoundCtrl(hC, 170, 26, 7)
+Gui, Add, Text, x384 y932 w170 h26 Center +0x100 +0x200 gAlOpen HwndhC, 🔔  Catch alerts
+GeneralCtrls.Push(hC)
+SpecialBrushes[hC] := {brush: hBrushBorder, text: ColorAccentBGR}
+RoundCtrl(hC, 170, 26, 7)
 Gui, Font, s9 c%ColorText%, Segoe UI
 stChk := BfTuneOn ? "Checked" : ""
 Gui, Add, CheckBox, x%CX% y966 w420 h20 c%ColorText% vBfTuneOn %stChk% gSessionSettingChanged HwndhC, Self-tune the steering for each rod (Precision / Lines)
 GeneralCtrls.Push(hC)
 IconTips[hC] := "Each rod is recognised by its bar width and gets its own`nKp, Kd and Stopping Distance, saved in Documents\BlueFisch\Tuning.ini.`nEach fight is scored by how long the fish stays in the bar;`nsmall changes are kept only when they do better.`nTray menu > Reset learned tuning starts over."
 ocChk := BfOcrOn ? "Checked" : ""
-Gui, Add, CheckBox, x%CX% y990 w420 h20 c%ColorText% vBfOcrOn %ocChk% gSessionSettingChanged HwndhC, Read catch pop-ups (fish name, rarity, mutation)
+Gui, Add, CheckBox, x%CX% y990 w420 h20 c%ColorText% vBfOcrOn %ocChk% gSessionSettingChanged HwndhC, Read catch pop-ups (fish, rarity, mutation, weight)
 GeneralCtrls.Push(hC)
 IconTips[hC] := "Uses Windows' built-in text recognition, on this PC only,`nonce after each catch, for the catch log and catches.csv."
 Gui, Font, s8 Norm c%ColorMuted%, Segoe UI
-Gui, Add, Text, x382 y936 w340 h20 HwndhL, Catches are logged to Documents\BlueFisch\Logs\catches.csv
+Gui, Add, Text, x%CX% y1014 w%TXW% h20 HwndhL, Catches are logged to Documents\BlueFisch\Logs\catches.csv
 GeneralCtrls.Push(hL)
 Gui, Font, s9 Norm c%ColorMuted%, Segoe UI
 return
@@ -20743,6 +21448,10 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.4", ["Catch pop-ups are read properly: mutation, fish, weight, and the colours they are drawn in"
+	, "mutations.txt and fish.txt (kept up to date by the launcher) fix misread letters and give the real rarity"
+	, "Catch cards show rarity, mutation and fish each in their own colour"
+	, "Catch alerts (General tab or tray): any mutation / fish / rarity, a minimum weight, then a toast, sound, Windows notification, Discord message or stop"]])
 VersionNotes.Push(["BlueFisch 1.3", ["Self-tuning: each rod (recognised by its bar width) gets its own steering values that improve fight by fight"
 	, "A new rod also relearns the minigame colours"
 	, "Reads catch pop-ups with Windows' built-in text recognition: fish name, rarity and mutation in the catch log"
