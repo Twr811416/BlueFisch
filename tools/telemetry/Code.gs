@@ -185,8 +185,10 @@ function buildDashboard(db, calc) {
     db.getRange(row, col).setValue(title).setFontSize(11).setFontWeight('bold').setFontColor(ACCENT);
     db.getRange(row + 1, col).setFormula('=IFERROR(' + formula + ', {"' + headers.join('", "') + '"})');
     const r = db.getRange(row + 1, col, rows + 1, headers.length);
-    const band = r.applyRowBanding(SpreadsheetApp.BandingTheme.BLUE, true, false);
-    band.setHeaderRowColor(HEADC).setFirstRowColor(CARD2).setSecondRowColor(CARD);
+    // alternate the row colours by hand: Sheets' own banding refuses tables placed side by side
+    const colours = [];
+    for (let i = 0; i <= rows; i++) colours.push(new Array(headers.length).fill(i === 0 ? HEADC : (i % 2 ? CARD2 : CARD)));
+    r.setBackgrounds(colours);
     db.getRange(row + 1, col, 1, headers.length).setFontWeight('bold').setFontColor('#ffffff').setFontSize(9);
     r.setBorder(null, null, true, null, null, null, LINE, SpreadsheetApp.BorderStyle.SOLID);
     (fmts || []).forEach(([c, f]) => db.getRange(row + 2, col + c, rows, 1).setNumberFormat(f).setHorizontalAlignment('right'));
