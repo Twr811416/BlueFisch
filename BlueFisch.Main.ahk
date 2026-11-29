@@ -508,6 +508,7 @@ Menu, Tray, Add, Save problem report, BfMakeReport
 Menu, Tray, Add, Setup wizard, WizOpen
 Menu, Tray, Add, Catch alerts, AlOpen
 Menu, Tray, Add, Reset learned tuning, BfTuneReset
+Menu, Tray, Add, Test background mode, BgTest
 Menu, Tray, Click, 1
 
 gosub, BuildGui
@@ -8183,6 +8184,113 @@ BfUncount(pc) {
 		SetTimer, BfStopFromTimer, -10
 		}
 }
+
+; ---- Background mode test ----------------------------------------------------------------------
+;   Can this PC run BlueFisch with Roblox behind other windows? Two questions, tried and recorded:
+;   1. Seeing: PrintWindow with PW_RENDERFULLCONTENT asks Roblox to draw itself into memory even
+;      when covered (works for many DirectX windows on Windows 8.1+, black on some).
+;   2. Input: the rod key and a cast click posted straight to Roblox's window, first plainly, then
+;      with Roblox told it is the active window (WM_ACTIVATE / WM_SETFOCUS), as background tools do.
+;   A picture is saved before and after each step (Logs\BgTest), so the result can be checked.
+BgShot(hwnd, file) {
+	VarSetCapacity(rc, 16, 0)
+	DllCall("GetClientRect", "Ptr", hwnd, "Ptr", &rc)
+	w := NumGet(rc, 8, "Int"), h := NumGet(rc, 12, "Int")
+	if (w < 50 or h < 50)
+		return -1
+	VarSetCapacity(bi, 40, 0)
+	NumPut(40, bi, 0, "UInt"), NumPut(w, bi, 4, "Int"), NumPut(-h, bi, 8, "Int"), NumPut(1, bi, 12, "UShort"), NumPut(32, bi, 14, "UShort")
+	hdcS := DllCall("GetDC", "Ptr", 0, "Ptr")
+	hdc := DllCall("CreateCompatibleDC", "Ptr", hdcS, "Ptr")
+	DllCall("ReleaseDC", "Ptr", 0, "Ptr", hdcS)
+	bits := 0
+	hbm := DllCall("CreateDIBSection", "Ptr", hdc, "Ptr", &bi, "UInt", 0, "Ptr*", bits, "Ptr", 0, "UInt", 0, "Ptr")
+	old := DllCall("SelectObject", "Ptr", hdc, "Ptr", hbm, "Ptr")
+	ok := DllCall("PrintWindow", "Ptr", hwnd, "Ptr", hdc, "UInt", 3)   ; client area + full content
+	; how bright is it (all black = this PC cannot see Roblox in the background)
+	sum := 0, n := 0
+	Loop, 400
+		{
+		Random, px, 0, w * h - 1
+		v := NumGet(bits + 0, px * 4, "UInt")
+		sum += ((v & 255) + ((v >> 8) & 255) + ((v >> 16) & 255)) / 3, n++
+		}
+	BfSavePng(bits, w, h, file)
+	DllCall("SelectObject", "Ptr", hdc, "Ptr", old)
+	DllCall("DeleteObject", "Ptr", hbm)
+	DllCall("DeleteDC", "Ptr", hdc)
+	return ok ? Round(sum / n) : -2
+}
+
+BgPostKey(hwnd, key) {
+	vk := GetKeyVK(key), sc := GetKeySC(key)
+	PostMessage, 0x100, %vk%, % (sc << 16) | 1, , ahk_id %hwnd%
+	Sleep, 80
+	PostMessage, 0x101, %vk%, % (sc << 16) | 0xC0000001, , ahk_id %hwnd%
+}
+
+BgPostClick(hwnd, holdMs) {
+	VarSetCapacity(rc, 16, 0)
+	DllCall("GetClientRect", "Ptr", hwnd, "Ptr", &rc)
+	x := NumGet(rc, 8, "Int") // 2, y := NumGet(rc, 12, "Int") // 2
+	lp := (y << 16) | (x & 0xFFFF)
+	PostMessage, 0x200, 0, %lp%, , ahk_id %hwnd%
+	Sleep, 30
+	PostMessage, 0x201, 1, %lp%, , ahk_id %hwnd%
+	Sleep, %holdMs%
+	PostMessage, 0x202, 0, %lp%, , ahk_id %hwnd%
+}
+
+BgTest:
+if (MacroRunning)
+	{
+	MsgBox, 0x40030, BlueFisch, Stop the macro first (F1), then run the test again.
+	return
+	}
+gosub, ResolveRoblox
+if (!RobloxHwnd)
+	{
+	MsgBox, 0x40030, BlueFisch, Open Roblox first (in Fisch, standing somewhere you can cast), then run the test again.
+	return
+	}
+MsgBox, 0x40021, BlueFisch - background test, % "This tests whether BlueFisch can work with Roblox behind other windows.`n`n"
+	. "1. Stand somewhere you can cast, with your rod NOT in your hand.`n"
+	. "2. Press OK, then within 5 seconds click on another window so it covers Roblox (do NOT minimise Roblox).`n"
+	. "3. Wait about 15 seconds. BlueFisch will press your rod key (" . RodSlotKey . ") and try a cast, twice, and save pictures.`n"
+	. "4. Look at Roblox afterwards: is the rod in your hand? Was a cast made? A folder opens with the pictures - send it and your answer."
+IfMsgBox, Cancel
+	return
+BgDir := DataDir . "\Logs\BgTest"
+FileRemoveDir, %BgDir%, 1
+FileCreateDir, %BgDir%
+Sleep, 5000
+BgFront := WinActive("ahk_id " . RobloxHwnd) ? "Roblox was STILL IN FRONT (the test needs it behind another window)" : "Roblox was behind another window"
+BgRes := []
+BgRes.Push("0 before: brightness " . BgShot(RobloxHwnd, BgDir . "\0-before.png"))
+BgPostKey(RobloxHwnd, RodSlotKey)
+Sleep, 1500
+BgRes.Push("1 rod key, plain: brightness " . BgShot(RobloxHwnd, BgDir . "\1-after-key.png"))
+BgPostClick(RobloxHwnd, 700)
+Sleep, 1500
+BgRes.Push("2 cast click, plain: brightness " . BgShot(RobloxHwnd, BgDir . "\2-after-click.png"))
+; the same again with Roblox told it is the active window
+SendMessage, 0x0006, 1, 0, , ahk_id %RobloxHwnd%   ; WM_ACTIVATE (WA_ACTIVE)
+SendMessage, 0x0007, 0, 0, , ahk_id %RobloxHwnd%   ; WM_SETFOCUS
+BgPostKey(RobloxHwnd, RodSlotKey)
+Sleep, 1500
+BgRes.Push("3 rod key, activated: brightness " . BgShot(RobloxHwnd, BgDir . "\3-after-key-activated.png"))
+SendMessage, 0x0006, 1, 0, , ahk_id %RobloxHwnd%
+BgPostClick(RobloxHwnd, 700)
+Sleep, 1500
+BgRes.Push("4 cast click, activated: brightness " . BgShot(RobloxHwnd, BgDir . "\4-after-click-activated.png"))
+BgTxt := "Background test " . A_Now . "`r`n" . BgFront . "`r`n(brightness -2 = PrintWindow failed, about 0 = black picture)`r`n"
+for BgI, BgL in BgRes
+	BgTxt .= BgL . "`r`n"
+FileAppend, %BgTxt%, %BgDir%\result.txt, UTF-8
+BfLog("Background test: " . StrReplace(BgTxt, "`r`n", " | "))
+Run, explore "%BgDir%"
+MsgBox, 0x40040, BlueFisch - background test, % "Done.`n`n" . BgTxt . "`nNow look at Roblox: is the rod in your hand, and was a cast made (and after which step, if you saw it)? Send the folder that just opened and your answer."
+return
 
 BfStopFromTimer:
 if (MacroRunning)
@@ -24796,6 +24904,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.9.9", ["Tray menu > Test background mode: checks whether this PC can see and control Roblox while it is behind other windows (the first step towards running BlueFisch alt-tabbed)"]])
 VersionNotes.Push(["BlueFisch 1.9.8", ["Bellona's Waraxe: the dividing line between the two bars follows them instead of sitting fixed in the middle, so a bar that crosses the middle is no longer cut in half and lost"]])
 VersionNotes.Push(["BlueFisch 1.9.7", ["Bellona's Waraxe: the bar's own border is no longer taken for the fish (the right bar chased its own edge across the screen)"]])
 VersionNotes.Push(["BlueFisch 1.9.6", ["Fixes 1.9.4 and 1.9.5 not starting (Else with no matching If in the Bellona steering)"]])
