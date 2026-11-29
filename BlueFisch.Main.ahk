@@ -11169,10 +11169,13 @@ NoteOriginX := Round(FishBarLeft)
 NoteOriginY := NoteTop
 if (SpecialRod = "Pinions Aria")
 	{
+	; notes fall from near the top of the screen: the shake area starts 25 % down by default, so
+	;   a note was only seen after falling through a quarter of the screen. The search starts 6 %
+	;   down instead (just under Roblox's top bar and the Shop / Menu buttons).
 	nrx := Round(ClickShakeLeft)
 	nrw := Round(ClickShakeRight - ClickShakeLeft)
-	nry := Round(ClickShakeTop)
-	nrh := Round(ClickShakeBottom - ClickShakeTop)
+	nry := Round(Min(ClickShakeTop, WindowHeight * 0.06))
+	nrh := Round(ClickShakeBottom - nry)
 	if (nry + nrh > Round(FishBarTop))
 		nrh := Round(FishBarTop) - nry
 	if (nrw >= 20 and nrh >= 40)
@@ -24918,6 +24921,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.0.1", ["Pinions Aria: notes are seen as soon as they appear near the top of the screen - the note search used the shake area, which starts 25 % down, so every note had already fallen a quarter of the screen"]])
 VersionNotes.Push(["BlueFisch 2.0.0", ["Fight recordings mark any moment the fight loop stood still for over 0.4 s, and what was busy then (a 1.3 s freeze was seen in a Pinions fight)"
 	, "Sending a lost fight is much faster (the text is prepared with built-in replaces instead of letter by letter)"]])
 VersionNotes.Push(["BlueFisch 1.9.9", ["Tray menu > Test background mode: checks whether this PC can see and control Roblox while it is behind other windows (the first step towards running BlueFisch alt-tabbed)"]])
