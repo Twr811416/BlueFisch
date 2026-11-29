@@ -14,11 +14,15 @@ def strip_comment(l):
         out.append(c);i+=1
     return ''.join(out)
 def scan(expr):
-    errs=[];i=0;st=[];n=len(expr)
+    errs=[];i=0;st=[];n=len(expr);last=-1
     pairs={')':'(',']':'[','}':'{'}
     while i<n:
         c=expr[i]
         if c=='"':
+            gap=expr[last:i] if last>=0 else ''
+            # a quote inside a string that was not doubled: the text after it reads as bare words
+            if re.match(r'^\s*(?:[A-Za-z]+\s+){2,}[A-Za-z]+\s*$',gap) and not re.search(r'\b(and|or|not|in|is|contains|between)\b',gap,re.I):
+                errs.append('words between two strings (an undoubled quote?)')
             j=i+1
             while True:
                 if j>=n: errs.append('unterminated string');return errs
@@ -26,7 +30,7 @@ def scan(expr):
                     if j+1<n and expr[j+1]=='"': j+=2;continue
                     break
                 j+=1
-            i=j+1;continue
+            i=j+1;last=i;continue
         if c=='\\': errs.append('backslash outside a string')
         if c=="'": errs.append("' outside a string")
         if c in '([{': st.append(c)
