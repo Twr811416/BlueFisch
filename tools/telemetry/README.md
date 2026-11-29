@@ -14,7 +14,7 @@ counts; Windows version, screen size, DPI, Roblox window size; control mode, spe
 pop-up reading, self-tune, theme. Plus a random install ID and, if the player typed one, a nickname.
 
 No Roblox name, screenshots, files, chat or IP address. Each player can see the last report in
-`Documents\BlueFisch\Logs\telemetry-last.json` and switch it off in **General > Community stats**.
+`Documents\BlueFisch\Logs\telemetry-last.json` and switch it off in **General > Help improve BlueFisch**.
 
 ## Setting it up (about 5 minutes, free)
 

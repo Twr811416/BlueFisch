@@ -8102,14 +8102,14 @@ if (!ReadThisAccepted or MacroRunning)
 	SetTimer, BfTelAsk, -60000
 	return
 	}
-MsgBox, 0x40024, BlueFisch - community stats, % "Help 816 improve BlueFisch?`n`nWhile you fish, BlueFisch can send a small anonymous report every 30 minutes and when you stop:`n`n"
+MsgBox, 0x40024, BlueFisch - help improve the program, % "Help improve BlueFisch?`n`nWhile you fish, BlueFisch can send a small anonymous report every 30 minutes and when you stop:`n`n"
 	. "•  version, minutes fished, catches per method`n"
 	. "•  per rod: name, enchantments, fights, time on the fish, how fights ended`n"
 	. "•  problems: stuck resets, pop-ups or rods it could not read, fish names missing from its list`n"
 	. "•  screen size, DPI, Windows version and the main settings`n`n"
 	. "No Roblox name, screenshots, files or chat. A random ID stands in for you; a nickname is optional.`n"
 	. "The last report is saved in Documents\BlueFisch\Logs\telemetry-last.json.`n`n"
-	. "You can change this any time in General > Community stats."
+	. "You can change this any time in General > Help improve BlueFisch."
 IfMsgBox, Yes
 	BfTelOn := 1
 else
@@ -8134,7 +8134,7 @@ BfTelLast := DataDir . "\Logs\telemetry-last.json"
 if (FileExist(BfTelLast))
 	Run, notepad.exe "%BfTelLast%"
 else
-	MsgBox, 0x40040, BlueFisch - community stats, Nothing has been sent from this PC yet.`n`nWhen it is on, each report holds: version, minutes, catches per method, per rod (name, enchantments, fights, time on the fish, how fights ended), counted problems, fish names missing from the list, screen size, DPI, Windows version and the main settings.`n`nThe last one sent is kept in Documents\BlueFisch\Logs\telemetry-last.json.
+	MsgBox, 0x40040, BlueFisch - help improve the program, Nothing has been sent from this PC yet.`n`nWhen it is on, each report holds: version, minutes, catches per method, per rod (name, enchantments, fights, time on the fish, how fights ended), counted problems, fish names missing from the list, screen size, DPI, Windows version and the main settings.`n`nThe last one sent is kept in Documents\BlueFisch\Logs\telemetry-last.json.
 return
 
 BfTuneKey() {
@@ -21895,12 +21895,12 @@ GeneralCtrls.Push(hL)
 hC := AddPanel(CARDX, 1052, CARDW, 116)
 GeneralCtrls.Push(hC)
 Gui, Font, s8 Bold c%ColorMuted%, Segoe UI
-Gui, Add, Text, x%CX% y1062 w%TXW% h16 HwndhL, COMMUNITY STATS
+Gui, Add, Text, x%CX% y1062 w%TXW% h16 HwndhL, HELP IMPROVE BLUEFISCH
 GeneralCtrls.Push(hL)
 Gui, Font, s9 Norm c%ColorText%, Segoe UI
 tlChk := (BfTelOn = 1) ? "Checked" : ""
 tlDis := (BfTelUrl = "") ? "Disabled" : ""
-Gui, Add, CheckBox, x%CX% y1084 w420 h20 c%ColorText% vBfTelChk %tlChk% %tlDis% gBfTelChanged HwndhBfTelChk, % "Send anonymous stats to 816 (rods, catches, problems)" . (BfTelUrl = "" ? "  -  not active yet" : "")
+Gui, Add, CheckBox, x%CX% y1084 w420 h20 c%ColorText% vBfTelChk %tlChk% %tlDis% gBfTelChanged HwndhBfTelChk, % "Send anonymised rod data to improve the program" . (BfTelUrl = "" ? "  (coming soon)" : "")
 GeneralCtrls.Push(hBfTelChk)
 IconTips[hBfTelChk] := "Every 30 minutes of fishing and when you stop, a small report:`nversion, minutes, catches, per rod how fights went, counted problems,`nfish names missing from the list, screen size and the main settings.`n`nNo Roblox name, screenshots, files or chat. A random ID stands in for you."
 Gui, Font, s9 Norm c%ColorMuted%, Segoe UI
@@ -21909,7 +21909,7 @@ GeneralCtrls.Push(hL)
 Gui, Add, Edit, x%IX% y1110 w%IW% h20 vBfTelNickIn gBfTelChanged Limit24 HwndhC, %BfTelNick%
 GeneralCtrls.Push(hC)
 ThemedCtrls.Push(hC)
-IconTips[hC] := "Shown to 816 next to your stats. Leave empty to stay anonymous."
+IconTips[hC] := "Shown with your data so the developer can tell it is you.`nLeave empty to stay anonymous."
 Gui, Font, s9 Bold c%ColorAccent%, Segoe UI
 Gui, Add, Text, x%CX% y1136 w170 h24 Center +0x100 +0x200 gBfTelShow HwndhC, 🔍  What gets sent
 GeneralCtrls.Push(hC)
@@ -24254,6 +24254,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.8.1", ["Clearer wording: General > Help improve BlueFisch, "Send anonymised rod data to improve the program""]])
 VersionNotes.Push(["BlueFisch 1.8.0", ["Community stats (opt-in, asked once): anonymous reports to 816 every 30 minutes of fishing and on stop - rods used, how fights end, time on the fish, problems, fish names missing from the list"
 	, "General > Community stats: switch it on or off, an optional nickname, and What gets sent (opens the last report)"
 	, "Nothing is sent until 816 switches the receiver on, and never without your yes"]])
