@@ -14363,7 +14363,9 @@ BellonaScan() {
 				else if (cs >= 0)
 					{
 					ce := i - 1
-					if (ce - cs <= wcap)
+					; the bar's own border is a dark narrow stripe too: one touching an edge
+					;   (within 2 columns, 8 px) is the border, not the fish (it was chased)
+					if (ce - cs <= wcap and cs > bestS + 2 and ce < bestE - 2)
 						{
 						cm := (pref[ce+1] - pref[cs]) / (ce - cs + 1)
 						if (cm < fbest)
@@ -24789,6 +24791,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.9.7", ["Bellona's Waraxe: the bar's own border is no longer taken for the fish (the right bar chased its own edge across the screen)"]])
 VersionNotes.Push(["BlueFisch 1.9.6", ["Fixes 1.9.4 and 1.9.5 not starting (Else with no matching If in the Bellona steering)"]])
 VersionNotes.Push(["BlueFisch 1.9.5", ["Bellona's Waraxe: the on-screen bar shows two tracks, each with its own bar and fish, instead of one long bar"]])
 VersionNotes.Push(["BlueFisch 1.9.4", ["Bellona's Waraxe: much less wobble - each bar is held still while the fish is in the middle half of it, single-frame misreads of the fish are ignored, and a bar touching the middle of the screen no longer reads wider than it is"]])
