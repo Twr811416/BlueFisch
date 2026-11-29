@@ -4526,7 +4526,7 @@ BfCastGradeRead() {
 		{
 		; the grade can come up a moment later than the first look
 		if (i = 2)
-			Sleep, 250
+			Sleep, 120
 		BfOcr(Round(ow * 0.34), Round(oh * 0.26), Round(ow * 0.32), Round(oh * 0.26), words, px, md)
 		for j, wd in words
 			{
@@ -4574,8 +4574,6 @@ BfCastGradeLearn(g, dirUsed) {
 	IniRead, gn, %f%, %key%, Graded, 0
 	IniWrite, % gn + 1, %f%, %key%, Graded
 	IniWrite, % (BfRodName != "" ? BfRodName : "Any rod") . " - Perfect cast", %f%, %key%, Name
-	if (IsObject(BfTel))
-		BfTelIssue("cast_" . Format("{:L}", g))
 	BfLog("Perfect cast graded " . g)
 	if (!BfTuneOn or dirUsed)
 		return
@@ -4880,47 +4878,78 @@ BfOnExit(reason, code) {
 	IniWrite, % (reason = "Reload" ? "reload" : 1), %DataDir%\Runtime.ini, Run, Clean
 }
 
-; Auto-lower graphics: Roblox's own saved level (from its settings file on disk, not the game)
-;   is remembered before lowering and put back when fishing stops.
-;   Returns 1-10, 0 = Automatic, -1 = unknown.
-BfGfxSaved() {
+; Auto-lower graphics. Before lowering, Roblox's own settings file (on disk, not the game) says
+;   how high the graphics were; after fishing, F10 is pressed that many steps back up (Roblox has
+;   21 steps, its menu shows them as 10 bars). The step count is kept in Runtime.ini, so a crash or
+;   a restart still puts it back.
+;   Returns the F10 steps above the minimum (0-20), or -1 when it cannot be told (Automatic, no file).
+BfGfxSteps(ByRef what) {
 	EnvGet, la, LOCALAPPDATA
 	f := "", ft := 0
 	Loop, Files, %la%\Roblox\GlobalBasicSettings_*.xml
-		if (A_LoopFileTimeModified > ft)
+		if (!InStr(A_LoopFileName, "Studio") and A_LoopFileTimeModified > ft)
 			ft := A_LoopFileTimeModified, f := A_LoopFileFullPath
+	what := "no Roblox settings file"
 	if (f = "")
 		return -1
 	FileRead, x, %f%
-	if (RegExMatch(x, "name=""SavedQualityLevel"">\s*(\d+)\s*<", m))
-		return m1 + 0
+	if (RegExMatch(x, "name=""SavedQualityLevel"">\s*(\d+)\s*<", m) and m1 >= 1 and m1 <= 10)
+		{
+		what := "level " . m1 . " of 10"
+		return Round((m1 - 1) * 20 / 9)
+		}
+	; Automatic (0): the step Roblox was actually running at, if the file has it
+	if (RegExMatch(x, "name=""GraphicsQualityLevel"">\s*(\d+)\s*<", g) and g1 >= 1 and g1 <= 21)
+		{
+		what := "Automatic, running at step " . g1 . " of 21"
+		return g1 - 1
+		}
+	what := "Automatic"
 	return -1
 }
 
 BfGfxRemember() {
 	global DataDir
-	IniRead, low, %DataDir%\Runtime.ini, Graphics, Lowered, 0
-	; already lowered and not put back yet (reload, crash): keep the level from before
+	f := DataDir . "\Runtime.ini"
+	IniRead, low, %f%, Graphics, Lowered, 0
+	; already lowered and not put back yet (reload, crash): keep the count from before
 	if (low = 1)
 		return
-	lvl := BfGfxSaved()
-	IniWrite, %lvl%, %DataDir%\Runtime.ini, Graphics, Original
-	IniWrite, 1, %DataDir%\Runtime.ini, Graphics, Lowered
-	BfLog("Graphics: Roblox level before lowering = " . (lvl > 0 ? lvl : (lvl = 0 ? "Automatic" : "unknown")))
+	st := BfGfxSteps(what)
+	IniRead, last, %f%, Graphics, LastSteps, -1
+	; the file can still hold the lowered setting from last time (Roblox writes it when it likes):
+	;   then the last good count is the better guess
+	if (st = 0 and last > 0)
+		st := last, what .= ", using the last good level"
+	if (st > 0)
+		IniWrite, %st%, %f%, Graphics, LastSteps
+	IniWrite, %st%, %f%, Graphics, Steps
+	IniWrite, 1, %f%, Graphics, Lowered
+	BfLog("Graphics: before lowering " . what . " -> " . (st >= 0 ? st . " steps to put back" : "cannot put back"))
 }
 
-; F10 raises the graphics one of Roblox's 21 internal steps; the menu shows them as 10 bars
 BfGfxRestore(now := false) {
 	global DataDir, RobloxHwnd, AutoGraphicsDelay, MacroRunning
-	IniRead, low, %DataDir%\Runtime.ini, Graphics, Lowered, 0
+	f := DataDir . "\Runtime.ini"
+	IniRead, low, %f%, Graphics, Lowered, 0
 	if (low != 1 or MacroRunning)
 		return
-	IniRead, lvl, %DataDir%\Runtime.ini, Graphics, Original, -1
-	if (lvl < 1)
+	IniRead, st, %f%, Graphics, Steps, -1
+	if st is not integer
+		st := -1
+	; lowered by an older version, which kept the 1-10 level instead
+	IniRead, old, %f%, Graphics, Original, -1
+	if (st < 0 and old >= 1 and old <= 10)
 		{
-		IniWrite, 0, %DataDir%\Runtime.ini, Graphics, Lowered
-		BfToast(lvl = 0 ? "Graphics left low - Roblox was on Automatic. Set it back in Roblox's settings."
-			: "Graphics left low - your Roblox graphics level could not be read", "warn", 9000)
+		st := Round((old - 1) * 20 / 9)
+		IniWrite, %st%, %f%, Graphics, Steps
+		}
+	if (old != -1)
+		IniDelete, %f%, Graphics, Original
+	if (st < 0)
+		{
+		IniWrite, 0, %f%, Graphics, Lowered
+		BfToast("Graphics left low - your Roblox level could not be read (Automatic?). Set it back in Roblox's settings.", "warn", 9000)
 		return
 		}
 	if (!RobloxHwnd or !WinActive("ahk_id " . RobloxHwnd))
@@ -4931,17 +4960,23 @@ BfGfxRestore(now := false) {
 		return
 		}
 	SetTimer, BfGfxRestoreLater, Off
-	steps := Round((lvl - 1) * 20 / 9)
-	d := (AutoGraphicsDelay > 0) ? AutoGraphicsDelay : 50
-	Loop, %steps%
+	; with Shift held, F10 lowers instead
+	if (GetKeyState("Shift"))
+		Send, {Shift up}
+	Sleep, 60
+	d := (AutoGraphicsDelay > 50) ? AutoGraphicsDelay : 50
+	Loop, %st%
 		{
-		send {f10}
-		sleep %d%
+		; held for a moment, so Roblox sees every press even on a slow frame
+		Send, {F10 down}
+		Sleep, 30
+		Send, {F10 up}
+		Sleep, %d%
 		}
-	IniWrite, 0, %DataDir%\Runtime.ini, Graphics, Lowered
-	BfLog("Graphics put back to level " . lvl . " (" . steps . " x F10)")
-	if (!now)
-		BfToast("Graphics put back to level " . lvl, "ok", 4000)
+	IniWrite, 0, %f%, Graphics, Lowered
+	BfLog("Graphics put back (" . st . " x F10)")
+	if (!now and st > 0)
+		BfToast("Graphics put back", "ok", 3000)
 }
 
 BfGfxRestoreLater:
@@ -6778,7 +6813,12 @@ BfRodApply() {
 }
 
 BfRodUnapply() {
-	global SpecialRod, BfSpecialSetting, ControlMode, BfCtlSaved, BfRodApplied
+	global SpecialRod, BfSpecialSetting, ControlMode, BfCtlSaved, BfRodApplied, BfRodTxt, BfRodWarn
+	if (BfRodTxt != "")
+		{
+		BfRodTxt := "", BfRodWarn := false
+		PnlKick()
+		}
 	if (!BfRodApplied)
 		return
 	SpecialRod := BfSpecialSetting, ControlMode := BfCtlSaved, BfRodApplied := false
@@ -21506,12 +21546,12 @@ MgAdd(name, h) {
 }
 
 LayoutMinigame() {
-	global MgBlocks, MgVisible, SpecialRod, ControlMode, CARDX, MiniTop
+	global MgBlocks, MgVisible, SpecialRod, ControlMode, CARDX, MiniTop, BfRodMode
 	MgVisible := {}
 	vis := ["mode"]
 	if (SpecialRod = "Remembrance")
 		vis.Push("remem")
-	if (SpecialRod = "Pinions Aria")
+	if (SpecialRod = "Pinions Aria" or (SpecialRod = "Auto" and BfRodMode = "Pinions Aria"))
 		vis.Push("notes")
 	else if ((ControlMode != "Lines" or SpecialRod = "Remembrance") and SpecialRod != "Tryhard Rod")
 		vis.Push("colors")
@@ -24563,6 +24603,11 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.8.6", ["Graphics restore: the number of F10 presses is worked out before lowering and kept, Shift is let go first, and each press is held briefly so Roblox sees all of them"
+	, "Graphics restore: Roblox Studio's settings file is ignored; with Roblox on Automatic it uses the level Roblox was actually running at"
+	, "The panel's rod line only shows while fishing (it kept showing the last rod after stopping)"
+	, "Minigame tab: the Pinions note settings also show with Special rod on Auto"
+	, "Cast grades no longer count as problems in the shared data"]])
 VersionNotes.Push(["BlueFisch 1.8.5", ["Cast grades are read by their cream-yellow colour only, so your name tag under them no longer garbles the text (tested on real screenshots: all four grades read)"]])
 VersionNotes.Push(["BlueFisch 1.8.4", ["Perfect cast reads the game's grade after each cast (PERFECT! / Amazing!! / Great! / Good! / Meh.. / Bad) and tunes each rod's timing towards better grades"
 	, "The grade says how close a cast was but not early or late, so the direction is found by trial: a small shift is tried for 4 casts and kept only if the grades get better"
