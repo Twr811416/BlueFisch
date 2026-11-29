@@ -2140,6 +2140,7 @@ BarMinigameSingle:
 MgFightMode := true
 MgRealSeenT := A_TickCount
 BfFightT := A_TickCount
+BfPnW := 0, BfPnT := 0, BfPnV := 0, BfPnBadN := 0, PnFlashAt := 0
 BfRecStart()
 BfTuneStart()
 BarCalcFailsafeCounter := 0
@@ -2595,6 +2596,7 @@ if (FishX >= 0)
 if (SpecialRod = "Pinions Aria")
 	{
 	BfRecFish := FishX
+	BfPnBarFix()
 	FishX := PinionPlan(FishX, NoteAt, TargetIsNote)
 	BfRecFrame(BfRecFish, NoteAt, FishX, TargetIsNote)
 	DllCall("QueryPerformanceCounter", "Int64*", PnTipNow)
@@ -4138,6 +4140,52 @@ Run, %BfRepDir%
 Tip(9, "Problem report saved" . (BfShotOk ? "" : " (screenshot failed)") . " - send me the folder that just opened")
 BfToast("Problem report saved - the folder is open", "ok")
 return
+
+;---- Pinions Aria bar clean-up ------------------------------------------------------------------
+;   Fight recordings showed the bar reading break for up to a second after a caught note (the
+;   hit glow): its width drops (240 -> 42 / 131 px) or it jumps and freezes. Such readings are
+;   replaced by the bar predicted from its last good position and speed. The bar also carries a
+;   lot of momentum, so steering uses where it will be 0.1 s from now - it brakes earlier.
+BfPnBarFix() {
+	global RunLeft, RunWidth, BfPnW, BfPnC, BfPnT, BfPnV, BfPnBadN, QpcFreq, FishBarLeft, FishBarRight
+	if (RunWidth <= 0)
+		return
+	DllCall("QueryPerformanceCounter", "Int64*", now)
+	c := RunLeft + RunWidth / 2
+	if (!BfPnW)
+		{
+		if (RunWidth > 20)
+			BfPnW := RunWidth, BfPnC := c, BfPnT := now, BfPnV := 0, BfPnBadN := 0
+		return
+		}
+	dt := (now - BfPnT) / QpcFreq
+	pred := BfPnC + BfPnV * dt
+	bad := (Abs(RunWidth - BfPnW) > BfPnW * 0.25) or (dt < 0.2 and Abs(c - pred) > Max(90, BfPnW * 0.45))
+	if (bad and BfPnBadN < 25)
+		{
+		BfPnBadN++
+		BfPnV := BfPnV * 0.85
+		c := pred
+		RunWidth := BfPnW
+		}
+	else
+		{
+		; a new width that lasts (about 1.5 s) is real: take it
+		if (BfPnBadN >= 25)
+			BfPnW := RunWidth
+		BfPnBadN := 0
+		if (dt > 0 and dt < 0.3)
+			BfPnV := BfPnV * 0.6 + ((c - BfPnC) / dt) * 0.4
+		BfPnW := BfPnW * 0.9 + RunWidth * 0.1
+		}
+	BfPnC := c, BfPnT := now
+	lead := BfPnV * 0.10
+	if (Abs(lead) > BfPnW)
+		lead := (lead > 0) ? BfPnW : -BfPnW
+	RunLeft := c + lead - RunWidth / 2
+	if (FishBarRight > FishBarLeft)
+		RunLeft := Max(FishBarLeft, Min(RunLeft, FishBarRight - RunWidth))
+}
 
 ;---- fight recorder: watches Pinions Aria fights, changes nothing ---------------------------------
 ;   About 20 rows a second: bar, fish, notes, what the planner chose and why, progress, mouse.
@@ -15961,10 +16009,20 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 	global NoteLockY, NoteH, NoteFresh, NoteAllN
 	global PnState, PnImpactAt, PnCoverX, PnNoteX, PnFall, PnFallN, PnPrevY, PnPrevT, PnPrevX, PnProg, PnWhy
 	global PnRes, PnGlueAt, PnGlueLo, PnGlueHi, PnAwayAt, PnTwoN, PnResBlockUntil
-	global PnSeenY, PnSeenAt, PnLandAt, PnLeaveAt, PnGone, NoteMissAt, NoteAllX, NoteAllY, NoteOriginX
+	global PnSeenY, PnSeenAt, PnLandAt, PnLeaveAt, PnGone, NoteMissAt, NoteAllX, NoteAllY, NoteOriginX, PnFlashAt
 	isNote := false
 	DllCall("QueryPerformanceCounter", "Int64*", pnNow)
 	p := PinProgress()
+	; a caught note flashes the progress bar full for a moment: keep the real value through it
+	if (p >= 0.99 and PnProg >= 0 and PnProg < 0.9)
+		{
+		if (!PnFlashAt)
+			PnFlashAt := pnNow
+		if ((pnNow - PnFlashAt) < 0.45 * QpcFreq)
+			p := -1
+		}
+	else if (p >= 0)
+		PnFlashAt := 0
 	if (p >= 0)
 		PnProg := p
 	if (RunWidth <= 0)
@@ -22275,6 +22333,9 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.5.6", ["Pinions Aria: glitched bar readings right after a caught note are replaced by a prediction"
+	, "Pinions Aria: steering looks 0.1 s ahead of the bar's momentum, so it brakes earlier and bounces less"
+	, "Pinions Aria: the progress flash after each note no longer reads as 100 %"]])
 VersionNotes.Push(["BlueFisch 1.5.5", ["Fight recorder for Pinions Aria (bar, fish, notes, decisions, 20 times a second) - included in F12 reports; it changes nothing about how fights are played"
 	, "Catch reading ignores your Idol's catches and prefers your own line over Duplicate pop-ups"
 	, "Misread mutations (""Glitcr"") snap to the list when the colours mark them as a mutation"]])
