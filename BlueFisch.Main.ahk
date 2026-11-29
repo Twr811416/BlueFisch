@@ -453,11 +453,6 @@ ManiaPrevT := [0,0,0,0]
 ManiaSpeed := [0,0,0,0]
 ManiaFired := [false,false,false,false]
 ManiaSeen := false
-BelPrevF := [0,0]
-BelPrevB := [0,0]
-BelPrevT := [0,0]
-BelVel := [0,0]
-BelBVel := [0,0]
 BelDown := [false,false]
 BelA := [0,0]
 BelB := [0,0]
@@ -14361,42 +14356,74 @@ BellonaScan() {
 	return (BelOK[1] or BelOK[2]) ? 2 : (BelSeen ? 1 : 0)
 }
 
+; Each Waraxe bar is steered the way a normal rod's bar is (Precision, BarPrecisionControl), with
+;   its own state: left click drives bar 1, right click bar 2; held = right, let go = left.
+;   Near the centre and slow it pulses at the hover rate with a gentle correction; with the fish
+;   in the bar it brakes by the stopping distance; outside the bar it uses Kp / Kd; a fish at the
+;   end of its track gets a full push. Positions are inside the capture area, each bar in its half.
 BellonaDrive(sd) {
-	global BelA, BelB, BelF, BelOK, BelPrevF, BelPrevB, BelPrevT, BelVel, BelBVel, BelDown, QpcFreq
+	global BelA, BelB, BelF, BelOK, BelDown, QpcFreq, CaptureW
+	global Kp, Kd, StoppingDistanceMultiplier, VelocitySmoothing, ResolutionScaling
+	static pT := [0, 0], pB := [0, 0], pF := [0, 0], vB := [0, 0], vF := [0, 0], bias := [0, 0], acc := [0, 0]
 	if (!BelOK[sd] or BelF[sd] < 0)
 		return
-	bar := (BelA[sd] + BelB[sd]) / 2
-	fish := BelF[sd]
+	bar := (BelA[sd] + BelB[sd]) / 2, w := BelB[sd] - BelA[sd], fish := BelF[sd]
 	DllCall("QueryPerformanceCounter", "Int64*", tn)
-	if (BelPrevT[sd] > 0)
+	dt := pT[sd] ? (tn - pT[sd]) / QpcFreq : 0
+	if (dt = 0 or dt > 0.5)
 		{
-		dt := (tn - BelPrevT[sd]) / QpcFreq
-		if (dt > 0.0005 and dt < 0.5)
+		; a new fight (or a long gap): start from rest
+		vB[sd] := 0, vF[sd] := 0, bias[sd] := 0, acc[sd] := 0
+		pT[sd] := tn, pB[sd] := bar, pF[sd] := fish
+		dt := 0
+		}
+	else if (dt > 0.0005)
+		{
+		a := (VelocitySmoothing >= 0.6 and VelocitySmoothing <= 1) ? VelocitySmoothing : 0.6
+		rf := (Abs(fish - pF[sd]) > 100) ? 0 : (fish - pF[sd]) / dt
+		if (Abs(fish - pF[sd]) > 100)
+			vF[sd] := 0
+		vB[sd] := a * (bar - pB[sd]) / dt + (1 - a) * vB[sd]
+		vF[sd] := a * rf + (1 - a) * vF[sd]
+		pT[sd] := tn, pB[sd] := bar, pF[sd] := fish
+		}
+	pe := bar - fish, rv := vB[sd] - vF[sd]
+	half := CaptureW / 2, lo := (sd = 1) ? 0 : half, hi := (sd = 1) ? half : CaptureW
+	rs := (ResolutionScaling > 0) ? ResolutionScaling : 1
+	zoneE := Min(36 / rs, w * 0.35), zoneV := 120 / rs
+	stop := Abs(rv) * StoppingDistanceMultiplier
+	if (fish < lo + w / 2)
+		want := false
+	else if (fish > hi - w / 2)
+		want := true
+	else if (Abs(pe) <= zoneE and Abs(rv) <= zoneV)
+		{
+		ckp := 0.0122 * rs, ckd := 0.00488 * rs
+		if (dt > 0 and dt < 0.1)
+			bias[sd] := Max(-0.2, Min(0.2, bias[sd] - 0.25 * ckp * pe * dt))
+		duty := Max(0, Min(1, 0.463 + bias[sd] - ckp * pe - ckd * rv))
+		acc[sd] := acc[sd] + duty
+		if (acc[sd] >= 1)
+			acc[sd] := acc[sd] - 1, want := true
+		else
+			want := false
+		}
+	else if (fish >= bar - w / 2 and fish <= bar + w / 2)
+		{
+		acc[sd] := 0
+		if (pe < -stop)
+			want := true
+		else if (pe > stop)
+			want := false
+		else
 			{
-			BelVel[sd]  := BelVel[sd]  * 0.55 + ((fish - BelPrevF[sd]) / dt) * 0.45
-			BelBVel[sd] := BelBVel[sd] * 0.55 + ((bar  - BelPrevB[sd]) / dt) * 0.45
+			look := (Kp > 0) ? Kd / Kp : 0.12
+			look := Max(0.02, Min(1.5, look))
+			want := ((pe + rv * look) <= 0)
 			}
 		}
-	BelPrevT[sd] := tn
-	BelPrevF[sd] := fish
-	BelPrevB[sd] := bar
-
-	; Held moves the bar right, let go moves it left. Outside a calm zone around the fish it steers
-	;   by where the bar will be 0.2 s from now (so it brakes before it overshoots); inside the zone
-	;   it only pushes against the bar's drift, which keeps it still under a still fish. Before, the
-	;   zone was 3.5 % of the bar and it kept its last button there, so it swung side to side.
-	span := BelB[sd] - BelA[sd]
-	dead := span * 0.12
-	err := fish - bar
-	rel := BelBVel[sd] - BelVel[sd]
-	pe := err - (rel * 0.20)
-
-	if (pe > dead)
-		want := true
-	else if (pe < -dead)
-		want := false
 	else
-		want := (rel < 0)
+		want := ((Kp * pe + Kd * rv) <= 0)
 
 	if (want and !BelDown[sd])
 		{
@@ -24709,6 +24736,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.9.3", ["Bellona's Waraxe: each bar is now steered exactly like a normal rod's bar (same hover, braking and Kp / Kd from your profile), left click for the left bar and right click for the right"]])
 VersionNotes.Push(["BlueFisch 1.9.2", ["Bellona's Waraxe: calmer steering for both bars - a wider calm zone round the fish where it only stops the bar drifting, and it brakes earlier (it used to swing side to side)"]])
 VersionNotes.Push(["BlueFisch 1.9.1", ["With Send anonymised rod data on, a lost fight's recording is sent too (at most 5 a session), so fixes can be made from real fights"]])
 VersionNotes.Push(["BlueFisch 1.9.0", ["A rod minigame with no catch pop-up at all (4 reads) is no longer counted or logged as a catch; 6 in a row stops the macro (e.g. stuck underwater)"
