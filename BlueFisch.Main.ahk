@@ -4334,7 +4334,7 @@ BfMutationColour(m) {
 ; One finished minigame: panel card, CSV row, best-hour stats.
 ;   name / rarity / mutation stay empty until catch pop-ups can be read.
 BfAddCatch(method, secs, name := "", rarity := "", mutation := "") {
-	global BfCatchCards, BfSessT, DataDir, SpecialRod, PnlTh, BfPendingCard
+	global BfCatchCards, BfSessT, DataDir, SpecialRod, PnlTh, BfPendingCard, BfReadTry, BfReadBest
 	if (!IsObject(BfCatchCards))
 		BfCatchCards := []
 	if (!IsObject(BfSessT))
@@ -4359,8 +4359,8 @@ BfAddCatch(method, secs, name := "", rarity := "", mutation := "") {
 		BfCatchCards.Pop()
 	; a catch still waiting to be read gets written as it is
 	if (IsObject(BfPendingCard))
-		BfWriteCatchCsv(BfPendingCard)
-	BfPendingCard := card
+		BfCatchFinish()
+	BfPendingCard := card, BfReadTry := 0, BfReadBest := ""
 	SetTimer, BfCatchRead, -700
 	PnlKick()
 }
@@ -4841,6 +4841,7 @@ BfDataLoad() {
 		if (nm = "")
 			continue
 		BfMuts.Push({n: nm, k: BfKey(nm), col: BfHexCol(p[2])})
+		BfMuts[BfMuts.MaxIndex()].bg := BfBigrams(BfMuts[BfMuts.MaxIndex()].k)
 		if (!BfMutIdx.HasKey("k" . BfMuts[BfMuts.MaxIndex()].k))
 			BfMutIdx["k" . BfMuts[BfMuts.MaxIndex()].k] := BfMuts.MaxIndex()
 		}
@@ -4866,9 +4867,21 @@ BfDataLoad() {
 		if (nm != "")
 			{
 			BfFish.Push({n: nm, k: BfKey(nm), r: Trim(p[2])})
+			BfFish[BfFish.MaxIndex()].bg := BfBigrams(BfFish[BfFish.MaxIndex()].k)
 			if (!BfFishIdx.HasKey("k" . BfFish[BfFish.MaxIndex()].k))
 				BfFishIdx["k" . BfFish[BfFish.MaxIndex()].k] := BfFish.MaxIndex()
 			}
+		}
+	; colours each rarity has been seen in on this screen (learned from clean reads)
+	global BfRarSeen, DataDir
+	BfRarSeen := {}
+	IniRead, sec, %DataDir%\RarityColours.ini, Seen
+	Loop, Parse, sec, `n, `r
+		{
+		q := InStr(A_LoopField, "=")
+		c := BfHexCol(SubStr(A_LoopField, q + 1))
+		if (q and c >= 0)
+			BfRarSeen[BfKey(SubStr(A_LoopField, 1, q - 1))] := c
 		}
 	BfLog("Lists: " . BfMuts.MaxIndex() . " mutations, " . (BfFish.MaxIndex() ? BfFish.MaxIndex() : 0) . " fish")
 }
@@ -4953,64 +4966,146 @@ BfBestMatch(list, s, ByRef dist, idx := "") {
 	return best
 }
 
+; letter pairs of a key: {count, "_xy": 1, ...}
+BfBigrams(k) {
+	o := {n: 0}
+	Loop, % StrLen(k) - 1
+		{
+		b := "_" . SubStr(k, A_Index, 2)
+		if (!o.HasKey(b))
+			o[b] := 1, o.n += 1
+		}
+	return o
+}
+
+; For badly misread text: the 20 entries sharing the most letter pairs are compared letter by
+;   letter, and the closest wins if no more than 40 % differs. col (the colour seen on screen)
+;   breaks near-ties using the colours each rarity has been seen in.
+BfLooseMatch(list, s, ByRef dist, col := -1) {
+	global BfRarSeen
+	k := BfKey(s)
+	dist := 99
+	if (StrLen(k) < 4 or !IsObject(list))
+		return 0
+	q := BfBigrams(k)
+	cand := ""
+	for i, e in list
+		{
+		c := 0
+		for b in q
+			if (b != "n" and e.bg.HasKey(b))
+				c++
+		if (c * 3 >= q.n)
+			cand .= Format("{:06}", Round(2000 * c / (q.n + e.bg.n))) . "`t" . i . "`n"
+		}
+	Sort, cand, R
+	best := 0, bestAdj := 99
+	Loop, Parse, cand, `n
+		{
+		if (A_Index > 20 or A_LoopField = "")
+			break
+		i := SubStr(A_LoopField, InStr(A_LoopField, "`t") + 1) + 0
+		e := list[i]
+		lim := Floor(0.4 * Max(StrLen(k), StrLen(e.k)))
+		d := BfLev(k, e.k, lim)
+		if (d > lim)
+			continue
+		adj := d
+		if (col >= 0 and e.HasKey("r"))
+			{
+			rk := BfKey(e.r)
+			adj += BfRarSeen.HasKey(rk) ? ((BfColDist(BfRarSeen[rk], col) <= 90) ? 0 : 2) : 0.5
+			}
+		if (adj < bestAdj)
+			bestAdj := adj, best := i, dist := d
+		}
+	return best
+}
+
+; remembers the colour a rarity was drawn in (after a clean read), for cards and tie-breaks
+BfRarLearn(rarity, col) {
+	global BfRarSeen, DataDir
+	if (rarity = "" or col < 0)
+		return
+	rk := BfKey(rarity)
+	if (BfRarSeen.HasKey(rk))
+		{
+		o := BfRarSeen[rk]
+		col := (((o >> 16 & 255) * 3 + (col >> 16 & 255)) // 4) << 16 | (((o >> 8 & 255) * 3 + (col >> 8 & 255)) // 4) << 8 | (((o & 255) * 3 + (col & 255)) // 4)
+		}
+	BfRarSeen[rk] := col
+	IniWrite, % Format("#{:06X}", col), %DataDir%\RarityColours.ini, Seen, %rarity%
+}
+
 ; Splits the words between "a" and "at" into mutation + fish, using the lists and the colour
 ;   split (first = index of the first word in the name's colour). Fixes misread letters.
-BfResolveCatch(parts, first, ByRef name, ByRef mutation, ByRef rarity, ByRef mutCol) {
+BfResolveCatch(parts, first, ByRef name, ByRef mutation, ByRef rarity, ByRef mutCol, col := -1, ByRef quality := "") {
 	global BfMuts, BfFish, BfMutIdx, BfFishIdx
 	n := parts.MaxIndex()
 	haveFish := BfFish.MaxIndex() ? true : false
 	haveMut := BfMuts.MaxIndex() ? true : false
-	bestS := 99
-	Loop, %n%
+	quality := 1
+	; pass 1 allows a few misread letters; pass 2 (only if no fish was found) snaps to the closest
+	Loop, 2
 		{
-		k := A_Index - 1                 ; words 1..k are the mutation
-		fishRaw := "", mutRaw := ""
+		loose := (A_Index = 2)
+		if (loose and (!haveFish or quality < 1))
+			break
+		bestS := 99
 		Loop, %n%
 			{
-			if (A_Index <= k)
-				mutRaw .= (mutRaw != "" ? " " : "") . parts[A_Index]
-			else
-				fishRaw .= (fishRaw != "" ? " " : "") . parts[A_Index]
-			}
-		fi := BfBestMatch(BfFish, fishRaw, fd, BfFishIdx)
-		fs := fi ? fd / Max(StrLen(BfKey(fishRaw)), 1) : (haveFish ? 1 : 0.35)
-		ms := 0, mName := "", mc := -1
-		if (k > 0)
-			{
-			mi := BfBestMatch(BfMuts, mutRaw, md, BfMutIdx)
-			if (mi)
-				ms := md / Max(StrLen(BfKey(mutRaw)), 1), mName := BfMuts[mi].n, mc := BfMuts[mi].col
-			else
+			k := A_Index - 1                 ; words 1..k are the mutation
+			fishRaw := "", mutRaw := ""
+			Loop, %n%
 				{
-				; stacked mutations ("Shiny Albino"): every word has to be one
-				ok := haveMut, tot := 0
-				Loop, %k%
-					{
-					wi := BfBestMatch(BfMuts, parts[A_Index], wd, BfMutIdx)
-					if (!wi)
-						{
-						ok := false
-						break
-						}
-					tot += wd / Max(StrLen(BfKey(parts[A_Index])), 1)
-					mName .= (mName != "" ? " " : "") . BfMuts[wi].n
-					if (mc < 0)
-						mc := BfMuts[wi].col
-					}
-				if (ok)
-					ms := tot / k
+				if (A_Index <= k)
+					mutRaw .= (mutRaw != "" ? " " : "") . parts[A_Index]
 				else
-					ms := haveMut ? 1 : 0.2, mName := mutRaw, mc := -1
+					fishRaw .= (fishRaw != "" ? " " : "") . parts[A_Index]
 				}
-			}
-		sc := fs + ms - ((k = first - 1) ? 0.3 : 0)
-		if (sc < bestS)
-			{
-			bestS := sc
-			name := fi ? BfFish[fi].n : fishRaw
-			rarity := fi ? BfFish[fi].r : ""
-			mutation := mName
-			mutCol := mc
+			fi := loose ? BfLooseMatch(BfFish, fishRaw, fd, col) : BfBestMatch(BfFish, fishRaw, fd, BfFishIdx)
+			fs := fi ? fd / Max(StrLen(BfKey(fishRaw)), 1) : (haveFish ? 1 : 0.35)
+			ms := 0, mName := "", mc := -1
+			if (k > 0)
+				{
+				mi := BfBestMatch(BfMuts, mutRaw, md, BfMutIdx)
+				if (!mi and loose and k = first - 1)
+					mi := BfLooseMatch(BfMuts, mutRaw, md)
+				if (mi)
+					ms := md / Max(StrLen(BfKey(mutRaw)), 1), mName := BfMuts[mi].n, mc := BfMuts[mi].col
+				else
+					{
+					; stacked mutations ("Shiny Albino"): every word has to be one
+					ok := haveMut, tot := 0
+					Loop, %k%
+						{
+						wi := BfBestMatch(BfMuts, parts[A_Index], wd, BfMutIdx)
+						if (!wi)
+							{
+							ok := false
+							break
+							}
+						tot += wd / Max(StrLen(BfKey(parts[A_Index])), 1)
+						mName .= (mName != "" ? " " : "") . BfMuts[wi].n
+						if (mc < 0)
+							mc := BfMuts[wi].col
+						}
+					if (ok)
+						ms := tot / k
+					else
+						ms := haveMut ? 1 : 0.2, mName := mutRaw, mc := -1
+					}
+				}
+			sc := fs + ms - ((k = first - 1) ? 0.3 : 0)
+			if (sc < bestS)
+				{
+				bestS := sc
+				name := fi ? BfFish[fi].n : fishRaw
+				rarity := fi ? BfFish[fi].r : ""
+				mutation := mName
+				mutCol := mc
+				quality := fi ? fs : 1
+				}
 			}
 		}
 	return (name != "")
@@ -5775,7 +5870,9 @@ BfHStr(h) {
 
 ; Reads the text in a rectangle of the Roblox window (client coordinates). One line per row.
 ;   words: [{t, ln, x, y, w, h}] in rectangle pixels.  px: the captured pixels (BGRA, w*4 per row).
-BfOcr(x, y, w, h, ByRef words := "", ByRef px := "") {
+;   mode 0: colour, twice the size.  mode 1: inverted high-contrast grey, three times the size
+;   (dark text on light - the usual fix for light game text on bright, blooming backgrounds).
+BfOcr(x, y, w, h, ByRef words := "", ByRef px := "", mode := 0) {
 	static engine := 0, ready := false, clsidPng, iidRas
 	global RobloxHwnd, SettingsFile
 	words := []
@@ -5822,22 +5919,40 @@ BfOcr(x, y, w, h, ByRef words := "", ByRef px := "") {
 	DllCall("DeleteObject", "Ptr", hbm)
 	if (!pSrc)
 		return ""
-	; twice the size reads small text (low resolutions, small windows) far better
+	; upscaling reads small text (low resolutions, small windows) far better
+	up := mode ? 3 : 2
 	pBmp := 0
-	DllCall("gdiplus\GdipCreateBitmapFromScan0", "Int", w * 2, "Int", h * 2, "Int", 0, "Int", 0x22009, "Ptr", 0, "Ptr*", pBmp)
+	DllCall("gdiplus\GdipCreateBitmapFromScan0", "Int", w * up, "Int", h * up, "Int", 0, "Int", 0x22009, "Ptr", 0, "Ptr*", pBmp)
 	if (pBmp)
 		{
-		g := 0
+		g := 0, attr := 0
 		DllCall("gdiplus\GdipGetImageGraphicsContext", "Ptr", pBmp, "Ptr*", g)
 		DllCall("gdiplus\GdipSetInterpolationMode", "Ptr", g, "Int", 7)
 		DllCall("gdiplus\GdipSetPixelOffsetMode", "Ptr", g, "Int", 4)
-		DllCall("gdiplus\GdipDrawImageRectI", "Ptr", g, "Ptr", pSrc, "Int", 0, "Int", 0, "Int", w * 2, "Int", h * 2)
+		if (mode = 1)
+			{
+			; colour matrix: grey = 1.6 * (1 - brightness) - 0.3, the same value in R, G and B
+			VarSetCapacity(cm, 100, 0)
+			for i, wt in [0.299, 0.587, 0.114]
+				Loop, 3
+					NumPut(-1.6 * wt, cm, ((i - 1) * 5 + A_Index - 1) * 4, "Float")
+			NumPut(1.0, cm, (3 * 5 + 3) * 4, "Float")
+			Loop, 3
+				NumPut(1.3, cm, (4 * 5 + A_Index - 1) * 4, "Float")
+			NumPut(1.0, cm, (4 * 5 + 4) * 4, "Float")
+			DllCall("gdiplus\GdipCreateImageAttributes", "Ptr*", attr)
+			DllCall("gdiplus\GdipSetImageAttributesColorMatrix", "Ptr", attr, "Int", 1, "Int", 1, "Ptr", &cm, "Ptr", 0, "Int", 0)
+			}
+		DllCall("gdiplus\GdipDrawImageRectRectI", "Ptr", g, "Ptr", pSrc, "Int", 0, "Int", 0, "Int", w * up, "Int", h * up
+			, "Int", 0, "Int", 0, "Int", w, "Int", h, "Int", 2, "Ptr", attr, "Ptr", 0, "Ptr", 0)
+		if (attr)
+			DllCall("gdiplus\GdipDisposeImageAttributes", "Ptr", attr)
 		DllCall("gdiplus\GdipDeleteGraphics", "Ptr", g)
 		DllCall("gdiplus\GdipDisposeImage", "Ptr", pSrc)
 		}
 	else
-		pBmp := pSrc
-	scale := (pBmp = pSrc) ? 1 : 2
+		pBmp := pSrc, up := 1
+	scale := up
 	pStream := 0
 	DllCall("ole32\CreateStreamOnHGlobal", "Ptr", 0, "Int", 1, "Ptr*", pStream)
 	DllCall("gdiplus\GdipSaveImageToStream", "Ptr", pBmp, "Ptr", pStream, "Ptr", &clsidPng, "Ptr", 0)
@@ -5931,7 +6046,7 @@ BfOcr(x, y, w, h, ByRef words := "", ByRef px := "") {
 ;   The fish name is drawn in its rarity colour and a mutation in its own colour, so the words
 ;   between "a" and "at" are split by colour: the last word's colour is the name's.
 ;   Returns false when no catch line is found. col = the name's colour (0xRRGGBB) or -1.
-BfParseCatch(text, words, ByRef px, pw, ph, ByRef name, ByRef mutation, ByRef weight, ByRef col, ByRef rarity := "", ByRef mutCol := "") {
+BfParseCatch(text, words, ByRef px, pw, ph, ByRef name, ByRef mutation, ByRef weight, ByRef col, ByRef rarity := "", ByRef mutCol := "", ByRef quality := "") {
 	name := "", mutation := "", weight := "", col := -1, rarity := "", mutCol := -1
 	; the line that says "caught"
 	ci := 0
@@ -5941,12 +6056,34 @@ BfParseCatch(text, words, ByRef px, pw, ph, ByRef name, ByRef mutation, ByRef we
 			ci := i
 			break
 			}
-	if (!ci)
-		return false
-	ln := words[ci].ln
-	s := ci + 1
-	if (s <= words.MaxIndex() and words[s].ln = ln and RegExMatch(words[s].t, "i)^an?$"))
-		s++
+	if (ci)
+		{
+		ln := words[ci].ln
+		s := ci + 1
+		if (s <= words.MaxIndex() and words[s].ln = ln and RegExMatch(words[s].t, "i)^an?$"))
+			s++
+		}
+	else
+		{
+		; "caught" misread: use the line that ends "at 1.7kg", from its first "a" / "an"
+		Loop, Parse, text, `n
+			if (RegExMatch(A_LoopField, "i)\bat\W*\d[\d.,]*\s*k?g\b"))
+				{
+				ln := A_Index
+				break
+				}
+		if (!ln)
+			return false
+		s := 0
+		for i, wd in words
+			if (wd.ln = ln and RegExMatch(wd.t, "i)^an?$"))
+				{
+				s := i + 1
+				break
+				}
+		if (!s)
+			return false
+		}
 	parts := []
 	lineText := ""
 	for i, wd in words
@@ -5956,14 +6093,15 @@ BfParseCatch(text, words, ByRef px, pw, ph, ByRef name, ByRef mutation, ByRef we
 	while (i <= words.MaxIndex() and words[i].ln = ln)
 		{
 		t := words[i].t
-		if (RegExMatch(t, "i)^at$") or RegExMatch(t, "^[0-9(]"))
+		; the name ends at "at" - also when OCR glued it to the weight ("at,4.6kg!") - or a number
+		if (RegExMatch(t, "i)^at(\W|\d|$)") or RegExMatch(t, "\d"))
 			break
 		t := Trim(t, "!.,:;""'")
 		if (t != "")
 			parts.Push(words[i])
 		i++
 		}
-	if (RegExMatch(lineText, "i)\bat\s+([0-9][0-9.,]*)\s*(kg|g|lbs?)\b", m))
+	if (RegExMatch(lineText, "i)\bat\W*([0-9][0-9.,]*)\s*(kg|g|lbs?)\b", m))
 		{
 		weight := StrReplace(m1, ",")
 		if (m2 = "g")
@@ -5996,7 +6134,7 @@ BfParseCatch(text, words, ByRef px, pw, ph, ByRef name, ByRef mutation, ByRef we
 	texts := []
 	for i, wd in parts
 		texts.Push(Trim(wd.t, "!.,:;""'"))
-	BfResolveCatch(texts, first, name, mutation, rarity, mutCol)
+	BfResolveCatch(texts, first, name, mutation, rarity, mutCol, col, quality)
 	if (mutCol < 0 and mutation != "" and first > 1 and cols[1] >= 0)
 		mutCol := cols[1]
 	return (name != "")
@@ -6105,48 +6243,94 @@ BfNearDark(ByRef px, pw, x, y) {
 	return false
 }
 
-; runs ~0.7 s after a catch: read the pop-up, finish the catch card and write the CSV row
+; Runs ~0.7 s after a catch. Reads the pop-up up to 4 times (colour, inverted grey, colour,
+;   inverted grey) while it is on screen and keeps the read that matches the fish list best;
+;   it stops as soon as one matches a fish exactly and has the weight.
 BfCatchRead:
 if (!IsObject(BfPendingCard))
 	return
-BfPC := BfPendingCard
-BfPendingCard := ""
-BfName := "", BfMut := "", BfKg := "", BfCol := -1, BfRar := "", BfMutCol := -1
-if (BfOcrOn and !MgInPlay and RobloxHwnd and WinActive("ahk_id " . RobloxHwnd))
+if (!(BfOcrOn and !MgInPlay and RobloxHwnd and WinActive("ahk_id " . RobloxHwnd)))
 	{
-	; safety net: if BlueFisch dies inside OCR, the next start turns OCR off
-	IniWrite, 1, %SettingsFile%, GUI, OcrInProgress
-	RobloxClientRect(RobloxHwnd, BfOx, BfOy, BfOw, BfOh)
-	BfOcrW := Round(BfOw * 0.6), BfOcrH := Round(BfOh * 0.2)
-	BfOcrText := BfOcr(Round(BfOw * 0.2), Round(BfOh * 0.7), BfOcrW, BfOcrH, BfOcrWords, BfOcrPx)
-	if (BfOcrText != "")
-		BfLog("OCR: " . SubStr(StrReplace(BfOcrText, "`n", " | "), 1, 160))
-	BfOcrOk := BfParseCatch(BfOcrText, BfOcrWords, BfOcrPx, BfOcrW, BfOcrH, BfName, BfMut, BfKg, BfCol, BfRar, BfMutCol)
-	IniWrite, 0, %SettingsFile%, GUI, OcrInProgress
-	VarSetCapacity(BfOcrPx, 0)
-	if (BfOcrOk)
+	BfCatchFinish()
+	return
+	}
+BfReadTry++
+BfOcrMode := Mod(BfReadTry + 1, 2)
+; safety net: if BlueFisch dies inside OCR, the next start turns OCR off
+IniWrite, 1, %SettingsFile%, GUI, OcrInProgress
+RobloxClientRect(RobloxHwnd, BfOx, BfOy, BfOw, BfOh)
+BfOcrW := Round(BfOw * 0.6), BfOcrH := Round(BfOh * 0.2)
+BfOcrText := BfOcr(Round(BfOw * 0.2), Round(BfOh * 0.7), BfOcrW, BfOcrH, BfOcrWords, BfOcrPx, BfOcrMode)
+if (BfOcrText != "")
+	BfLog("OCR " . BfReadTry . (BfOcrMode ? " (grey)" : "") . ": " . SubStr(StrReplace(BfOcrText, "`n", " | "), 1, 160))
+BfName := "", BfMut := "", BfKg := "", BfCol := -1, BfRar := "", BfMutCol := -1, BfQ := 1
+if (BfParseCatch(BfOcrText, BfOcrWords, BfOcrPx, BfOcrW, BfOcrH, BfName, BfMut, BfKg, BfCol, BfRar, BfMutCol, BfQ))
+	{
+	BfR := {name: BfName, mut: BfMut, kg: BfKg, col: BfCol, rar: BfRar, mutCol: BfMutCol, q: BfQ}
+	if (!IsObject(BfReadBest) or BfQ < BfReadBest.q)
 		{
-		; the list's rarity colour when there is one, else the colour seen on screen
-		BfNameCol := BfRarCol.HasKey(BfKey(BfRar)) ? BfRarCol[BfKey(BfRar)] : BfCol
-		BfPC.text := "You caught " . (BfRar != "" ? Format("{:U}", BfRar) . " " : "") . (BfMut != "" ? BfMut . " " : "") . BfName . (BfKg != "" ? "  ·  " . BfKg . " kg" : "")
-		BfPC.col := (BfNameCol >= 0) ? 0xFF000000 | BfReadable(BfNameCol) : 0
-		BfPC.segs := [{t: "You caught", c: PnlTh.sub, b: 0}]
-		if (BfRar != "")
-			BfPC.segs.Push({t: Format("{:U}", BfRar), c: BfPC.col ? BfPC.col : PnlTh.text, b: 1})
-		if (BfMut != "")
-			BfPC.segs.Push({t: BfMut, c: (BfMutCol >= 0) ? BfReadable(BfMutCol) : PnlTh.text, b: 1})
-		BfPC.segs.Push({t: BfName, c: BfPC.col ? BfPC.col : PnlTh.text, b: 1})
-		if (BfKg != "")
-			BfPC.segs.Push({t: "· " . BfKg . " kg", c: PnlTh.muted, b: 0})
-		BfLog("Catch: " . BfPC.text . (BfCol >= 0 ? Format("  (colour #{:06X})", BfCol) : ""))
-		if BfRar in Legendary,Mythical,Exotic,Secret,Divine Secret,Relic,Apex,Gemstone,Extinct,Limited+
-			BfToast(BfPC.text . "!", "ok", 5000)
-		PnlKick()
-		BfAlertCheck(BfName, BfMut, BfRar, BfKg, BfPC.text, BfNameCol)
+		if (IsObject(BfReadBest))
+			{
+			; keep what the earlier read had that this one missed
+			if (BfR.kg = "")
+				BfR.kg := BfReadBest.kg
+			if (BfR.col < 0 and BfReadBest.name = BfR.name)
+				BfR.col := BfReadBest.col
+			}
+		BfReadBest := BfR
+		}
+	else
+		{
+		if (BfReadBest.kg = "")
+			BfReadBest.kg := BfKg
+		if (BfReadBest.col < 0 and BfReadBest.name = BfName)
+			BfReadBest.col := BfCol
 		}
 	}
-BfWriteCatchCsv(BfPC, BfName, BfMut, BfKg, BfCol, BfRar)
+IniWrite, 0, %SettingsFile%, GUI, OcrInProgress
+VarSetCapacity(BfOcrPx, 0)
+if ((IsObject(BfReadBest) and BfReadBest.q = 0 and BfReadBest.kg != "") or BfReadTry >= 4)
+	BfCatchFinish()
+else
+	SetTimer, BfCatchRead, % (BfReadTry = 2) ? -450 : -30
 return
+
+; the catch card, toasts, alerts and the CSV row from the best read (or none)
+BfCatchFinish() {
+	global BfPendingCard, BfReadBest, BfReadTry, PnlTh, BfRarCol, BfRarSeen
+	if (!IsObject(BfPendingCard))
+		return
+	SetTimer, BfCatchRead, Off
+	pc := BfPendingCard, BfPendingCard := ""
+	b := BfReadBest, BfReadBest := ""
+	if (!IsObject(b))
+		{
+		BfWriteCatchCsv(pc)
+		return
+		}
+	; a clean read teaches BlueFisch the colour of that rarity on this screen
+	if (b.q = 0)
+		BfRarLearn(b.rar, b.col)
+	rk := BfKey(b.rar)
+	nameCol := BfRarCol.HasKey(rk) ? BfRarCol[rk] : ((b.col >= 0) ? b.col : (BfRarSeen.HasKey(rk) ? BfRarSeen[rk] : -1))
+	pc.text := "You caught " . (b.rar != "" ? Format("{:U}", b.rar) . " " : "") . (b.mut != "" ? b.mut . " " : "") . b.name . (b.kg != "" ? "  ·  " . b.kg . " kg" : "")
+	pc.col := (nameCol >= 0) ? 0xFF000000 | BfReadable(nameCol) : 0
+	pc.segs := [{t: "You caught", c: PnlTh.sub, b: 0}]
+	if (b.rar != "")
+		pc.segs.Push({t: Format("{:U}", b.rar), c: pc.col ? pc.col : PnlTh.text, b: 1})
+	if (b.mut != "")
+		pc.segs.Push({t: b.mut, c: (b.mutCol >= 0) ? BfReadable(b.mutCol) : PnlTh.text, b: 1})
+	pc.segs.Push({t: b.name, c: pc.col ? pc.col : PnlTh.text, b: 1})
+	if (b.kg != "")
+		pc.segs.Push({t: "· " . b.kg . " kg", c: PnlTh.muted, b: 0})
+	BfLog("Catch: " . pc.text . "  (" . BfReadTry . " read" . (BfReadTry = 1 ? "" : "s") . (b.q > 0 ? ", closest list match" : "") . (b.col >= 0 ? Format(", colour #{:06X}", b.col) : "") . ")")
+	rar := b.rar
+	if rar in Legendary,Mythical,Exotic,Secret,Divine Secret,Relic,Apex,Gemstone,Extinct,Limited+
+		BfToast(pc.text . "!", "ok", 5000)
+	PnlKick()
+	BfAlertCheck(b.name, b.mut, b.rar, b.kg, pc.text, nameCol)
+	BfWriteCatchCsv(pc, b.name, b.mut, b.kg, b.col, b.rar)
+}
 
 ; very dark name colours are lifted a little so they stay readable on the panel
 BfReadable(c) {
@@ -21883,6 +22067,10 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.5.1", ["Catch pop-ups are read up to 4 times (colour and inverted grey) and the best match with the fish list is kept"
+	, "Badly misread names snap to the closest fish on the list (\"Flying Puffeiilj\" -> Flying Pufferfish)"
+	, "Fixed names running on into the weight (\"Sky Bass at,4.6kg\")"
+	, "Learns each rarity's colour on your screen from clean reads, to break close calls"]])
 VersionNotes.Push(["BlueFisch 1.5", ["New Logs tab: Lifetime stats (totals, best day, by rarity, most caught, top mutations, heaviest)"
 	, "All catches: every logged catch, searchable, filtered by mutation, rarity or method, sortable by column"
 	, "Full lists from the Official Fisch Wiki: 1,735 fish with their rarity and 392 mutations and attributes"
