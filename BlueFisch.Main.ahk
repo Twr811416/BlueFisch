@@ -4668,12 +4668,23 @@ BfRecStart() {
 	BfRecT0 := A_TickCount, BfRecLast := 0, BfRecWhy := ""
 }
 
+; the fight loop did not run for a while: say so in the recording and the log, with what was busy
+BfRecStall(t) {
+	global BfRec, BfRecLast, BfPendingCard, BfTelReq, BfUpdReq
+	if (BfRecLast <= 0 or t - BfRecLast < 400)
+		return
+	busy := (IsObject(BfPendingCard) ? " catch-read" : "") . (IsObject(BfTelReq) ? " sending" : "")
+	BfRec .= "stall," . (t - BfRecLast) . " ms," . Trim(busy) . "`r`n"
+	BfLog("Fight loop stalled " . (t - BfRecLast) . " ms" . (busy != "" ? " (busy:" . busy . ")" : ""))
+}
+
 ; Bellona's Waraxe: both bars, both fish, both buttons (left drives bar 1, right bar 2)
 BfRecBel() {
 	global BfRec, BfRecT0, BfRecLast, BelA, BelB, BelF, BelOK, BelDown, BelRes, FishBarLeft
 	if (BfRec = "" or StrLen(BfRec) > 400000)
 		return
 	t := A_TickCount - BfRecT0
+	BfRecStall(t)
 	if (t - BfRecLast < 50)
 		return
 	BfRecLast := t
@@ -4696,6 +4707,7 @@ BfRecFrame(fish, note, target, onNote) {
 	if (BfRec = "")
 		return
 	t := A_TickCount - BfRecT0
+	BfRecStall(t)
 	; every 50 ms, and whenever the planner changes its mind
 	if (t - BfRecLast < 50 and PnWhy = BfRecWhy)
 		return
@@ -8561,15 +8573,17 @@ BfJson(v) {
 }
 
 BfJsonStr(s) {
-	out := ""
+	; the usual case (plain text, line breaks, tabs) with built-in replaces - a 100 KB fight
+	;   recording took about a second character by character
+	out := StrReplace(StrReplace(s, "\", "\\"), """", "\""")
+	out := StrReplace(StrReplace(StrReplace(out, "`r", "\r"), "`n", "\n"), "`t", "\t")
+	if (!RegExMatch(out, "[^\x20-\x7E]"))
+		return """" . out . """"
+	s := out, out := ""
 	Loop, Parse, s
 		{
 		c := A_LoopField, o := Ord(c)
-		if (c = """")
-			out .= "\"""
-		else if (c = "\")
-			out .= "\\"
-		else if (o < 32 or o > 126)
+		if (o < 32 or o > 126)
 			out .= Format("\u{:04x}", o)
 		else
 			out .= c
@@ -24904,6 +24918,8 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.0.0", ["Fight recordings mark any moment the fight loop stood still for over 0.4 s, and what was busy then (a 1.3 s freeze was seen in a Pinions fight)"
+	, "Sending a lost fight is much faster (the text is prepared with built-in replaces instead of letter by letter)"]])
 VersionNotes.Push(["BlueFisch 1.9.9", ["Tray menu > Test background mode: checks whether this PC can see and control Roblox while it is behind other windows (the first step towards running BlueFisch alt-tabbed)"]])
 VersionNotes.Push(["BlueFisch 1.9.8", ["Bellona's Waraxe: the dividing line between the two bars follows them instead of sitting fixed in the middle, so a bar that crosses the middle is no longer cut in half and lost"]])
 VersionNotes.Push(["BlueFisch 1.9.7", ["Bellona's Waraxe: the bar's own border is no longer taken for the fish (the right bar chased its own edge across the screen)"]])
