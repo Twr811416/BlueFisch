@@ -4829,7 +4829,7 @@ return
 ;====================================================================================================;
 
 BfDataLoad() {
-	global BfMuts, BfFish, BfRarCol, BfTiers, BfMutIdx, BfFishIdx
+	global BfMuts, BfFish, BfRarCol, BfTiers, BfMutIdx, BfFishIdx, BfRarSeen, DataDir
 	BfMuts := [], BfFish := [], BfRarCol := {}, BfTiers := [], BfMutIdx := {}, BfFishIdx := {}
 	Loop, Read, %A_ScriptDir%\mutations.txt
 		{
@@ -4873,7 +4873,6 @@ BfDataLoad() {
 			}
 		}
 	; colours each rarity has been seen in on this screen (learned from clean reads)
-	global BfRarSeen, DataDir
 	BfRarSeen := {}
 	IniRead, sec, %DataDir%\RarityColours.ini, Seen
 	Loop, Parse, sec, `n, `r
@@ -22067,9 +22066,11 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.5.2", ["Fixed 1.5.1 not starting (""illegal character"" error at line 22070)"
+	, "Every release is now checked for load errors before it is published"]])
 VersionNotes.Push(["BlueFisch 1.5.1", ["Catch pop-ups are read up to 4 times (colour and inverted grey) and the best match with the fish list is kept"
-	, "Badly misread names snap to the closest fish on the list (\"Flying Puffeiilj\" -> Flying Pufferfish)"
-	, "Fixed names running on into the weight (\"Sky Bass at,4.6kg\")"
+	, "Badly misread names snap to the closest fish on the list (""Flying Puffeiilj"" -> Flying Pufferfish)"
+	, "Fixed names running on into the weight (""Sky Bass at,4.6kg"")"
 	, "Learns each rarity's colour on your screen from clean reads, to break close calls"]])
 VersionNotes.Push(["BlueFisch 1.5", ["New Logs tab: Lifetime stats (totals, best day, by rarity, most caught, top mutations, heaviest)"
 	, "All catches: every logged catch, searchable, filtered by mutation, rarity or method, sortable by column"

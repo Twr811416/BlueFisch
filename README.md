@@ -44,5 +44,6 @@ Already using BlueFisch? On its first start, BlueFisch copies the `Settings.ini`
 - `fish.txt` and `mutations.txt` come from the Official Fisch Wiki (fischipedia.org, CC BY-NC-SA 4.0).
 - `mutations.txt` (`Name|#RRGGBB|multiplier`) and `fish.txt` (`RARITY|Tier|#RRGGBB` lines, then `Fish Name|Tier`) are plain lists. Edit them and publish, and every PC gets the new lists on its next launch.
 - `manifest.txt` lists each file's SHA-256 fingerprint, and every launch compares the local files against it.
+- Before releasing, run `python tools/ahkcheck.py BlueFisch.Main.ahk` (and `BlueFisch.ahk`). It catches the errors that stop AutoHotkey v1 from loading the script: bad strings (quotes are escaped as `""`, never `\"`), characters that aren't allowed outside strings, unbalanced brackets, and calls to functions that don't exist. It exits with 1 when it finds any.
 - To release a change, run `powershell -ExecutionPolicy Bypass -File tools\publish.ps1 -Version x.y.z`. Then push the changed files and `manifest.txt` together.
 - `BlueFisch.exe` in the zip is AutoHotkey v1.1.37.02 (`AutoHotkeyU64.exe`), renamed. AutoHotkey is GPL v2; see `AutoHotkey-license.txt` in the zip.
