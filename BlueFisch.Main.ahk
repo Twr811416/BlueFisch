@@ -2928,7 +2928,8 @@ if (!FoundBar)
 	}
 
 BarX := RunLeft + (RunWidth/2)
-; self-tune score: how much of the fight the fish sits inside the bar
+; self-tune score: how much of the fight the fish sits inside the bar (for Pinions Aria FishX is
+;   the planner's target, the note or the fish: the score is how well the bar follows it)
 if (BfTuneActive and FishX >= 0 and RunWidth > 8)
 	{
 	BfTrkN++
@@ -8778,7 +8779,9 @@ BfTuneStart() {
 		BfProfSd := StoppingDistanceMultiplier
 		}
 	BfTuneActive := false
-	if (!BfTuneOn or ControlMode = "Manual" or (SpecialRod != "None" and SpecialRod != "Splitbranch Twig"))
+	; every rod is tuned (special rods too: their steering uses the same Kp / Kd / stopping
+	;   distance); only Manual control has nothing to tune
+	if (!BfTuneOn or ControlMode = "Manual")
 		return
 	key := BfTuneKey()
 	if (key = "")
@@ -14521,7 +14524,7 @@ BellonaScan() {
 ;   in the bar it brakes by the stopping distance; outside the bar it uses Kp / Kd; a fish at the
 ;   end of its track gets a full push. Positions are inside the capture area, each bar in its half.
 BellonaDrive(sd) {
-	global BelA, BelB, BelF, BelOK, BelDown, QpcFreq, CaptureW, BelSplit
+	global BelA, BelB, BelF, BelOK, BelDown, QpcFreq, CaptureW, BelSplit, BfTuneActive, BfTrkN, BfTrkIn
 	global Kp, Kd, StoppingDistanceMultiplier, VelocitySmoothing, ResolutionScaling
 	static pT := [0, 0], pB := [0, 0], pF := [0, 0], vB := [0, 0], vF := [0, 0], bias := [0, 0], acc := [0, 0]
 	static avgW := [0, 0], cand := [-1, -1]
@@ -14573,6 +14576,13 @@ BellonaDrive(sd) {
 		pT[sd] := tn, pB[sd] := bar, pF[sd] := fish
 		}
 	pe := bar - fish, rv := vB[sd] - vF[sd]
+	; self-tune score: how much of the fight each fish sits inside its bar
+	if (BfTuneActive)
+		{
+		BfTrkN++
+		if (Abs(pe) <= w / 2)
+			BfTrkIn++
+		}
 	half := (BelSplit > 0) ? BelSplit * 4 : CaptureW / 2, lo := (sd = 1) ? 0 : half, hi := (sd = 1) ? half : CaptureW
 	rs := (ResolutionScaling > 0) ? ResolutionScaling : 1
 	; the fish only has to stay inside these wide bars: anywhere in the middle half of the bar, and
@@ -24923,6 +24933,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.0.3", ["Self-tuning now covers every rod, special rods included (Pinions Aria, Bellona's Waraxe, ...) - only Manual control is left alone"]])
 VersionNotes.Push(["BlueFisch 2.0.2", ["Pinions Aria: the note search has its own area (the fish track's width, from just under the top menu down to the bar) instead of borrowing the shake area's size"]])
 VersionNotes.Push(["BlueFisch 2.0.1", ["Pinions Aria: notes are seen as soon as they appear near the top of the screen - the note search used the shake area, which starts 25 % down, so every note had already fallen a quarter of the screen"]])
 VersionNotes.Push(["BlueFisch 2.0.0", ["Fight recordings mark any moment the fight loop stood still for over 0.4 s, and what was busy then (a 1.3 s freeze was seen in a Pinions fight)"
