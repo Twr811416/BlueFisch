@@ -1,1 +1,2 @@
 # BlueFisch community stats: the Google Apps Script web app address (ends in /exec) goes on the next line. Empty = off.
+https://script.google.com/macros/s/AKfycbynsd1-DaiG4ncRLcHP-TNudwJ8bDsnxSYgbSJsRRBSKHPyv2tRSo6-wXq9SOIvfcDJ/exec

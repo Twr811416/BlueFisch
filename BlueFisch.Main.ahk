@@ -24254,6 +24254,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.8.2", ["Help improve BlueFisch is switched on: you will be asked once whether to send anonymised rod data (General > Help improve BlueFisch to change it)"]])
 VersionNotes.Push(["BlueFisch 1.8.1", ["Clearer wording: General > Help improve BlueFisch > Send anonymised rod data to improve the program"]])
 VersionNotes.Push(["BlueFisch 1.8.0", ["Community stats (opt-in, asked once): anonymous reports to 816 every 30 minutes of fishing and on stop - rods used, how fights end, time on the fish, problems, fish names missing from the list"
 	, "General > Community stats: switch it on or off, an optional nickname, and What gets sent (opens the last report)"
