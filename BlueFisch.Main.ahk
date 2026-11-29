@@ -1647,6 +1647,7 @@ WhCatches := 0
 WhLastCatchTick := 0
 WhLastSummary := A_TickCount
 WhStalled := false
+BfTelStart()
 WhEvent("start")
 settimer, WhTick, 30000
 send {lbutton up}
@@ -2928,6 +2929,12 @@ if (BfTuneActive and FishX >= 0 and RunWidth > 8)
 	if (Abs(FishX - BarX) <= RunWidth / 2)
 		BfTrkIn++
 	}
+if (FishX >= 0 and RunWidth > 8)
+	{
+	BfTelFN++
+	if (Abs(FishX - BarX) <= RunWidth / 2)
+		BfTelFIn++
+	}
 CastBlindN := 0
 MoveHudBarSpan(RunLeft, RunWidth)
 
@@ -3263,6 +3270,9 @@ MgInPlay := false
 BfLog("Rod minigame over (" . (MgOverWhy = "" ? "bar gone" : MgOverWhy) . ")")
 BfRecEnd(MgOverWhy)
 BfTuneFinish(MgOverWhy)
+BfTelFight(MgOverWhy, BfTelFN, BfTelFIn)
+BfTelFN := 0, BfTelFIn := 0
+BfTelCatch("Rod")
 BfAddCatch("Rod", BfFightT ? (A_TickCount - BfFightT) / 1000 : 0)
 ; read the hotbar again now and then, in case the rod was swapped
 BfRodCatches := BfRodCatches + 1
@@ -3596,6 +3606,7 @@ goto HarpoonAimLoop
 
 SpCountCatch:
 BfLog(FishingMethod . " minigame finished")
+BfTelCatch(FishingMethod)
 BfAddCatch(FishingMethod, (FishingMethod = "Spear") ? (SpLastSeen - SpGameStart) / 1000 : (A_TickCount - HpGameStart) / 1000)
 WhCatches := WhCatches + 1
 PnlNoteCatch()
@@ -4484,11 +4495,13 @@ BfLog("Watchdog: no progress for " . BfWatchSec . " s on """ . (TipLines.HasKey(
 if (BfWatchKicks >= 3 and (!WhLastCatchTick or A_TickCount - WhLastCatchTick > BfWatchSec * 3000))
 	{
 	BfLog("Watchdog: 3 resets without a catch - stopping")
+	BfTelIssue("stuck_stopped")
 	Tip(7, "Current Task: Stopped - stuck 3 times (F12 saves a problem report)")
 	WhEvent("stall")
 	MacroRunning := false
 	return
 	}
+BfTelIssue("stuck_reset")
 BfToast("Stuck for " . BfWatchSec . " s - resetting", "warn")
 send {lbutton up}
 send {rbutton up}
@@ -6527,6 +6540,8 @@ if (BfRodNeedDetect)
 		IniWrite, 1, %SettingsFile%, GUI, OcrInProgress
 		BfRodDetect()
 		IniWrite, 0, %SettingsFile%, GUI, OcrInProgress
+		if (BfRodName = "")
+			BfTelIssue("rod_not_read")
 		}
 	BfPrevSR := SpecialRod
 	BfRodApply()
@@ -7732,6 +7747,7 @@ BfCatchFinish() {
 	SetTimer, BfCatchRead, Off
 	pc := BfPendingCard, BfPendingCard := ""
 	b := BfReadBest, BfReadBest := ""
+	BfTelPopup(b)
 	if (!IsObject(b))
 		{
 		BfWriteCatchCsv(pc)
@@ -7777,6 +7793,349 @@ BfReadable(c) {
 }
 
 ;----------------------------------------------------------------------------------------------------
+
+;---- Community stats (opt-in) ------------------------------------------------------------------
+;   Only with the player's yes (asked once, General > Community stats to change it). Every 30 min
+;   of fishing and when the macro stops, one small JSON report goes to the address in
+;   telemetry.txt (816's Google Sheet): version, minutes, catches, per rod how fights went,
+;   counted problems, fish names that are not in fish.txt, screen size and the main settings.
+;   No Roblox name, screenshots, files or chat; a random install ID stands in for the player.
+;   The last report is kept in Documents\BlueFisch\Logs\telemetry-last.json to look at.
+BfTelInit() {
+	global BfTelUrl, BfTelOn, BfTelId, BfTelNick, SettingsFile
+	BfTelUrl := ""
+	Loop, Read, %A_ScriptDir%\telemetry.txt
+		{
+		u := Trim(A_LoopReadLine)
+		if (RegExMatch(u, "^https://[\w.-]+/[\w./?=&%-]*$"))
+			{
+			BfTelUrl := u
+			break
+			}
+		}
+	IniRead, BfTelOn, %SettingsFile%, GUI, ShareStats, -1
+	if BfTelOn not in -1,0,1
+		BfTelOn := -1
+	IniRead, BfTelId, %SettingsFile%, GUI, InstallId, %A_Space%
+	if (!RegExMatch(BfTelId, "^[a-f][0-9a-f]{15}$"))
+		{
+		BfTelId := ""
+		Loop, 16
+			{
+			Random, r, % (A_Index = 1) ? 10 : 0, 15   ; starts with a letter, so it always stays text
+			BfTelId .= Format("{:x}", r)
+			}
+		IniWrite, %BfTelId%, %SettingsFile%, GUI, InstallId
+		}
+	IniRead, BfTelNick, %SettingsFile%, GUI, StatsNickname, %A_Space%
+	BfTelNick := BfTelCleanNick(BfTelNick)
+	BfTelReset()
+}
+
+BfTelCleanNick(n) {
+	return SubStr(Trim(RegExReplace(n, "[^\w .-]")), 1, 24)
+}
+
+BfTelReset() {
+	global BfTel
+	BfTel := {t0: A_TickCount, caught: {Rod: 0, Spear: 0, Harpoon: 0}, rods: {}, issues: {}, unk: [], rar: {}, mut: 0, popups: 0}
+}
+
+BfTelIssue(code) {
+	global BfTel
+	if (!IsObject(BfTel))
+		return
+	BfTel.issues[code] := BfTel.issues.HasKey(code) ? BfTel.issues[code] + 1 : 1
+}
+
+; the record for the rod in hand
+BfTelRod() {
+	global BfTel, BfRodName, BfRodEnch, SpecialRod
+	k := (BfRodName != "") ? BfRodName : "(not read)"
+	if (!BfTel.rods.HasKey(k))
+		BfTel.rods[k] := {name: k, ench: BfRodEnch, mode: SpecialRod, fights: 0, on: 0, onN: 0, popups: 0, ends: {}}
+	return BfTel.rods[k]
+}
+
+; a rod fight ended: how it ended and how much of it the fish was inside the bar
+BfTelFight(why, n, inside) {
+	global BfTel
+	if (!IsObject(BfTel))
+		return
+	r := BfTelRod()
+	r.fights += 1
+	if (n >= 40)
+		r.on += inside / n, r.onN += 1
+	why := (why = "") ? "bargone" : why
+	r.ends[why] := r.ends.HasKey(why) ? r.ends[why] + 1 : 1
+}
+
+BfTelCatch(method) {
+	global BfTel
+	if (IsObject(BfTel))
+		BfTel.caught[method] := (BfTel.caught.HasKey(method) ? BfTel.caught[method] : 0) + 1
+}
+
+; what the catch pop-up reader made of it (b = its best read, or "" when no pop-up was read)
+BfTelPopup(b) {
+	global BfTel, FishingMethod, BfOcrOn
+	if (!IsObject(BfTel))
+		return
+	if (!IsObject(b))
+		{
+		if (BfOcrOn)
+			BfTelIssue("popup_not_read")
+		return
+		}
+	BfTel.popups += 1
+	if (FishingMethod = "Rod")
+		BfTelRod().popups += 1
+	if (b.q >= 1)
+		{
+		raw := SubStr(Trim(RegExReplace(b.name, "[^\w '-]")), 1, 40)
+		if (raw != "" and BfTel.unk.MaxIndex() < 15)
+			{
+			for i, u in BfTel.unk
+				if (u.t = raw)
+					return
+			BfTel.unk.Push({t: raw, r: SubStr(b.rar, 1, 20)})
+			}
+		BfTelIssue("fish_not_in_list")
+		return
+		}
+	if (b.rar != "")
+		BfTel.rar[b.rar] := BfTel.rar.HasKey(b.rar) ? BfTel.rar[b.rar] + 1 : 1
+	if (b.mut != "")
+		BfTel.mut += 1
+}
+
+BfTelStart() {
+	global BfTelSess
+	BfTelSess := ""
+	Loop, 8
+		{
+		Random, r, % (A_Index = 1) ? 10 : 0, 15
+		BfTelSess .= Format("{:x}", r)
+		}
+	BfTelReset()
+	SetTimer, BfTelBeat, 1800000
+}
+
+BfTelSend(kind) {
+	global BfTel, BfTelOn, BfTelUrl, BfTelId, BfTelNick, BfTelSess, BfVer, DataDir, FishingMethod, RobloxHwnd
+	global ControlMode, SpecialRod, BfSpecialSetting, BfRodApplied, CastMode, BfOcrOn, BfTuneOn, BfThemeName
+	if (BfTelOn != 1 or BfTelUrl = "" or !IsObject(BfTel))
+		return
+	mins := (A_TickCount - BfTel.t0) / 60000
+	tot := 0
+	for k, v in BfTel.caught
+		tot += v
+	if (mins < 2 and tot = 0)
+		return
+	rods := []
+	for k, r in BfTel.rods
+		rods.Push({name: r.name, ench: r.ench, mode: r.mode, fights: r.fights, popups: r.popups, onfish: r.onN ? Round(r.on / r.onN * 100, 1) : "", ends: r.ends})
+	rw := "", rh := ""
+	if (RobloxHwnd)
+		WinGetPos, , , rw, rh, ahk_id %RobloxHwnd%
+	d := {v: BfVer, id: BfTelId, nick: BfTelNick, sess: BfTelSess, kind: kind, mins: Round(mins, 1), method: FishingMethod
+		, catches: BfTel.caught, popups: BfTel.popups, rods: rods, issues: BfTel.issues, unknown: BfTel.unk, rarities: BfTel.rar, mutated: BfTel.mut
+		, env: {os: A_OSVersion, screen: A_ScreenWidth . "x" . A_ScreenHeight, dpi: A_ScreenDPI, roblox: (rw != "") ? rw . "x" . rh : ""}
+		, cfg: {control: ControlMode, special: BfRodApplied ? BfSpecialSetting : SpecialRod, cast: CastMode, ocr: BfOcrOn ? 1 : 0, tune: BfTuneOn ? 1 : 0, theme: BfThemeName}}
+	body := BfJson(d)
+	BfTelReset()
+	dir := DataDir . "\Logs"
+	if !InStr(FileExist(dir), "D")
+		FileCreateDir, %dir%
+	FileDelete, %dir%\telemetry-last.json
+	FileAppend, %body%, %dir%\telemetry-last.json, UTF-8
+	BfTelPost(body)
+}
+
+; one request at a time, in the background; a failed one waits in a small queue (newest 20)
+BfTelPost(body) {
+	global BfTelUrl, BfTelReq, BfTelBody, BfTelT
+	if (IsObject(BfTelReq))
+		{
+		BfTelQueue(body)
+		return
+		}
+	try
+		{
+		r := ComObjCreate("WinHttp.WinHttpRequest.5.1")
+		r.SetTimeouts(5000, 5000, 15000, 15000)
+		r.Open("POST", BfTelUrl, true)
+		r.SetRequestHeader("Content-Type", "text/plain; charset=utf-8")
+		r.Send(body)
+		}
+	catch
+		{
+		BfTelQueue(body)
+		return
+		}
+	BfTelReq := r, BfTelBody := body, BfTelT := A_TickCount
+	SetTimer, BfTelCheck, 1000
+}
+
+BfTelQueue(body) {
+	global DataDir
+	f := DataDir . "\Logs\telemetry-queue.txt"
+	FileRead, q, %f%
+	lines := []
+	Loop, Parse, q, `n, `r
+		if (A_LoopField != "")
+			lines.Push(A_LoopField)
+	lines.Push(body)
+	while (lines.MaxIndex() > 20)
+		lines.RemoveAt(1)
+	out := ""
+	for i, l in lines
+		out .= l . "`n"
+	FileDelete, %f%
+	FileAppend, %out%, %f%, UTF-8
+}
+
+BfTelDequeue() {
+	global DataDir
+	f := DataDir . "\Logs\telemetry-queue.txt"
+	if (!FileExist(f))
+		return ""
+	FileRead, q, %f%
+	first := "", rest := ""
+	Loop, Parse, q, `n, `r
+		{
+		if (A_LoopField = "")
+			continue
+		if (first = "")
+			first := A_LoopField
+		else
+			rest .= A_LoopField . "`n"
+		}
+	FileDelete, %f%
+	if (rest != "")
+		FileAppend, %rest%, %f%, UTF-8
+	return first
+}
+
+; JSON for plain AHK objects: arrays (keys 1..n) and objects, numbers, strings (ASCII + \u escapes)
+BfJson(v) {
+	if (IsObject(v))
+		{
+		n := v.Count()
+		arr := (n = 0) ? false : (v.MinIndex() = 1 and v.MaxIndex() = n)
+		out := ""
+		for k, x in v
+			out .= (out = "" ? "" : ",") . (arr ? "" : BfJsonStr(k) . ":") . BfJson(x)
+		return arr ? "[" . out . "]" : "{" . out . "}"
+		}
+	if (RegExMatch(v, "^-?(0|[1-9]\d*)(\.\d+)?$"))
+		return v
+	return BfJsonStr(v)
+}
+
+BfJsonStr(s) {
+	out := ""
+	Loop, Parse, s
+		{
+		c := A_LoopField, o := Ord(c)
+		if (c = """")
+			out .= "\"""
+		else if (c = "\")
+			out .= "\\"
+		else if (o < 32 or o > 126)
+			out .= Format("\u{:04x}", o)
+		else
+			out .= c
+		}
+	return """" . out . """"
+}
+
+BfTelBeat:
+if (!MacroRunning)
+	{
+	SetTimer, BfTelBeat, Off
+	return
+	}
+BfTelSend("beat")
+return
+
+BfTelCheck:
+BfTelOk := -1
+try
+	{
+	if (BfTelReq.WaitForResponse(0))
+		BfTelOk := (BfTelReq.Status >= 200 and BfTelReq.Status < 400) ? 1 : 0
+	}
+catch
+	BfTelOk := 0
+if (BfTelOk = -1 and A_TickCount - BfTelT < 30000)
+	return
+SetTimer, BfTelCheck, Off
+BfTelReq := ""
+if (BfTelOk != 1)
+	{
+	BfTelQueue(BfTelBody)
+	BfLog("Community stats: could not send - kept for later")
+	return
+	}
+BfTelNext := BfTelDequeue()
+if (BfTelNext != "")
+	BfTelPost(BfTelNext)
+return
+
+; reports that could not be sent before go out a while after start
+BfTelFlush:
+if (BfTelOn = 1 and BfTelUrl != "" and !IsObject(BfTelReq))
+	{
+	BfTelNext := BfTelDequeue()
+	if (BfTelNext != "")
+		BfTelPost(BfTelNext)
+	}
+return
+
+; asked once, when there is somewhere to send to and the player has read the rules
+BfTelAsk:
+if (BfTelUrl = "" or BfTelOn != -1)
+	return
+if (!ReadThisAccepted or MacroRunning)
+	{
+	SetTimer, BfTelAsk, -60000
+	return
+	}
+MsgBox, 0x40024, BlueFisch - community stats, % "Help 816 improve BlueFisch?`n`nWhile you fish, BlueFisch can send a small anonymous report every 30 minutes and when you stop:`n`n"
+	. "•  version, minutes fished, catches per method`n"
+	. "•  per rod: name, enchantments, fights, time on the fish, how fights ended`n"
+	. "•  problems: stuck resets, pop-ups or rods it could not read, fish names missing from its list`n"
+	. "•  screen size, DPI, Windows version and the main settings`n`n"
+	. "No Roblox name, screenshots, files or chat. A random ID stands in for you; a nickname is optional.`n"
+	. "The last report is saved in Documents\BlueFisch\Logs\telemetry-last.json.`n`n"
+	. "You can change this any time in General > Community stats."
+IfMsgBox, Yes
+	BfTelOn := 1
+else
+	BfTelOn := 0
+IniWrite, %BfTelOn%, %SettingsFile%, GUI, ShareStats
+if (hBfTelChk)
+	GuiControl, 1:, %hBfTelChk%, % (BfTelOn = 1) ? 1 : 0
+BfLog("Community stats: " . (BfTelOn = 1 ? "on" : "off"))
+return
+
+BfTelChanged:
+GuiControlGet, BfTelChkV, 1:, BfTelChk
+GuiControlGet, BfTelNickV, 1:, BfTelNickIn
+BfTelOn := BfTelChkV ? 1 : 0
+BfTelNick := BfTelCleanNick(BfTelNickV)
+IniWrite, %BfTelOn%, %SettingsFile%, GUI, ShareStats
+IniWrite, %BfTelNick%, %SettingsFile%, GUI, StatsNickname
+return
+
+BfTelShow:
+BfTelLast := DataDir . "\Logs\telemetry-last.json"
+if (FileExist(BfTelLast))
+	Run, notepad.exe "%BfTelLast%"
+else
+	MsgBox, 0x40040, BlueFisch - community stats, Nothing has been sent from this PC yet.`n`nWhen it is on, each report holds: version, minutes, catches per method, per rod (name, enchantments, fights, time on the fish, how fights ended), counted problems, fish names missing from the list, screen size, DPI, Windows version and the main settings.`n`nThe last one sent is kept in Documents\BlueFisch\Logs\telemetry-last.json.
+return
 
 BfTuneKey() {
 	global WhiteBarSize, FishBarLeft, FishBarRight, BfRodName
@@ -8610,8 +8969,12 @@ if (SwitchPending != "")
 	SwitchPending := ""
 	}
 settimer, WhTick, off
+SetTimer, BfTelBeat, Off
 if (WhStartTick)
+	{
+	BfTelSend("stop")
 	WhEvent("stop")
+	}
 WhStartTick := 0
 settimer, runtime, off
 settimer, FocusGuard, off
@@ -8752,6 +9115,9 @@ if BfStopCatches is not integer
 BfVersionLoad()
 BfDataLoad()
 BfAlertsLoad()
+BfTelInit()
+SetTimer, BfTelAsk, -8000
+SetTimer, BfTelFlush, -90000
 BfUpdateReady := false
 IniRead, BfAutoCalibOn, %SettingsFile%, GUI, AutoCalibrate, 1
 IniRead, BfTuneOn, %SettingsFile%, GUI, SelfTune, 1
@@ -9065,6 +9431,7 @@ PCElapsed := (PCNow - PCStart) / QpcFreq
 if (PCElapsed > PerfectFailTimeout)
 	{
 	Tip(8, "Action: Perfect cast timed out - released")
+	BfTelIssue("perfect_cast_timeout")
 	BfCastRecEnd("timeout")
 	gosub, HideCastHud
 	return
@@ -21524,6 +21891,31 @@ IconTips[hC] := "Uses Windows' built-in text recognition, on this PC only,`nonce
 Gui, Font, s8 Norm c%ColorMuted%, Segoe UI
 Gui, Add, Text, x%CX% y1014 w%TXW% h20 HwndhL, Catches are logged to Documents\BlueFisch\Logs\catches.csv
 GeneralCtrls.Push(hL)
+
+hC := AddPanel(CARDX, 1052, CARDW, 116)
+GeneralCtrls.Push(hC)
+Gui, Font, s8 Bold c%ColorMuted%, Segoe UI
+Gui, Add, Text, x%CX% y1062 w%TXW% h16 HwndhL, COMMUNITY STATS
+GeneralCtrls.Push(hL)
+Gui, Font, s9 Norm c%ColorText%, Segoe UI
+tlChk := (BfTelOn = 1) ? "Checked" : ""
+tlDis := (BfTelUrl = "") ? "Disabled" : ""
+Gui, Add, CheckBox, x%CX% y1084 w420 h20 c%ColorText% vBfTelChk %tlChk% %tlDis% gBfTelChanged HwndhBfTelChk, % "Send anonymous stats to 816 (rods, catches, problems)" . (BfTelUrl = "" ? "  -  not active yet" : "")
+GeneralCtrls.Push(hBfTelChk)
+IconTips[hBfTelChk] := "Every 30 minutes of fishing and when you stop, a small report:`nversion, minutes, catches, per rod how fights went, counted problems,`nfish names missing from the list, screen size and the main settings.`n`nNo Roblox name, screenshots, files or chat. A random ID stands in for you."
+Gui, Font, s9 Norm c%ColorMuted%, Segoe UI
+Gui, Add, Text, x%CX% y1110 w%LW% h20 HwndhL, Nickname (optional):
+GeneralCtrls.Push(hL)
+Gui, Add, Edit, x%IX% y1110 w%IW% h20 vBfTelNickIn gBfTelChanged Limit24 HwndhC, %BfTelNick%
+GeneralCtrls.Push(hC)
+ThemedCtrls.Push(hC)
+IconTips[hC] := "Shown to 816 next to your stats. Leave empty to stay anonymous."
+Gui, Font, s9 Bold c%ColorAccent%, Segoe UI
+Gui, Add, Text, x%CX% y1136 w170 h24 Center +0x100 +0x200 gBfTelShow HwndhC, 🔍  What gets sent
+GeneralCtrls.Push(hC)
+SpecialBrushes[hC] := {brush: hBrushBorder, text: ColorAccentBGR}
+RoundCtrl(hC, 170, 24, 7)
+Gui, Font, s9 Norm c%ColorMuted%, Segoe UI
 Gui, Font, s9 Norm c%ColorMuted%, Segoe UI
 return
 
@@ -23862,6 +24254,9 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.8.0", ["Community stats (opt-in, asked once): anonymous reports to 816 every 30 minutes of fishing and on stop - rods used, how fights end, time on the fish, problems, fish names missing from the list"
+	, "General > Community stats: switch it on or off, an optional nickname, and What gets sent (opens the last report)"
+	, "Nothing is sent until 816 switches the receiver on, and never without your yes"]])
 VersionNotes.Push(["BlueFisch 1.7.2", ["Rod tuning page redrawn as a dashboard: steering gains on the left, time on fish on the right, with a status badge"
 	, "Kp, Kd and Sd are named properly (proportional gain, derivative gain, stopping distance); hover one for what it does, its profile and tuned values and its current step"
 	, "Smooth curve with a gradient fill, mean and trend; hover a fight or a cast to read it"
