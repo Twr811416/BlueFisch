@@ -14381,18 +14381,22 @@ BellonaDrive(sd) {
 	BelPrevF[sd] := fish
 	BelPrevB[sd] := bar
 
+	; Held moves the bar right, let go moves it left. Outside a calm zone around the fish it steers
+	;   by where the bar will be 0.2 s from now (so it brakes before it overshoots); inside the zone
+	;   it only pushes against the bar's drift, which keeps it still under a still fish. Before, the
+	;   zone was 3.5 % of the bar and it kept its last button there, so it swung side to side.
 	span := BelB[sd] - BelA[sd]
-	dead := span * 0.035
+	dead := span * 0.12
 	err := fish - bar
 	rel := BelBVel[sd] - BelVel[sd]
-	pe := err - (rel * 0.13)
+	pe := err - (rel * 0.20)
 
 	if (pe > dead)
 		want := true
 	else if (pe < -dead)
 		want := false
 	else
-		want := BelDown[sd]
+		want := (rel < 0)
 
 	if (want and !BelDown[sd])
 		{
@@ -24705,6 +24709,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.9.2", ["Bellona's Waraxe: calmer steering for both bars - a wider calm zone round the fish where it only stops the bar drifting, and it brakes earlier (it used to swing side to side)"]])
 VersionNotes.Push(["BlueFisch 1.9.1", ["With Send anonymised rod data on, a lost fight's recording is sent too (at most 5 a session), so fixes can be made from real fights"]])
 VersionNotes.Push(["BlueFisch 1.9.0", ["A rod minigame with no catch pop-up at all (4 reads) is no longer counted or logged as a catch; 6 in a row stops the macro (e.g. stuck underwater)"
 	, "Bellona's Waraxe fights are recorded too (both bars, both fish, both buttons) - in F12 reports"]])
