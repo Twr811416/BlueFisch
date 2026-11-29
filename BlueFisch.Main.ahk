@@ -2152,7 +2152,7 @@ MgRealSeenT := A_TickCount
 BfFightT := A_TickCount
 BfPnW := 0, BfPnT := 0, BfPnV := 0, BfPnBadN := 0, PnFlashAt := 0, BfPnBadAt := 0, BfPnVL := 0, BfPnVR := 0, BfPnAltT := 0
 BfRecStart()
-HudBel := ""
+HudBel := "", BelSplit := 0
 BfTuneStart()
 BarCalcFailsafeCounter := 0
 Tip(10, "")
@@ -14194,7 +14194,7 @@ NoiseScan() {
 
 BellonaScan() {
 	global pCaptureBits, CaptureW, CaptureH
-	global BelA, BelB, BelF, BelOK, BelSeen
+	global BelA, BelB, BelF, BelOK, BelSeen, BelSplit
 	BelSeen := false
 	BelA := [0, 0]
 	BelB := [0, 0]
@@ -14237,8 +14237,11 @@ BellonaScan() {
 	sd := 1
 	while (sd <= 2)
 		{
-		lo := (sd = 1) ? 0 : halfc
-		hi := (sd = 1) ? halfc : ncol
+		; the split between the two bars' halves follows them (halfway between where they are, kept
+		;   within the middle 40 %): at a fixed middle, a bar crossing it was cut and lost
+		split := (BelSplit >= ncol * 0.3 and BelSplit <= ncol * 0.7) ? Round(BelSplit) : halfc
+		lo := (sd = 1) ? 0 : split
+		hi := (sd = 1) ? split : ncol
 		hist := []
 		bi := 0
 		while (bi < 64)
@@ -14380,6 +14383,8 @@ BellonaScan() {
 			}
 		sd++
 		}
+	if (BelOK[1] and BelOK[2])
+		BelSplit := Max(ncol * 0.3, Min(ncol * 0.7, ((BelA[1] + BelB[1]) / 2 + (BelA[2] + BelB[2]) / 2) / 2 / step))
 	return (BelOK[1] or BelOK[2]) ? 2 : (BelSeen ? 1 : 0)
 }
 
@@ -14389,7 +14394,7 @@ BellonaScan() {
 ;   in the bar it brakes by the stopping distance; outside the bar it uses Kp / Kd; a fish at the
 ;   end of its track gets a full push. Positions are inside the capture area, each bar in its half.
 BellonaDrive(sd) {
-	global BelA, BelB, BelF, BelOK, BelDown, QpcFreq, CaptureW
+	global BelA, BelB, BelF, BelOK, BelDown, QpcFreq, CaptureW, BelSplit
 	global Kp, Kd, StoppingDistanceMultiplier, VelocitySmoothing, ResolutionScaling
 	static pT := [0, 0], pB := [0, 0], pF := [0, 0], vB := [0, 0], vF := [0, 0], bias := [0, 0], acc := [0, 0]
 	static avgW := [0, 0], cand := [-1, -1]
@@ -14411,7 +14416,7 @@ BellonaDrive(sd) {
 	;   120 px is only believed when the next reading agrees with it.
 	if (avgW[sd] > 0 and Abs(w - avgW[sd]) > avgW[sd] * 0.1)
 		{
-		mid := CaptureW / 2
+		mid := (BelSplit > 0) ? BelSplit * 4 : CaptureW / 2
 		bar := (Abs(BelA[sd] - mid) > Abs(BelB[sd] - mid)) ? BelA[sd] + avgW[sd] / 2 : BelB[sd] - avgW[sd] / 2
 		w := avgW[sd]
 		}
@@ -14441,7 +14446,7 @@ BellonaDrive(sd) {
 		pT[sd] := tn, pB[sd] := bar, pF[sd] := fish
 		}
 	pe := bar - fish, rv := vB[sd] - vF[sd]
-	half := CaptureW / 2, lo := (sd = 1) ? 0 : half, hi := (sd = 1) ? half : CaptureW
+	half := (BelSplit > 0) ? BelSplit * 4 : CaptureW / 2, lo := (sd = 1) ? 0 : half, hi := (sd = 1) ? half : CaptureW
 	rs := (ResolutionScaling > 0) ? ResolutionScaling : 1
 	; the fish only has to stay inside these wide bars: anywhere in the middle half of the bar, and
 	;   not moving fast, the bar is held still by pulsing (before: 36 px and 120 px/s, so it swung)
@@ -24791,6 +24796,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.9.8", ["Bellona's Waraxe: the dividing line between the two bars follows them instead of sitting fixed in the middle, so a bar that crosses the middle is no longer cut in half and lost"]])
 VersionNotes.Push(["BlueFisch 1.9.7", ["Bellona's Waraxe: the bar's own border is no longer taken for the fish (the right bar chased its own edge across the screen)"]])
 VersionNotes.Push(["BlueFisch 1.9.6", ["Fixes 1.9.4 and 1.9.5 not starting (Else with no matching If in the Bellona steering)"]])
 VersionNotes.Push(["BlueFisch 1.9.5", ["Bellona's Waraxe: the on-screen bar shows two tracks, each with its own bar and fish, instead of one long bar"]])
