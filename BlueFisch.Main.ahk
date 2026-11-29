@@ -14365,6 +14365,7 @@ BellonaDrive(sd) {
 	global BelA, BelB, BelF, BelOK, BelDown, QpcFreq, CaptureW
 	global Kp, Kd, StoppingDistanceMultiplier, VelocitySmoothing, ResolutionScaling
 	static pT := [0, 0], pB := [0, 0], pF := [0, 0], vB := [0, 0], vF := [0, 0], bias := [0, 0], acc := [0, 0]
+	static avgW := [0, 0], cand := [-1, -1]
 	if (!BelOK[sd] or BelF[sd] < 0)
 		return
 	bar := (BelA[sd] + BelB[sd]) / 2, w := BelB[sd] - BelA[sd], fish := BelF[sd]
@@ -14373,10 +14374,34 @@ BellonaDrive(sd) {
 	if (dt = 0 or dt > 0.5)
 		{
 		; a new fight (or a long gap): start from rest
-		vB[sd] := 0, vF[sd] := 0, bias[sd] := 0, acc[sd] := 0
+		vB[sd] := 0, vF[sd] := 0, bias[sd] := 0, acc[sd] := 0, avgW[sd] := w, cand[sd] := -1
 		pT[sd] := tn, pB[sd] := bar, pF[sd] := fish
 		dt := 0
 		}
+	; Reading slips seen in recordings: (1) the bar touching the middle of the screen, where the two
+	;   halves are split, reads up to 100 px wider - the edge away from the split is right, so the
+	;   centre is taken from it; (2) the fish reads ~250 px off for a single frame - a jump of over
+	;   120 px is only believed when the next reading agrees with it.
+	if (avgW[sd] > 0 and Abs(w - avgW[sd]) > avgW[sd] * 0.1)
+		{
+		mid := CaptureW / 2
+		bar := (Abs(BelA[sd] - mid) > Abs(BelB[sd] - mid)) ? BelA[sd] + avgW[sd] / 2 : BelB[sd] - avgW[sd] / 2
+		w := avgW[sd]
+		}
+	else
+		avgW[sd] := avgW[sd] ? avgW[sd] * 0.9 + w * 0.1 : w
+	if (dt > 0 and Abs(fish - pF[sd]) > 120)
+		{
+		if (cand[sd] >= 0 and Abs(fish - cand[sd]) <= 40)
+			cand[sd] := -1
+		else
+			{
+			cand[sd] := fish
+			fish := pF[sd]
+			}
+		}
+	else
+		cand[sd] := -1
 	else if (dt > 0.0005)
 		{
 		a := (VelocitySmoothing >= 0.6 and VelocitySmoothing <= 1) ? VelocitySmoothing : 0.6
@@ -14390,7 +14415,9 @@ BellonaDrive(sd) {
 	pe := bar - fish, rv := vB[sd] - vF[sd]
 	half := CaptureW / 2, lo := (sd = 1) ? 0 : half, hi := (sd = 1) ? half : CaptureW
 	rs := (ResolutionScaling > 0) ? ResolutionScaling : 1
-	zoneE := Min(36 / rs, w * 0.35), zoneV := 120 / rs
+	; the fish only has to stay inside these wide bars: anywhere in the middle half of the bar, and
+	;   not moving fast, the bar is held still by pulsing (before: 36 px and 120 px/s, so it swung)
+	zoneE := Max(36 / rs, w * 0.25), zoneV := 300 / rs
 	stop := Abs(rv) * StoppingDistanceMultiplier
 	if (fish < lo + w / 2)
 		want := false
@@ -14398,7 +14425,7 @@ BellonaDrive(sd) {
 		want := true
 	else if (Abs(pe) <= zoneE and Abs(rv) <= zoneV)
 		{
-		ckp := 0.0122 * rs, ckd := 0.00488 * rs
+		ckp := Min(0.0122 * rs, 2.0 / Max(w, 1)), ckd := 0.00488 * rs
 		if (dt > 0 and dt < 0.1)
 			bias[sd] := Max(-0.2, Min(0.2, bias[sd] - 0.25 * ckp * pe * dt))
 		duty := Max(0, Min(1, 0.463 + bias[sd] - ckp * pe - ckd * rv))
@@ -24736,6 +24763,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 1.9.4", ["Bellona's Waraxe: much less wobble - each bar is held still while the fish is in the middle half of it, single-frame misreads of the fish are ignored, and a bar touching the middle of the screen no longer reads wider than it is"]])
 VersionNotes.Push(["BlueFisch 1.9.3", ["Bellona's Waraxe: each bar is now steered exactly like a normal rod's bar (same hover, braking and Kp / Kd from your profile), left click for the left bar and right click for the right"]])
 VersionNotes.Push(["BlueFisch 1.9.2", ["Bellona's Waraxe: calmer steering for both bars - a wider calm zone round the fish where it only stops the bar drifting, and it brakes earlier (it used to swing side to side)"]])
 VersionNotes.Push(["BlueFisch 1.9.1", ["With Send anonymised rod data on, a lost fight's recording is sent too (at most 5 a session), so fixes can be made from real fights"]])
