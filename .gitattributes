@@ -5,3 +5,4 @@
 *.ini -text
 *.zip binary
 *.exe binary
+*.cmd -text
