@@ -2501,13 +2501,14 @@ if (!FoundBar and !LineSeen and SpecialRod != "Remembrance" and SpecialRod != "M
 ;   the fight only counts as over when the track has gone, or after 8 s of sweeping.
 if (FoundBar)
 	ThalSweepT := 0
-else if (BfThal and ThalTrackOK and (!ThalSweepT or A_TickCount - ThalSweepT < 8000))
+else if ((BfThal ? ThalTrackOK : (SpecialRod = "None" and UiEdgeOn and TrackEdgesVisible()))
+	and (!ThalSweepT or A_TickCount - ThalSweepT < 8000))
 	{
 	if (!ThalSweepT)
 		{
 		ThalSweepT := A_TickCount, ThalSweepFlip := A_TickCount
 		ThalSweepDir := (LastFishX >= 0 and LastFishX > RunLeft + RunWidth / 2) ? 1 : 0
-		BfLog("Thalassar: bar not seen - sweeping " . (ThalSweepDir ? "right" : "left"))
+		BfLog("Bar not seen but the minigame is still up - sweeping " . (ThalSweepDir ? "right" : "left"))
 		}
 	else if (A_TickCount - ThalSweepFlip >= 600)
 		ThalSweepFlip := A_TickCount, ThalSweepDir := !ThalSweepDir
@@ -7145,6 +7146,79 @@ RandFishX() {
 	if (best >= 0)
 		LastFishX := best
 	return best
+}
+
+; The fish icon that rides above the track (orange, red, ... a coloured fish about 40 px wide,
+;   tilted). Used when the fish line itself can't be seen (a black line on a black track, a
+;   slash across it). Reads a band 8-62 px above the track: columns with several clearly coloured
+;   pixels, the group nearest where the fish was, its weighted middle.
+FishIconX() {
+	static hDC := 0, hBM := 0, pBits := 0, bw := 0
+	global hCaptureScreenDC, RobloxHwnd, FishBarLeft, FishBarTop, CaptureW, LastFishX, RunLeft, RunWidth
+	bh := 54
+	if (CaptureW < 20 or !hCaptureScreenDC)
+		return -1
+	if (bw != CaptureW)
+		{
+		if (hBM)
+			DllCall("DeleteObject", "Ptr", hBM)
+		if (!hDC)
+			hDC := DllCall("CreateCompatibleDC", "Ptr", hCaptureScreenDC, "Ptr")
+		VarSetCapacity(bi, 40, 0)
+		NumPut(40, bi, 0, "UInt"), NumPut(CaptureW, bi, 4, "Int"), NumPut(-bh, bi, 8, "Int")
+		NumPut(1, bi, 12, "UShort"), NumPut(32, bi, 14, "UShort")
+		hBM := DllCall("CreateDIBSection", "Ptr", hDC, "Ptr", &bi, "UInt", 0, "Ptr*", pBits, "Ptr", 0, "UInt", 0, "Ptr")
+		if (!hBM)
+			return -1
+		DllCall("SelectObject", "Ptr", hDC, "Ptr", hBM, "Ptr")
+		bw := CaptureW
+		}
+	RobloxClientRect(RobloxHwnd, cwx, cwy)
+	DllCall("BitBlt", "Ptr", hDC, "Int", 0, "Int", 0, "Int", bw, "Int", bh
+		, "Ptr", hCaptureScreenDC, "Int", cwx + Round(FishBarLeft), "Int", cwy + Round(FishBarTop) - 62, "UInt", 0x00CC0020)
+	; per column (every 2nd): how many coloured pixels (every 3rd row)
+	cols := []
+	x := 0
+	while (x < bw)
+		{
+		n := 0, y := 0
+		while (y < bh)
+			{
+			px := NumGet(pBits + 0, (y * bw + x) * 4, "UInt")
+			r := (px >> 16) & 0xFF, g := (px >> 8) & 0xFF, b := px & 0xFF
+			if (Max(r, g, b) >= 120 and Max(r, g, b) - Min(r, g, b) >= 45)
+				n++
+			y += 3
+			}
+		cols[x] := n
+		x += 2
+		}
+	ref := (LastFishX >= 0) ? LastFishX - FishBarLeft : RunLeft + RunWidth / 2 - FishBarLeft
+	best := -1, bestD := 999999, gS := -1, gSum := 0, gW := 0
+	x := 0
+	while (x <= bw)
+		{
+		n := (x < bw) ? cols[x] : 0
+		if (n >= 2)
+			{
+			if (gS < 0)
+				gS := x, gSum := 0, gW := 0
+			gSum += x * n, gW += n
+			}
+		else if (gS >= 0)
+			{
+			span := x - gS
+			if (span >= 14 and span <= 90 and gW >= 8)
+				{
+				c := gSum / gW
+				if (Abs(c - ref) < bestD)
+					bestD := Abs(c - ref), best := c
+				}
+			gS := -1
+			}
+		x += 2
+		}
+	return (best >= 0) ? FishBarLeft + best : -1
 }
 
 ; the fish line: a dark red run 5-16 px wide (the bar's border is 4 px at most), the one nearest
@@ -21629,14 +21703,13 @@ GetFishPos() {
 			return PinFishX
 		}
 	; Thalassar's Ruin: the profile's fish colours mean nothing on its bar; keep the last place
-	if (BfThal)
+	if (BfThal or BfRandom)
 		{
-		tfx := ThalFishX()
-		return (tfx >= 0) ? tfx : LastFishX
-		}
-	if (BfRandom)
-		{
-		tfx := RandFishX()
+		tfx := BfThal ? ThalFishX() : RandFishX()
+		if (tfx < 0)
+			tfx := FishIconX()
+		if (tfx >= 0)
+			LastFishX := tfx
 		return (tfx >= 0) ? tfx : LastFishX
 		}
 	if (RelLock = 1)
@@ -21682,6 +21755,16 @@ GetFishPos() {
 		{
 		LastFishX := fx
 		return fx
+		}
+	; normal rods: the fish icon above the track
+	if (SpecialRod = "None")
+		{
+		fx := FishIconX()
+		if (fx >= 0)
+			{
+			LastFishX := fx
+			return fx
+			}
 		}
 	return LastFishX
 }
@@ -25320,6 +25403,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.0.19", ["When the fish line can't be seen (a black line on a black track, a slash across it) the fish icon above the track is followed instead", "Every normal rod: when the bar is lost but the minigame's track is still up, the bar is swept right and left until it is found again (before, only Thalassar's Ruin did this)"]])
 VersionNotes.Push(["BlueFisch 2.0.18", ["Random Rod: its pure white bar on a black track and its black fish line are recognised, and the black arrow on the bar is not taken for the fish"]])
 VersionNotes.Push(["BlueFisch 2.0.17", ["Normal rods (Random Rod and the rest): when the profile still has a special rod's colours (Halibut Harpoon, Noiseform, Verdant Oath, Remembrance, MiguRod), the normal colours are used for the run, so the white bar is seen again. The profile keeps its own colours"]])
 VersionNotes.Push(["BlueFisch 2.0.16", ["Thalassar's Ruin: when the bar can't be seen but the minigame's track is still up, the bar is swept right and left (toward the fish first) until it is found again, instead of the fight being given up"]])
