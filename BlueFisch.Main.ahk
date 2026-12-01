@@ -5254,37 +5254,49 @@ if (ApWhy != "" and !InStr(ApWhy, "got "))
 	BfToast("Auto appraise stopped: " . ApWhy, "warn", 7000)
 return
 
-; the option to click next, from the dialogue's option list (middle of the screen, below the
-;   NPC's line): [x, y] in the client, kind = again / yes / appraise / money (not enough C$)
+; the option to click next: [x, y] in the client, kind = again / yes / appraise / money (not
+;   enough C$). The dialogue floats in the world, so with the camera close it is huge and runs off
+;   the screen, far away it is tiny: most of the screen is read (not the chat on the left or the
+;   banner at the top), and options are told by their own look - a line starting with "1." or
+;   ["  - not by where they sit (the player's last line, greyed, has neither). Nothing found: read
+;   again 4x enlarged in the middle, for tiny far-away text.
 ApFindOption(ByRef kind) {
 	global RobloxHwnd
 	kind := ""
 	RobloxClientRect(RobloxHwnd, ox, oy, ow, oh)
-	x := Round(ow * 0.38), y := Round(oh * 0.35), w := Round(ow * 0.45), h := Round(oh * 0.28)
-	BfOcr(x, y, w, h, words, px, 0)
-	lines := {}
-	for i, wd in words
+	for pass, a in [[0.22, 0.12, 0.77, 0.68, 0], [0.30, 0.30, 0.45, 0.40, 2]]
 		{
-		if (!lines.HasKey(wd.ln))
-			lines[wd.ln] := {t: "", x: wd.x, y: wd.y, h: wd.h, x2: wd.x + wd.w}
-		l := lines[wd.ln], l.t .= wd.t . " "
-		l.x := Min(l.x, wd.x), l.x2 := Max(l.x2, wd.x + wd.w), l.y := Min(l.y, wd.y), l.h := Max(l.h, wd.h)
-		}
-	best := "", rank := 0
-	optTop := oh * 0.455 - y      ; the player's last line (greyed) sits above the options
-	for k, l in lines
-		{
-		t := l.t
-		if (RegExMatch(t, "i)enough|afford"))
+		x := Round(ow * a[1]), y := Round(oh * a[2]), w := Round(ow * a[3]) - 2, h := Round(oh * a[4])
+		BfOcr(x, y, w, h, words, px, a[5])
+		lines := {}
+		for i, wd in words
 			{
-			kind := "money"
-			return ""
+			if (!lines.HasKey(wd.ln))
+				lines[wd.ln] := {t: "", x: wd.x, y: wd.y, h: wd.h, x2: wd.x + wd.w}
+			l := lines[wd.ln], l.t .= wd.t . " "
+			l.x := Min(l.x, wd.x), l.x2 := Max(l.x2, wd.x + wd.w), l.y := Min(l.y, wd.y), l.h := Max(l.h, wd.h)
 			}
-		if (l.y < optTop)
-			continue
-		r := RegExMatch(t, "i)again") ? 3 : (RegExMatch(t, "i)\byes\b") ? 2 : (RegExMatch(t, "i)apprais\w* this") ? 1 : 0))
-		if (r > rank)
-			rank := r, best := [x + Round((l.x + l.x2) / 2), y + l.y + Round(l.h / 2)]
+		best := "", rank := 0
+		for k, l in lines
+			{
+			t := Trim(l.t)
+			if (RegExMatch(t, "i)not enough|can't afford|cannot afford"))
+				{
+				kind := "money"
+				return ""
+				}
+			if (!RegExMatch(t, "^\W*[0-9Il][.,:]|^\W*\[|^\W*[""“]"))
+				continue
+			r := RegExMatch(t, "i)again") ? 3 : (RegExMatch(t, "i)\byes\b") ? 2 : (RegExMatch(t, "i)apprais\w* this") ? 1 : 0))
+			if (r > rank)
+				{
+				; the middle of what is on screen of that line (a huge line can run off the edge)
+				cx := x + Round((l.x + Min(l.x2, w - 4)) / 2)
+				rank := r, best := [cx, y + l.y + Round(l.h / 2)]
+				}
+			}
+		if (rank)
+			break
 		}
 	kind := (rank = 3) ? "again" : (rank = 2) ? "yes" : (rank = 1) ? "appraise" : ""
 	return best
@@ -25871,6 +25883,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.2.1", ["Auto appraise: works with the camera close (huge dialogue running off the screen) or far (tiny dialogue): options are found by their own look anywhere in the middle of the screen, and tiny text is read again enlarged"]])
 VersionNotes.Push(["BlueFisch 2.2.0", ["Auto appraise (test), from the tray menu: hold the fish at the Appraiser, name the mutations you want and how many tries at most. It clicks the appraisal options itself, reads the ""Mutation Changed"" notice and stops on a wanted mutation (with a webhook alert if those are on), on the Start/Stop key, at the try limit or when there's not enough C$"]])
 VersionNotes.Push(["BlueFisch 2.1.1", ["A report goes out right after the first catch of every run"
 	, "Community tuning is checked every 30 minutes (was daily); the stats sheet works it out every 30 minutes too"
