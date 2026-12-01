@@ -509,6 +509,7 @@ Menu, Tray, Add, Setup wizard, WizOpen
 Menu, Tray, Add, Catch alerts, AlOpen
 Menu, Tray, Add, Reset learned tuning, BfTuneReset
 Menu, Tray, Add, Use community tuning for this rod, BfCommUseNow
+Menu, Tray, Add, Auto appraise (test)..., ApStart
 Menu, Tray, Add, Test background mode, BgTest
 Menu, Tray, Click, 1
 
@@ -1449,6 +1450,11 @@ HotkeyToggle:
 if (BfTyping())
 	{
 	BfPassKey()
+	return
+	}
+if (ApRunning)
+	{
+	ApRunning := false
 	return
 	}
 
@@ -5127,6 +5133,199 @@ return
 
 ; tray: "Use community tuning for this rod" - fetches the newest values, then puts them on the rod
 ;   fished last (its own self-tune starts again from them)
+;====================================================================================================;
+;
+;   AUTO APPRAISE (test)  -  hold the fish, stand at the Appraiser, start it from the tray menu.
+;     Each round clicks "Can you appraise it again?" (the first time "Can you appraise this
+;     fish?" and "Yes!"), reads the "Mutation Changed" notice on the right and stops on a
+;     mutation you asked for. Options are found by reading the dialogue, never by number keys
+;     (those switch hotbar slots). Stops on the Start/Stop key, after the tries you set, or when
+;     the dialogue stops offering an appraisal (closed, or not enough C$).
+;
+;====================================================================================================;
+
+ApStart:
+if (MacroRunning)
+	{
+	BfToast("Stop fishing first", "warn", 4000)
+	return
+	}
+if (!RobloxHwnd or !WinExist("ahk_id " . RobloxHwnd))
+	{
+	BfToast("Roblox isn't open", "warn", 4000)
+	return
+	}
+IniRead, ApWantTxt, %SettingsFile%, Appraise, Want, %A_Space%
+IniRead, ApMax, %SettingsFile%, Appraise, MaxTries, 50
+InputBox, ApWantTxt, BlueFisch - auto appraise (test), Stop when the fish gets one of these mutations (comma between them):`n`nHold the fish and stand at the Appraiser first. %StartStopKey% stops it., , 420, 190, , , , , %ApWantTxt%
+if (ErrorLevel or Trim(ApWantTxt) = "")
+	return
+InputBox, ApMax, BlueFisch - auto appraise (test), At most how many appraisals?, , 320, 130, , , , , %ApMax%
+if (ErrorLevel)
+	return
+if ApMax is not integer
+	ApMax := 50
+ApWant := {}, ApWantShow := ""
+for ApI, ApW in StrSplit(ApWantTxt, ",")
+	{
+	ApW := Trim(ApW)
+	if (ApW = "")
+		continue
+	ApWi := BfBestMatch(BfMuts, ApW, ApWd, BfMutIdx)
+	ApWn := ApWi ? BfMuts[ApWi].n : ApW
+	ApWant[BfKey(ApWn)] := ApWn
+	ApWantShow .= (ApWantShow != "" ? ", " : "") . ApWn
+	}
+IniWrite, %ApWantTxt%, %SettingsFile%, Appraise, Want
+IniWrite, %ApMax%, %SettingsFile%, Appraise, MaxTries
+WinActivate, ahk_id %RobloxHwnd%
+BfToast("Auto appraise: looking for " . ApWantShow . " (" . StartStopKey . " stops)", "info", 4000)
+BfLog("Auto appraise: looking for " . ApWantShow . ", at most " . ApMax . " tries")
+sleep 800
+ApRunning := true, ApTries := 0, ApMiss := 0, ApWhy := ""
+while (ApRunning)
+	{
+	if (!WinActive("ahk_id " . RobloxHwnd))
+		{
+		ApWhy := "Roblox was not in front"
+		break
+		}
+	opt := ApFindOption(kind)
+	if (kind = "money")
+		{
+		ApWhy := "not enough C$"
+		break
+		}
+	if (!IsObject(opt))
+		{
+		ApMiss++
+		if (ApMiss = 2)
+			send {e}
+		if (ApMiss >= 5)
+			{
+			ApWhy := "the Appraiser's dialogue isn't open (stand next to it holding the fish)"
+			break
+			}
+		sleep 600
+		continue
+		}
+	ApMiss := 0
+	if (kind = "appraise" or kind = "again")
+		{
+		if (ApTries >= ApMax)
+			{
+			ApWhy := ApMax . " appraisals done"
+			break
+			}
+		ApBefore := ApNotice()
+		}
+	ApClick(opt[1], opt[2])
+	if (kind = "appraise")
+		{
+		sleep 700
+		continue
+		}
+	ApTries++
+	; the result notice: wait for it to change (up to 3 s)
+	ApT0 := A_TickCount, ApMut := "", ApSeen := ""
+	while (ApRunning and A_TickCount - ApT0 < 3000)
+		{
+		sleep 350
+		ApSeen := ApNotice()
+		if (ApSeen != "" and ApSeen != ApBefore)
+			break
+		}
+	ApMut := ApNoticeMutation(ApSeen)
+	BfLog("Auto appraise " . ApTries . ": " . (ApMut != "" ? ApMut : "no new mutation") . "  (read: " . SubStr(ApSeen, 1, 80) . ")")
+	Tip(7, "Auto appraise " . ApTries . "/" . ApMax . ": " . (ApMut != "" ? ApMut : "-"))
+	if (ApMut != "" and ApWant.HasKey(BfKey(ApMut)))
+		{
+		ApWhy := "got " . ApMut . " after " . ApTries . " appraisals"
+		BfToast("Auto appraise: " . ApMut . "!", "ok", 10000)
+		WhEvent("appraise", "Got " . ApMut . " after " . ApTries . " tries")
+		break
+		}
+	sleep 300
+	}
+ApRunning := false
+Tip(7, "")
+BfLog("Auto appraise stopped: " . (ApWhy != "" ? ApWhy : "by the player"))
+if (ApWhy != "" and !InStr(ApWhy, "got "))
+	BfToast("Auto appraise stopped: " . ApWhy, "warn", 7000)
+return
+
+; the option to click next, from the dialogue's option list (middle of the screen, below the
+;   NPC's line): [x, y] in the client, kind = again / yes / appraise / money (not enough C$)
+ApFindOption(ByRef kind) {
+	global RobloxHwnd
+	kind := ""
+	RobloxClientRect(RobloxHwnd, ox, oy, ow, oh)
+	x := Round(ow * 0.38), y := Round(oh * 0.35), w := Round(ow * 0.45), h := Round(oh * 0.28)
+	BfOcr(x, y, w, h, words, px, 0)
+	lines := {}
+	for i, wd in words
+		{
+		if (!lines.HasKey(wd.ln))
+			lines[wd.ln] := {t: "", x: wd.x, y: wd.y, h: wd.h, x2: wd.x + wd.w}
+		l := lines[wd.ln], l.t .= wd.t . " "
+		l.x := Min(l.x, wd.x), l.x2 := Max(l.x2, wd.x + wd.w), l.y := Min(l.y, wd.y), l.h := Max(l.h, wd.h)
+		}
+	best := "", rank := 0
+	optTop := oh * 0.455 - y      ; the player's last line (greyed) sits above the options
+	for k, l in lines
+		{
+		t := l.t
+		if (RegExMatch(t, "i)enough|afford"))
+			{
+			kind := "money"
+			return ""
+			}
+		if (l.y < optTop)
+			continue
+		r := RegExMatch(t, "i)again") ? 3 : (RegExMatch(t, "i)\byes\b") ? 2 : (RegExMatch(t, "i)apprais\w* this") ? 1 : 0))
+		if (r > rank)
+			rank := r, best := [x + Round((l.x + l.x2) / 2), y + l.y + Round(l.h / 2)]
+		}
+	kind := (rank = 3) ? "again" : (rank = 2) ? "yes" : (rank = 1) ? "appraise" : ""
+	return best
+}
+
+ApClick(cx, cy) {
+	MouseMove, % cx + 3, % cy, 0
+	sleep 60
+	MouseMove, %cx%, %cy%, 0
+	sleep 90
+	send {lbutton down}
+	sleep 50
+	send {lbutton up}
+}
+
+; the notices on the right ("Appraised Crimson Driftwood", "Mutation Changed ↑ Translucent")
+ApNotice() {
+	global RobloxHwnd
+	RobloxClientRect(RobloxHwnd, ox, oy, ow, oh)
+	return Trim(StrReplace(BfOcr(Round(ow * 0.8), Round(oh * 0.66), Round(ow * 0.2) - 2, Round(oh * 0.14), words, px, 0), "`n", " | "))
+}
+
+; the newest "Mutation Changed" in the notices, as a name from mutations.txt ("" for none)
+ApNoticeMutation(t) {
+	global BfMuts, BfMutIdx
+	pos := 0, last := ""
+	while (p := RegExMatch(t, "i)Changed\W*([A-Za-z][A-Za-z' -]*)", m, pos + 1))
+		pos := p, last := m1
+	last := Trim(RegExReplace(last, "i)\b(Appraised|Mutation)\b.*$"))
+	if (last = "")
+		return ""
+	i := BfBestMatch(BfMuts, last, d, BfMutIdx)
+	if (!i)
+		{
+		; the first word on its own ("Translucent Driftwood" read as one line)
+		w1 := StrSplit(last, " ")[1]
+		i := BfBestMatch(BfMuts, w1, d, BfMutIdx)
+		}
+	return i ? BfMuts[i].n : ""
+}
+
 BfCommUseNow:
 if (BfTelOn != 1)
 	{
@@ -16383,6 +16582,8 @@ WhEvent(kind, detail := "") {
 		j := WhBuildJson("Aquarium", detail, 1752220, WhCommonFields(), "BlueFisch")
 	else if (kind = "keeper")
 		j := WhBuildJson("Keeperbound recharge", detail, 11342935, WhCommonFields(), "BlueFisch")
+	else if (kind = "appraise")
+		j := WhBuildJson("Auto appraise", detail, 15844367, WhCommonFields(), "BlueFisch")
 	else
 		return
 	WhSendAsync(j)
@@ -25670,6 +25871,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.2.0", ["Auto appraise (test), from the tray menu: hold the fish at the Appraiser, name the mutations you want and how many tries at most. It clicks the appraisal options itself, reads the ""Mutation Changed"" notice and stops on a wanted mutation (with a webhook alert if those are on), on the Start/Stop key, at the try limit or when there's not enough C$"]])
 VersionNotes.Push(["BlueFisch 2.1.1", ["A report goes out right after the first catch of every run"
 	, "Community tuning is checked every 30 minutes (was daily); the stats sheet works it out every 30 minutes too"
 	, "Tray menu > Use community tuning for this rod: fetches the newest values and puts them on the rod fished last; its self-tune carries on from them"]])
