@@ -514,7 +514,14 @@ Menu, Tray, Click, 1
 gosub, BuildGui
 
 BfRuntimeStart()
+if (BfCrashPrev != "")
+	{
+	BfLog("The last run did not close normally")
+	BfTelCrash("unclean exit", "The last run did not close normally", "", "", BfCrashPrev)
+	BfCrashPrev := ""
+	}
 OnExit("BfOnExit")
+OnError("BfOnError")
 SetTimer, BfLogFlush, 30000
 SetTimer, BfUpdCheck, 1200000
 SetTimer, BfUpdFirst, -60000
@@ -3324,6 +3331,7 @@ PrecisionDown := false
 MgInPlay := false
 BfLog("Rod minigame over (" . (MgOverWhy = "" ? "bar gone" : MgOverWhy) . ")")
 BfRecEnd(MgOverWhy)
+BfTelFightSum(MgOverWhy, BfTelFN, BfTelFIn)
 BfTuneFinish(MgOverWhy)
 BfTelFight(MgOverWhy, BfTelFN, BfTelFIn)
 BfTelFN := 0, BfTelFIn := 0
@@ -4848,6 +4856,7 @@ if (BfWatchKicks >= 3 and (!WhLastCatchTick or A_TickCount - WhLastCatchTick > B
 	{
 	BfLog("Watchdog: 3 resets without a catch - stopping")
 	BfTelIssue("stuck_stopped")
+	BfTelSend("stuck")
 	Tip(7, "Current Task: Stopped - stuck 3 times (F12 saves a problem report)")
 	WhEvent("stall")
 	MacroRunning := false
@@ -4956,10 +4965,166 @@ BfAutoCalib() {
 ; Runtime.ini: Pid, Clean (1 = closed on purpose, reload = restarting itself, 0 = still running
 ; or crashed) and WasRunning, read by the launcher to restart BlueFisch after a crash.
 BfRuntimeStart() {
-	global DataDir
+	global DataDir, BfCrashPrev
 	f := DataDir . "\Runtime.ini"
+	; the last run never reached BfOnExit (crashed, froze and was killed, or Roblox took the PC
+	;   down with it): keep the end of its log for a crash report
+	IniRead, wasClean, %f%, Run, Clean, 1
+	IniRead, oldPid, %f%, Run, Pid, 0
+	BfCrashPrev := ""
+	if (wasClean = "0" and !(oldPid and oldPid != DllCall("GetCurrentProcessId") and BfPidAlive(oldPid)))
+		{
+		FileRead, lt, %DataDir%\Logs\last-session.log
+		BfCrashPrev := BfTail(lt, 60)
+		}
 	IniWrite, % DllCall("GetCurrentProcessId"), %f%, Run, Pid
 	IniWrite, 0, %f%, Run, Clean
+}
+
+BfPidAlive(pid) {
+	Process, Exist, %pid%
+	return (ErrorLevel = pid)
+}
+
+; the last n lines of a text
+BfTail(t, n) {
+	lines := StrSplit(RTrim(t, "`r`n"), "`n", "`r")
+	out := "", i := Max(1, lines.MaxIndex() - n + 1)
+	while (i <= lines.MaxIndex())
+		out .= lines[i] . "`n", i++
+	return out
+}
+
+; a script error (one the code did not catch): logged, and with the player's yes sent as a crash
+;   report with the end of the log. AutoHotkey's own message still shows.
+BfOnError(ex) {
+	static sent := 0
+	msg := IsObject(ex) ? ex.Message : ex
+	ln := IsObject(ex) ? ex.Line : ""
+	what := IsObject(ex) ? ex.What : ""
+	extra := IsObject(ex) ? ex.Extra : ""
+	BfLog("ERROR: " . msg . (what != "" ? " in " . what : "") . (ln != "" ? " (line " . ln . ")" : "") . (extra != "" ? " - " . extra : ""))
+	if (sent < 3)
+		{
+		sent++
+		BfTelCrash("error", msg . (extra != "" ? " - " . extra : ""), what, ln, BfTail(BfLogText(), 40))
+		}
+	return 0
+}
+
+; ---- community tuning ---------------------------------------------------------------------------
+; The receiver combines everyone's fights each hour into the best-scoring steering values per rod
+;   (+ enchantments, per control mode) and per bar width, once at least 3 players and 30 fights
+;   agree. Fetched once a day (only with community stats on) into community-tune.txt; a rod seen
+;   for the first time starts from them, then the player's own self-tune carries on from there.
+;   Line: type|rod|enchantments|control|bar %|Kp|Kd|Sd|fights|players
+
+BfCommLoad() {
+	global BfComm, DataDir
+	BfComm := {}
+	Loop, Read, %DataDir%\community-tune.txt
+		{
+		p := StrSplit(A_LoopReadLine, "|")
+		if (p.MaxIndex() < 10 or (p[1] != "R" and p[1] != "W"))
+			continue
+		kp := p[6] + 0, kd := p[7] + 0, sd := p[8] + 0
+		if (kp < 0.05 or kp > 2 or kd < 0 or kd > 2 or sd < 0.2 or sd > 10)
+			continue
+		k := (p[1] = "R") ? "R|" . BfKey(p[2]) . "|" . ((p[3] = "*") ? "*" : BfKey(p[3])) . "|" . p[4] : "W|" . Round(p[5]) . "|" . p[4]
+		BfComm[k] := [kp, kd, sd, p[9] + 0, p[10] + 0]
+		}
+}
+
+; the community values for this rod: its enchantments first, then the rod on its own, then rods
+;   with the same bar width (normal rods only)
+BfCommFor(rod, ench, control, special, barPct, ByRef from) {
+	global BfComm
+	from := ""
+	if (!IsObject(BfComm) or !BfComm.Count())
+		return ""
+	keys := []
+	if (rod != "")
+		{
+		keys.Push(["R|" . BfKey(rod) . "|" . BfKey(ench) . "|" . control, "community tuning for " . rod . (ench != "" ? " " . ench : "")])
+		keys.Push(["R|" . BfKey(rod) . "|*|" . control, "community tuning for " . rod])
+		}
+	if (special = "None" and barPct > 0)
+		{
+		b := Round(barPct / 5) * 5
+		for i, bb in [b, b - 5, b + 5]
+			keys.Push(["W|" . bb . "|" . control, "community tuning for bars about " . bb . "% wide"])
+		}
+	for i, k in keys
+		if (BfComm.HasKey(k[1]))
+			{
+			from := k[2]
+			return BfComm[k[1]]
+			}
+	return ""
+}
+
+BfCommFetch:
+FileGetTime, BfCommAge, %DataDir%\community-tune.txt, M
+if (BfCommAge != "")
+	{
+	BfCommAgeH := A_Now
+	EnvSub, BfCommAgeH, %BfCommAge%, Hours
+	}
+if (BfTelOn != 1 or BfTelUrl = "" or (BfCommAge != "" and BfCommAgeH < 20))
+	{
+	SetTimer, BfCommFetch, -3600000
+	return
+	}
+try
+	{
+	BfCommReq := ComObjCreate("WinHttp.WinHttpRequest.5.1")
+	BfCommReq.SetTimeouts(5000, 5000, 15000, 15000)
+	BfCommReq.Open("GET", BfTelUrl . (InStr(BfTelUrl, "?") ? "&" : "?") . "q=tune", true)
+	BfCommReq.Send()
+	BfCommT := A_TickCount
+	SetTimer, BfCommCheck, 1000
+	}
+catch
+	SetTimer, BfCommFetch, -3600000
+return
+
+BfCommCheck:
+BfCommOk := -1
+try
+	{
+	if (BfCommReq.WaitForResponse(0))
+		BfCommOk := (BfCommReq.Status = 200) ? 1 : 0
+	}
+catch
+	BfCommOk := 0
+if (BfCommOk = -1 and A_TickCount - BfCommT < 30000)
+	return
+SetTimer, BfCommCheck, Off
+if (BfCommOk = 1)
+	{
+	BfCommTxt := ""
+	try BfCommTxt := BfCommReq.ResponseText
+	if (SubStr(BfCommTxt, 1, 11) = "#bluefisch ")
+		{
+		FileDelete, %DataDir%\community-tune.txt
+		FileAppend, %BfCommTxt%, %DataDir%\community-tune.txt, UTF-8
+		BfCommLoad()
+		BfLog("Community tuning: " . BfComm.Count() . " entries")
+		}
+	}
+BfCommReq := ""
+SetTimer, BfCommFetch, -3600000
+return
+
+BfTelCrash(type, msg, what, ln, logTail) {
+	global BfTelOn, BfTelUrl, BfTelId, BfTelNick, BfVer, SpecialRod, ControlMode, FishingMethod, BfRodName
+	if (BfTelOn != 1 or BfTelUrl = "")
+		return
+	d := {kind: "crash", v: BfVer, id: BfTelId, nick: BfTelNick, type: type, msg: SubStr(msg, 1, 300), what: SubStr(what, 1, 60)
+		, line: ln, method: FishingMethod, rod: BfRodName, special: SpecialRod, control: ControlMode
+		, os: A_OSVersion, ahk: A_AhkVersion, log: SubStr(logTail, -15999)}
+	BfTelPost(BfJson(d))
+	BfLog("Community stats: crash report sent (" . type . ")")
 }
 
 BfRuntimeRunning(on) {
@@ -8594,6 +8759,8 @@ BfUncount(pc) {
 	if (IsObject(BfTel) and BfTel.caught.Rod > 0)
 		BfTel.caught.Rod -= 1
 	BfTelIssue("no_catch")
+	if (BfTel.fl.MaxIndex())
+		BfTel.fl[BfTel.fl.MaxIndex()].ok := 0
 	BfTelSendFight()
 	BfNoCatchRun := BfNoCatchRun + 1
 	BfLog("Minigame ended without a catch pop-up - not counted (" . BfNoCatchRun . " in a row)")
@@ -8774,7 +8941,7 @@ BfTelCleanNick(n) {
 
 BfTelReset() {
 	global BfTel
-	BfTel := {t0: A_TickCount, caught: {Rod: 0, Spear: 0, Harpoon: 0}, rods: {}, issues: {}, unk: [], rar: {}, mut: 0, popups: 0}
+	BfTel := {t0: A_TickCount, caught: {Rod: 0, Spear: 0, Harpoon: 0}, rods: {}, issues: {}, unk: [], rar: {}, mut: 0, popups: 0, fl: []}
 }
 
 BfTelIssue(code) {
@@ -8791,6 +8958,22 @@ BfTelRod() {
 	if (!BfTel.rods.HasKey(k))
 		BfTel.rods[k] := {name: k, ench: BfRodEnch, mode: SpecialRod, fights: 0, on: 0, onN: 0, popups: 0, ends: {}}
 	return BfTel.rods[k]
+}
+
+; one fight for community tuning (before the self-tune puts the profile's values back): the
+;   rod, its bar width (% of the track), the steering values it used and how much of the fight
+;   the fish was inside the bar. ok turns 0 when no catch pop-up follows.
+BfTelFightSum(why, n, inside) {
+	global BfTel, BfTelOn, BfRodName, BfRodEnch, SpecialRod, ControlMode, Kp, Kd, StoppingDistanceMultiplier
+	global WhiteBarSize, FishBarLeft, FishBarRight, BfFightT
+	if (BfTelOn != 1 or !IsObject(BfTel) or n < 40 or ControlMode = "Manual" or BfTel.fl.MaxIndex() >= 120)
+		return
+	span := FishBarRight - FishBarLeft
+	BfTel.fl.Push({r: (BfRodName != "") ? BfRodName : "(not read)", e: BfRodEnch, m: SpecialRod, c: ControlMode
+		, w: (span > 0) ? Round(WhiteBarSize * 100 / span, 1) : ""
+		, kp: Round(Kp, 3), kd: Round(Kd, 3), sd: Round(StoppingDistanceMultiplier, 3)
+		, on: Round(inside * 100 / n, 1), ok: 1, why: (why = "") ? "bargone" : why
+		, s: BfFightT ? Round((A_TickCount - BfFightT) / 1000) : ""})
 }
 
 ; a rod fight ended: how it ended and how much of it the fish was inside the bar
@@ -8859,7 +9042,7 @@ BfTelSendFight() {
 }
 
 BfTelStart() {
-	global BfTelSess, BfTelFightN
+	global BfTelSess, BfTelFightN, BfTelEarlyN
 	BfTelFightN := 0
 	BfTelSess := ""
 	Loop, 8
@@ -8868,7 +9051,11 @@ BfTelStart() {
 		BfTelSess .= Format("{:x}", r)
 		}
 	BfTelReset()
-	SetTimer, BfTelBeat, 1800000
+	; two quick reports at the start (a rod that does not work shows in the first minutes, and
+	;   its player may not keep it running longer), then one every 10 minutes
+	BfTelEarlyN := 0
+	SetTimer, BfTelEarly, -90000
+	SetTimer, BfTelBeat, 600000
 }
 
 BfTelSend(kind) {
@@ -8880,7 +9067,7 @@ BfTelSend(kind) {
 	tot := 0
 	for k, v in BfTel.caught
 		tot += v
-	if (mins < 2 and tot = 0)
+	if (mins < 1 and tot = 0 and kind != "early")
 		return
 	rods := []
 	for k, r in BfTel.rods
@@ -8889,7 +9076,7 @@ BfTelSend(kind) {
 	if (RobloxHwnd)
 		WinGetPos, , , rw, rh, ahk_id %RobloxHwnd%
 	d := {v: BfVer, id: BfTelId, nick: BfTelNick, sess: BfTelSess, kind: kind, mins: Round(mins, 1), method: FishingMethod
-		, catches: BfTel.caught, popups: BfTel.popups, rods: rods, issues: BfTel.issues, unknown: BfTel.unk, rarities: BfTel.rar, mutated: BfTel.mut
+		, catches: BfTel.caught, popups: BfTel.popups, rods: rods, fl: BfTel.fl, issues: BfTel.issues, unknown: BfTel.unk, rarities: BfTel.rar, mutated: BfTel.mut
 		, env: {os: A_OSVersion, screen: A_ScreenWidth . "x" . A_ScreenHeight, dpi: A_ScreenDPI, roblox: (rw != "") ? rw . "x" . rh : ""}
 		, cfg: {control: ControlMode, special: BfRodApplied ? BfSpecialSetting : SpecialRod, cast: CastMode, ocr: BfOcrOn ? 1 : 0, tune: BfTuneOn ? 1 : 0, theme: BfThemeName}}
 	body := BfJson(d)
@@ -9002,6 +9189,15 @@ BfJsonStr(s) {
 	return """" . out . """"
 }
 
+BfTelEarly:
+if (!MacroRunning)
+	return
+BfTelSend("early")
+BfTelEarlyN++
+if (BfTelEarlyN < 2)
+	SetTimer, BfTelEarly, -150000
+return
+
 BfTelBeat:
 if (!MacroRunning)
 	{
@@ -9054,11 +9250,13 @@ if (!ReadThisAccepted or MacroRunning)
 	SetTimer, BfTelAsk, -60000
 	return
 	}
-MsgBox, 0x40024, BlueFisch - help improve the program, % "Help improve BlueFisch?`n`nWhile you fish, BlueFisch can send a small anonymous report every 30 minutes and when you stop:`n`n"
+MsgBox, 0x40024, BlueFisch - help improve the program, % "Help improve BlueFisch?`n`nWhile you fish, BlueFisch can send a small anonymous report twice in the first few minutes, then every 10 minutes and when you stop:`n`n"
 	. "•  version, minutes fished, catches per method`n"
 	. "•  per rod: name, enchantments, fights, time on the fish, how fights ended`n"
 	. "•  problems: stuck resets, pop-ups or rods it could not read, fish names missing from its list`n"
 	. "•  the recording of a lost fight (bar, fish and note positions - at most 5 a session)`n"
+	. "•  per fight: the rod, its bar width, the steering values used and how well they did (shared back as community tuning)`n"
+	. "•  if BlueFisch crashes: the error and the end of its log`n"
 	. "•  screen size, DPI, Windows version and the main settings`n`n"
 	. "No Roblox name, screenshots, files or chat. A random ID stands in for you; a nickname is optional.`n"
 	. "The last report is saved in Documents\BlueFisch\Logs\telemetry-last.json.`n`n"
@@ -9228,7 +9426,10 @@ BfTuneStart() {
 		{
 		kp := BfProfKp, kd := BfProfKd, sd := BfProfSd, from := "the profile's values"
 		pk := BfKey(BfRodName)
-		if (BfRodName != "" and IsObject(BfRodPresets) and BfRodPresets.HasKey("k" . pk))
+		cv := BfCommFor(BfRodName, BfRodEnch, ControlMode, SpecialRod, (span > 0) ? WhiteBarSize * 100 / span : 0, cFrom)
+		if (IsObject(cv))
+			kp := cv[1], kd := cv[2], sd := cv[3], from := cFrom . " (" . cv[4] . " fights, " . cv[5] . " players)"
+		else if (BfRodName != "" and IsObject(BfRodPresets) and BfRodPresets.HasKey("k" . pk))
 			{
 			pr := BfRodPresets["k" . pk]
 			kp := pr[1], kd := pr[2], sd := pr[3], from := "the shared preset for this rod"
@@ -9925,6 +10126,7 @@ if (SwitchPending != "")
 	}
 settimer, WhTick, off
 SetTimer, BfTelBeat, Off
+SetTimer, BfTelEarly, Off
 if (WhStartTick)
 	{
 	BfTelSend("stop")
@@ -10071,6 +10273,8 @@ BfVersionLoad()
 BfDataLoad()
 BfAlertsLoad()
 BfTelInit()
+BfCommLoad()
+SetTimer, BfCommFetch, -45000
 SetTimer, BfTelAsk, -8000
 SetTimer, BfTelFlush, -90000
 BfUpdateReady := false
@@ -23043,7 +23247,7 @@ tlChk := (BfTelOn = 1) ? "Checked" : ""
 tlDis := (BfTelUrl = "") ? "Disabled" : ""
 Gui, Add, CheckBox, x%CX% y1084 w420 h20 c%ColorText% vBfTelChk %tlChk% %tlDis% gBfTelChanged HwndhBfTelChk, % "Send anonymised rod data to improve the program" . (BfTelUrl = "" ? "  (coming soon)" : "")
 GeneralCtrls.Push(hBfTelChk)
-IconTips[hBfTelChk] := "Every 30 minutes of fishing and when you stop, a small report:`nversion, minutes, catches, per rod how fights went, counted problems,`nfish names missing from the list, screen size and the main settings.`nA lost fight also sends its recording (at most 5 a session).`n`nNo Roblox name, screenshots, files or chat. A random ID stands in for you."
+IconTips[hBfTelChk] := "Twice in the first few minutes, then every 10 minutes and when you stop, a small report:`nversion, minutes, catches, per rod how fights went, counted problems,`nfish names missing from the list, screen size and the main settings,`nand per fight the bar width and steering values (for community tuning).`nA lost fight also sends its recording (at most 5 a session); a crash sends the error and the log's end.`n`nNo Roblox name, screenshots, files or chat. A random ID stands in for you."
 Gui, Font, s9 Norm c%ColorMuted%, Segoe UI
 Gui, Add, Text, x%CX% y1110 w%LW% h20 HwndhL, Nickname (optional):
 GeneralCtrls.Push(hL)
@@ -25403,6 +25607,9 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.1.0", ["Community tuning: with sharing on, each fight sends a short line (rod, bar width, steering values, time on the fish). Every hour the stats sheet works out the values that do best for each rod, its enchantments and each bar width (from 3+ players and 30+ fights); BlueFisch downloads them once a day and a rod you have never fished starts from them. Your own self-tune carries on from there"
+	, "Crash reports: a script error, or a run that did not close normally, sends the error and the end of the log (with sharing on)"
+	, "Reports go out 1.5 and 4 minutes after starting, then every 10 minutes (was 30), so a rod that does not work shows up quickly; a run stopped for being stuck sends one straight away"]])
 VersionNotes.Push(["BlueFisch 2.0.19", ["When the fish line can't be seen (a black line on a black track, a slash across it) the fish icon above the track is followed instead", "Every normal rod: when the bar is lost but the minigame's track is still up, the bar is swept right and left until it is found again (before, only Thalassar's Ruin did this)"]])
 VersionNotes.Push(["BlueFisch 2.0.18", ["Random Rod: its pure white bar on a black track and its black fish line are recognised, and the black arrow on the bar is not taken for the fish"]])
 VersionNotes.Push(["BlueFisch 2.0.17", ["Normal rods (Random Rod and the rest): when the profile still has a special rod's colours (Halibut Harpoon, Noiseform, Verdant Oath, Remembrance, MiguRod), the normal colours are used for the run, so the white bar is seen again. The profile keeps its own colours"]])

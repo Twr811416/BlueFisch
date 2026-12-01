@@ -1,6 +1,7 @@
 # BlueFisch community stats
 
-Players who say yes send a small anonymous report every 30 minutes of fishing and when they stop.
+Players who say yes send a small anonymous report twice in the first few minutes of fishing (so a
+rod that does not work shows up before the player gives up), then every 10 minutes and when they stop.
 The reports land in a Google Sheet that only you can open, and its **Dashboard** sheet sums them up:
 active players, hours fished, most used rods and how their fights end, problems by version, fish
 names the pop-up reader saw that are missing from `fish.txt`, players and versions in use.
@@ -12,6 +13,13 @@ fights, average time on the fish, how fights ended; counted problems (stuck rese
 time-outs, rods or pop-ups not read, fish not in the list) and up to 15 unlisted fish names; rarity
 counts; Windows version, screen size, DPI, Roblox window size; control mode, special rod, cast mode,
 pop-up reading, self-tune, theme. Plus a random install ID and, if the player typed one, a nickname.
+
+Plus one short line per fight: rod, enchantments, special mode, control mode, bar width (% of the
+track), the steering values used (Kp, Kd, stopping distance), time on the fish, caught or not, how
+it ended, seconds. These go to the **Fights** tab and feed the community tuning below.
+
+Plus crash reports: a script error, or a run that did not close normally, sends the error and the
+last 40-60 log lines to the **Crashes** tab.
 
 Plus the recording of a lost fight (bar, fish and note positions; at most 5 a session), saved in a "BlueFisch fights" folder in your Drive and linked from the **Lost fights** tab.
 
@@ -31,6 +39,31 @@ No Roblox name, screenshots, files, chat or IP address. Each player can see the 
    whoever publishes). From the next update, players are asked once whether to share.
 
 "Anyone" only means anyone can *send* to it; the spreadsheet itself stays private. The script
-accepts only well-formed reports up to 20 KB, at most 6 per install ID per 10 minutes, and keeps
+accepts only well-formed reports up to 40 KB, at most 10 per install ID per 10 minutes, and keeps
 every value short. If you ever change `Code.gs`, use **Deploy > Manage deployments > Edit > New
 version** so the URL stays the same.
+
+## Community tuning
+
+Every hour `aggregate()` (a trigger that `setup()` adds) reads the last 30 days of the **Fights**
+tab and writes the **Community tuning** tab:
+
+- each rod with its enchantments, each rod with any enchantments (`*`), and normal rods by bar
+  width in 5% steps, each per control mode;
+- a group counts once **3 players** and **30 fights** are in it;
+- its Kp, Kd and stopping distance are the medians of its best quarter of fights (caught fights
+  first, then time on the fish), so one lucky or broken setup cannot decide it.
+
+BlueFisch downloads that tab once a day (`…/exec?q=tune`, only for players with sharing on). A rod
+a player has never fished before starts from it: rod + enchantments first, then the rod, then
+rods with the same bar width; then the player's own self-tune carries on from there. Rods they
+already tuned keep their own values. Bar width beats enchantment names on purpose: bait, potions
+and Random Rod's rerolls change the bar too.
+
+## Updating the script
+
+1. **Extensions > Apps Script**, replace everything with the new `Code.gs`, **Save**.
+2. Run **setup** once (it adds the new tabs and the hourly trigger; allow the new access it asks
+   for - it now also needs to run on a timer).
+3. **Deploy > Manage deployments**, the pencil on your web app, **Version: New version**, **Deploy**.
+   The URL stays the same, so `telemetry.txt` does not change.

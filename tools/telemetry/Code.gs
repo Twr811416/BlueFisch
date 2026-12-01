@@ -2,7 +2,10 @@
  * BlueFisch community stats - receiver and dashboard.
  *
  * Lives in a Google Sheet you own (Extensions > Apps Script). BlueFisch posts one small JSON
- * report per player every 30 minutes of fishing and when they stop, only if the player said yes.
+ * report per player twice in the first few minutes, then every 10 minutes and when they stop,
+ * only if the player said yes. Each report also carries a short line per fight (rod, bar width,
+ * steering values, time on the fish); every hour aggregate() turns those into the community
+ * tuning that BlueFisch downloads (doGet ?q=tune). Crashes arrive as their own kind.
  * The script checks each report, keeps it to known fields and short values, rate-limits each
  * install ID, and adds rows to four sheets. The Dashboard sheet sums them up with formulas.
  * Apps Script never sees the sender's IP address, and nothing is stored that the report
@@ -11,8 +14,11 @@
  * Setup: see README.md next to this file.
  */
 
-const MAX_BYTES = 20000;          // a normal report is 1-3 KB
-const MAX_PER_10_MIN = 6;         // per install ID
+const MAX_BYTES = 40000;          // a normal report is 1-3 KB, with 120 fight lines about 25 KB
+const MAX_PER_10_MIN = 10;        // per install ID
+const TUNE_MIN_PLAYERS = 3;       // community tuning only from this many different players
+const TUNE_MIN_FIGHTS = 30;       //   and this many fights
+const TUNE_DAYS = 30;             // fights older than this no longer count
 
 const HEAD = {
   Sessions: ['Received', 'Install ID', 'Nickname', 'Version', 'Kind', 'Session', 'Minutes', 'Method',
@@ -25,7 +31,13 @@ const HEAD = {
   Issues: ['Received', 'Install ID', 'Version', 'Problem', 'Count'],
   'Fish not in list': ['Received', 'Install ID', 'Version', 'Read as', 'Rarity'],
   Rarities: ['Received', 'Install ID', 'Version', 'Rarity', 'Count'],
-  'Lost fights': ['Received', 'Install ID', 'Nickname', 'Version', 'Rod', 'Enchantments', 'Mode', 'Control', 'Ended', 'Rows', 'Recording']
+  'Lost fights': ['Received', 'Install ID', 'Nickname', 'Version', 'Rod', 'Enchantments', 'Mode', 'Control', 'Ended', 'Rows', 'Recording'],
+  Fights: ['Received', 'Install ID', 'Version', 'Rod', 'Enchantments', 'Mode', 'Control', 'Bar width %', 'Kp', 'Kd',
+    'Stopping', 'On fish %', 'Caught', 'Ended', 'Seconds'],
+  Crashes: ['Received', 'Install ID', 'Nickname', 'Version', 'Type', 'Message', 'Where', 'Line', 'Method', 'Rod',
+    'Special rod', 'Control', 'Windows', 'AHK', 'End of log'],
+  'Community tuning': ['Type', 'Rod', 'Enchantments', 'Control', 'Bar width %', 'Kp', 'Kd', 'Stopping', 'Fights',
+    'Players', 'Best fights: on fish %', 'All fights: on fish %', 'Updated']
 };
 const MAX_FIGHT_BYTES = 150000;   // a lost fight's recording, sent as text
 
@@ -43,15 +55,36 @@ function doPost(e) {
     cache.put(key, String(n + 1), 600);
     const lock = LockService.getScriptLock();
     lock.waitLock(15000);
-    try { if (d.kind === 'fight') storeFight(d); else store(d); } finally { lock.releaseLock(); }
+    try {
+      if (d.kind === 'fight') storeFight(d);
+      else if (d.kind === 'crash') storeCrash(d);
+      else store(d);
+    } finally { lock.releaseLock(); }
     return reply('ok');
   } catch (err) {
     return reply('error');
   }
 }
 
-function doGet() {
+function doGet(e) {
+  if (e && e.parameter && e.parameter.q === 'tune') return reply(tuneText());
   return reply('BlueFisch community stats receiver is running.');
+}
+
+// the community tuning as plain lines for BlueFisch (cached 10 minutes)
+function tuneText() {
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('tuneText');
+  if (hit) return hit;
+  const sh = SpreadsheetApp.getActive().getSheetByName('Community tuning');
+  let out = '#bluefisch tune 1\n';
+  if (sh && sh.getLastRow() > 1) {
+    sh.getRange(2, 1, sh.getLastRow() - 1, 10).getValues().forEach(r => {
+      out += r.map(v => String(v).replace(/[|\r\n]/g, ' ')).join('|') + '\n';
+    });
+  }
+  if (out.length < 90000) cache.put('tuneText', out, 600);
+  return out;
 }
 
 function reply(t) { return ContentService.createTextOutput(t); }
@@ -108,6 +141,76 @@ function store(d) {
   add('Issues', Object.keys(issues).slice(0, 30).map(k => [now, id, v, str(k, 32), n0(issues[k])]));
   add('Fish not in list', unknown.map(u => [now, id, v, str(map(u).t, 40), str(map(u).r, 20)]));
   add('Rarities', Object.keys(rar).slice(0, 30).map(k => [now, id, v, str(k, 20), n0(rar[k])]));
+  // one line per fight, for community tuning (values outside the self-tune's range are dropped)
+  add('Fights', list(d.fl).slice(0, 150).map(map).filter(f =>
+    num(f.kp) !== '' && f.kp >= 0.05 && f.kp <= 2 && num(f.kd) !== '' && f.kd >= 0 && f.kd <= 2
+    && num(f.sd) !== '' && f.sd >= 0.2 && f.sd <= 10 && num(f.on) !== '' && f.on >= 0 && f.on <= 100)
+    .map(f => [now, id, v, str(f.r, 40), str(f.e, 40), str(f.m, 24), str(f.c, 12), num(f.w), Number(f.kp), Number(f.kd),
+      Number(f.sd), Number(f.on), f.ok == 0 ? 0 : 1, str(f.why, 16), num(f.s)]));
+}
+
+function storeCrash(d) {
+  add('Crashes', [[new Date(), d.id, str(d.nick, 24), str(d.v, 16), str(d.type, 20), str(d.msg, 300), str(d.what, 60),
+    num(d.line), str(d.method, 10), str(d.rod, 40), str(d.special, 24), str(d.control, 12), str(d.os, 16), str(d.ahk, 12),
+    logText(d.log)]]);
+}
+
+// the log keeps its line breaks; like str(), it can never start a formula
+function logText(v) {
+  const s = String(v == null ? '' : v).replace(/\r/g, '').replace(/[\u0000-\u0009\u000b-\u001f]/g, ' ').slice(-30000);
+  return /^[=+\-@]/.test(s) ? "'" + s : s;
+}
+
+/**
+ * Every hour (setup() adds the trigger): the community tuning from the last TUNE_DAYS days of fights.
+ * Groups: each rod with its enchantments, each rod with any enchantments ('*'), and normal rods by
+ * bar width in 5% steps - each per control mode. A group counts once TUNE_MIN_PLAYERS players and
+ * TUNE_MIN_FIGHTS fights are in it; its values are the medians of its best quarter of fights
+ * (by time on the fish, caught fights first), so one lucky or broken setup cannot decide it.
+ */
+function aggregate() {
+  const ss = SpreadsheetApp.getActive();
+  const src = ss.getSheetByName('Fights');
+  if (!src || src.getLastRow() < 2) return;
+  // keep the sheet well under Google's size limit: the oldest rows go past 200,000
+  if (src.getLastRow() > 200001) src.deleteRows(2, src.getLastRow() - 150001);
+  const n = Math.min(src.getLastRow() - 1, 60000);
+  const rows = src.getRange(src.getLastRow() - n + 1, 1, n, 15).getValues();
+  const since = Date.now() - TUNE_DAYS * 86400000;
+  const groups = {};
+  const put = (key, meta, f) => { (groups[key] = groups[key] || { meta: meta, f: [] }).f.push(f); };
+  rows.forEach(r => {
+    const t = r[0] instanceof Date ? r[0].getTime() : 0;
+    if (t < since) return;
+    const f = { id: r[1], kp: Number(r[8]), kd: Number(r[9]), sd: Number(r[10]), on: Number(r[11]), ok: Number(r[12]) };
+    if (!isFinite(f.kp) || !isFinite(f.kd) || !isFinite(f.sd) || !isFinite(f.on)) return;
+    const rod = String(r[3]), ench = String(r[4]), mode = String(r[5]), ctl = String(r[6]), bar = Number(r[7]);
+    if (rod && rod !== '(not read)') {
+      put('R|' + rod + '|' + ench + '|' + ctl, ['R', rod, ench, ctl, ''], f);
+      put('R|' + rod + '|*|' + ctl, ['R', rod, '*', ctl, ''], f);
+    }
+    if (mode === 'None' && isFinite(bar) && bar > 0) {
+      const b = Math.round(bar / 5) * 5;
+      put('W|' + b + '|' + ctl, ['W', '', '', ctl, b], f);
+    }
+  });
+  const med = a => { const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+  const avg = a => a.reduce((x, y) => x + y, 0) / a.length;
+  const r3 = x => Math.round(x * 1000) / 1000;
+  const out = [];
+  const now = new Date();
+  Object.keys(groups).sort().forEach(k => {
+    const g = groups[k], fs = g.f;
+    const players = new Set(fs.map(f => f.id)).size;
+    if (players < TUNE_MIN_PLAYERS || fs.length < TUNE_MIN_FIGHTS) return;
+    const best = fs.slice().sort((a, b) => (b.ok - a.ok) || (b.on - a.on)).slice(0, Math.max(5, Math.ceil(fs.length / 4)));
+    out.push(g.meta.concat([r3(med(best.map(f => f.kp))), r3(med(best.map(f => f.kd))), r3(med(best.map(f => f.sd))),
+      fs.length, players, Math.round(avg(best.map(f => f.on)) * 10) / 10, Math.round(avg(fs.map(f => f.on)) * 10) / 10, now]));
+  });
+  const sh = sheet('Community tuning');
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, HEAD['Community tuning'].length).clearContent();
+  if (out.length) sh.getRange(2, 1, out.length, out[0].length).setValues(out);
+  CacheService.getScriptCache().remove('tuneText');
 }
 
 // A lost fight: the recording goes to a 'BlueFisch fights' folder in your Drive, a row links to it
@@ -139,6 +242,10 @@ function setup() {
     sh.setTabColor('#475569');
   });
   fightFolder();   // makes the Drive folder now (and asks for Drive access once)
+  // community tuning: aggregate() every hour
+  if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'aggregate'))
+    ScriptApp.newTrigger('aggregate').timeBased().everyHours(1).create();
+  aggregate();
   const old = ss.getSheetByName('Sheet1');
   if (old && old.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(old);
 
