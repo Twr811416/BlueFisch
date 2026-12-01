@@ -508,6 +508,7 @@ Menu, Tray, Add, Save problem report, BfMakeReport
 Menu, Tray, Add, Setup wizard, WizOpen
 Menu, Tray, Add, Catch alerts, AlOpen
 Menu, Tray, Add, Reset learned tuning, BfTuneReset
+Menu, Tray, Add, Use community tuning for this rod, BfCommUseNow
 Menu, Tray, Add, Test background mode, BgTest
 Menu, Tray, Click, 1
 
@@ -5067,12 +5068,14 @@ BfCommFetch:
 FileGetTime, BfCommAge, %DataDir%\community-tune.txt, M
 if (BfCommAge != "")
 	{
-	BfCommAgeH := A_Now
-	EnvSub, BfCommAgeH, %BfCommAge%, Hours
+	BfCommAgeM := A_Now
+	EnvSub, BfCommAgeM, %BfCommAge%, Minutes
 	}
-if (BfTelOn != 1 or BfTelUrl = "" or (BfCommAge != "" and BfCommAgeH < 20))
+if (BfTelOn != 1 or BfTelUrl = "" or (!BfCommForce and BfCommAge != "" and BfCommAgeM < 29))
 	{
-	SetTimer, BfCommFetch, -3600000
+	SetTimer, BfCommFetch, -1800000
+	if (BfCommForce)
+		gosub, BfCommApplyNow
 	return
 	}
 try
@@ -5085,7 +5088,11 @@ try
 	SetTimer, BfCommCheck, 1000
 	}
 catch
-	SetTimer, BfCommFetch, -3600000
+	{
+	SetTimer, BfCommFetch, -1800000
+	if (BfCommForce)
+		gosub, BfCommApplyNow
+	}
 return
 
 BfCommCheck:
@@ -5113,7 +5120,51 @@ if (BfCommOk = 1)
 		}
 	}
 BfCommReq := ""
-SetTimer, BfCommFetch, -3600000
+SetTimer, BfCommFetch, -1800000
+if (BfCommForce)
+	gosub, BfCommApplyNow
+return
+
+; tray: "Use community tuning for this rod" - fetches the newest values, then puts them on the rod
+;   fished last (its own self-tune starts again from them)
+BfCommUseNow:
+if (BfTelOn != 1)
+	{
+	BfToast("Community tuning needs General > Help improve BlueFisch switched on", "warn", 6000)
+	return
+	}
+if (BfTuneLastKey = "")
+	{
+	BfToast("Fish one fight with the rod first, then try again", "warn", 5000)
+	return
+	}
+BfCommForce := true
+SetTimer, BfCommFetch, -10
+return
+
+BfCommApplyNow:
+BfCommForce := false
+BfCommF := DataDir . "\Tuning.ini"
+IniRead, BfCommNm, %BfCommF%, %BfTuneLastKey%, Name, %A_Space%
+IniRead, BfCommEn, %BfCommF%, %BfTuneLastKey%, Ench, %A_Space%
+IniRead, BfCommBp, %BfCommF%, %BfTuneLastKey%, BarPct, 0
+BfCommV := BfCommFor((BfCommNm = "Unknown rod") ? "" : BfCommNm, BfCommEn, ControlMode, ((SpecialRod = "Auto" or SpecialRod = "Normal" or SpecialRod = "Thalassar's Ruin") ? "None" : SpecialRod), BfCommBp, BfCommFrom)
+if (!IsObject(BfCommV))
+	{
+	BfToast("No community tuning for this rod yet (it needs 3 players and 30 fights)", "info", 6000)
+	return
+	}
+IniWrite, % BfCommV[1], %BfCommF%, %BfTuneLastKey%, Kp
+IniWrite, % BfCommV[2], %BfCommF%, %BfTuneLastKey%, Kd
+IniWrite, % BfCommV[3], %BfCommF%, %BfTuneLastKey%, Sd
+IniWrite, 0, %BfCommF%, %BfTuneLastKey%, CandOn
+IniWrite, 0, %BfCommF%, %BfTuneLastKey%, Score
+; the self-tune starts its search again from these values (a fresh average, full-size steps)
+IniWrite, 0, %BfCommF%, %BfTuneLastKey%, Fights
+for BfCommI, BfCommK in ["dKp", "dKd", "dSd"]
+	IniDelete, %BfCommF%, %BfTuneLastKey%, %BfCommK%
+BfLog("Community tuning put on " . BfTuneLastKey . ": " . BfCommFrom . " (Kp " . BfCommV[1] . ", Kd " . BfCommV[2] . ", stopping " . BfCommV[3] . ")")
+BfToast("Using " . BfCommFrom . " from the next fight", "ok", 5000)
 return
 
 BfTelCrash(type, msg, what, ln, logTail) {
@@ -8997,9 +9048,16 @@ BfTelCatch(method) {
 
 ; what the catch pop-up reader made of it (b = its best read, or "" when no pop-up was read)
 BfTelPopup(b) {
-	global BfTel, FishingMethod, BfOcrOn
+	global BfTel, FishingMethod, BfOcrOn, BfTelFirstSent
 	if (!IsObject(BfTel))
 		return
+	; the run's first catch: one report straight away (about 2 KB), so a setup that works
+	;   only once, or a rod that catches but reads badly, shows up at once
+	if (!BfTelFirstSent)
+		{
+		BfTelFirstSent := true
+		SetTimer, BfTelFirst, -2000
+		}
 	if (!IsObject(b))
 		{
 		if (BfOcrOn)
@@ -9042,8 +9100,8 @@ BfTelSendFight() {
 }
 
 BfTelStart() {
-	global BfTelSess, BfTelFightN, BfTelEarlyN
-	BfTelFightN := 0
+	global BfTelSess, BfTelFightN, BfTelEarlyN, BfTelFirstSent
+	BfTelFightN := 0, BfTelFirstSent := false
 	BfTelSess := ""
 	Loop, 8
 		{
@@ -9188,6 +9246,11 @@ BfJsonStr(s) {
 		}
 	return """" . out . """"
 }
+
+BfTelFirst:
+if (MacroRunning)
+	BfTelSend("first")
+return
 
 BfTelEarly:
 if (!MacroRunning)
@@ -25607,6 +25670,9 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.1.1", ["A report goes out right after the first catch of every run"
+	, "Community tuning is checked every 30 minutes (was daily); the stats sheet works it out every 30 minutes too"
+	, "Tray menu > Use community tuning for this rod: fetches the newest values and puts them on the rod fished last; its self-tune carries on from them"]])
 VersionNotes.Push(["BlueFisch 2.1.0", ["Community tuning: with sharing on, each fight sends a short line (rod, bar width, steering values, time on the fish). Every hour the stats sheet works out the values that do best for each rod, its enchantments and each bar width (from 3+ players and 30+ fights); BlueFisch downloads them once a day and a rod you have never fished starts from them. Your own self-tune carries on from there"
 	, "Crash reports: a script error, or a run that did not close normally, sends the error and the end of the log (with sharing on)"
 	, "Reports go out 1.5 and 4 minutes after starting, then every 10 minutes (was 30), so a rod that does not work shows up quickly; a run stopped for being stuck sends one straight away"]])

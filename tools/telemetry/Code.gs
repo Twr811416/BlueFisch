@@ -4,7 +4,7 @@
  * Lives in a Google Sheet you own (Extensions > Apps Script). BlueFisch posts one small JSON
  * report per player twice in the first few minutes, then every 10 minutes and when they stop,
  * only if the player said yes. Each report also carries a short line per fight (rod, bar width,
- * steering values, time on the fish); every hour aggregate() turns those into the community
+ * steering values, time on the fish); every 30 minutes aggregate() turns those into the community
  * tuning that BlueFisch downloads (doGet ?q=tune). Crashes arrive as their own kind.
  * The script checks each report, keeps it to known fields and short values, rate-limits each
  * install ID, and adds rows to four sheets. The Dashboard sheet sums them up with formulas.
@@ -162,7 +162,7 @@ function logText(v) {
 }
 
 /**
- * Every hour (setup() adds the trigger): the community tuning from the last TUNE_DAYS days of fights.
+ * Every 30 minutes (setup() adds the trigger): the community tuning from the last TUNE_DAYS days of fights.
  * Groups: each rod with its enchantments, each rod with any enchantments ('*'), and normal rods by
  * bar width in 5% steps - each per control mode. A group counts once TUNE_MIN_PLAYERS players and
  * TUNE_MIN_FIGHTS fights are in it; its values are the medians of its best quarter of fights
@@ -242,9 +242,9 @@ function setup() {
     sh.setTabColor('#475569');
   });
   fightFolder();   // makes the Drive folder now (and asks for Drive access once)
-  // community tuning: aggregate() every hour
-  if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'aggregate'))
-    ScriptApp.newTrigger('aggregate').timeBased().everyHours(1).create();
+  // community tuning: aggregate() every 30 minutes (any older timer for it is replaced)
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'aggregate').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('aggregate').timeBased().everyMinutes(30).create();
   aggregate();
   const old = ss.getSheetByName('Sheet1');
   if (old && old.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(old);
