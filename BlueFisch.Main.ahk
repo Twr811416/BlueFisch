@@ -2034,6 +2034,7 @@ return
 
 BarMinigame:
 MgInPlay := true
+ThalSweepT := 0
 UiEdgeReset()
 BarColRing := []
 BarColT := 0
@@ -2495,6 +2496,35 @@ if (FoundBar or LineSeen)
 if (!FoundBar and !LineSeen and SpecialRod != "Remembrance" and SpecialRod != "MiguRod" and SpecialRod != "Halibut Harpoon"
 	and SpecialRod != "Tryhard Rod" and (A_TickCount - MgRealSeenT) < 2500)
 	LineSeen := (FindArrowX() >= 0)
+; Thalassar's Ruin: the bar can be hidden by an effect while the track is still up. Sweep the bar
+;   (toward where the fish was first, then back and forth every 0.6 s) until it is seen again;
+;   the fight only counts as over when the track has gone, or after 8 s of sweeping.
+if (FoundBar)
+	ThalSweepT := 0
+else if (BfThal and ThalTrackOK and (!ThalSweepT or A_TickCount - ThalSweepT < 8000))
+	{
+	if (!ThalSweepT)
+		{
+		ThalSweepT := A_TickCount, ThalSweepFlip := A_TickCount
+		ThalSweepDir := (LastFishX >= 0 and LastFishX > RunLeft + RunWidth / 2) ? 1 : 0
+		BfLog("Thalassar: bar not seen - sweeping " . (ThalSweepDir ? "right" : "left"))
+		}
+	else if (A_TickCount - ThalSweepFlip >= 600)
+		ThalSweepFlip := A_TickCount, ThalSweepDir := !ThalSweepDir
+	if (ThalSweepDir and !PrecisionDown)
+		{
+		send {lbutton down}
+		PrecisionDown := true
+		}
+	else if (!ThalSweepDir and PrecisionDown)
+		{
+		send {lbutton up}
+		PrecisionDown := false
+		}
+	MinigameLost := 0
+	BarLostAt := 0
+	goto BarMinigame2
+	}
 if (!FoundBar and !LineSeen)
 	{
 	NoiseFoundStreak := 0
@@ -6935,10 +6965,10 @@ BfThalSet(on) {
 ;   track, so scenery during the shake is not taken for a bar.
 ThalBarScan() {
 	global pCaptureBits, CaptureW, CaptureH, FishBarLeft, RunLeft, RunWidth, BarScanRow, ThalBarDark
-	global ThalWRing, ThalLastL, MgInPlay
+	global ThalWRing, ThalLastL, MgInPlay, ThalTrackOK
 	if (!IsObject(ThalWRing) or !MgInPlay)
 		ThalWRing := [], ThalLastL := 0
-	ls := [], ws := []
+	ls := [], ws := [], ThalTrackOK := false
 	for i, f in [0.4, 0.55, 0.7, 0.85]
 		{
 		y := Round((CaptureH - 1) * f)
@@ -6974,6 +7004,8 @@ ThalBarScan() {
 				runS := -1
 				}
 			}
+		if (nTrack >= CaptureW * 0.3)
+			ThalTrackOK := true
 		if (nTrack >= CaptureW * 0.3 and bW >= 30 and bW <= CaptureW * 0.6)
 			ls.Push(bS), ws.Push(bW)
 		}
@@ -25185,6 +25217,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.0.16", ["Thalassar's Ruin: when the bar can't be seen but the minigame's track is still up, the bar is swept right and left (toward the fish first) until it is found again, instead of the fight being given up"]])
 VersionNotes.Push(["BlueFisch 2.0.15", ["Thalassar's Ruin: the stab's slash and other light effects no longer stretch or cut the bar, and a reading whose width is off by more than 20% keeps the bar's usual width, so the bar stops jittering on every stab"]])
 VersionNotes.Push(["BlueFisch 2.0.14", ["Thalassar's Ruin: the bar is found by its shape against the dark track instead of by colour. It turns dark when the fish leaves it, and the fish line's red edge matched its colours, so the bar's width jumped about and the bar overshot"]])
 VersionNotes.Push(["BlueFisch 2.0.13", ["Rod detection: an enchantment the OCR can't read no longer hides the rod under it (""on roueo Invincible Thalassar's Ruin"" is now Invincible Thalassar's Ruin). Thalassar's Ruin can be picked in Minigame > Special rod, so its colours are used even when the hotbar can't be read"]])
