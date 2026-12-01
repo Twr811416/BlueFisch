@@ -5165,7 +5165,8 @@ if (!hApCard)
 	Gui, ApC:Font, s9 Norm c9FB6DA, Segoe UI
 	Gui, ApC:Add, Text, x12 y38 w64 h20, Stop on:
 	Gui, ApC:Font, s9 Norm cE8F0FF, Segoe UI
-	Gui, ApC:Add, Edit, x78 y35 w210 h22 -E0x200 +Border HwndhApCWant, %ApCW%
+	Gui, ApC:Add, ComboBox, x78 y34 w210 r14 HwndhApCWant, % ApMutList()
+	GuiControl, ApC:Text, %hApCWant%, %ApCW%
 	Gui, ApC:Font, s9 Norm c9FB6DA, Segoe UI
 	Gui, ApC:Add, Text, x12 y68 w64 h20, Max tries:
 	Gui, ApC:Font, s9 Norm cE8F0FF, Segoe UI
@@ -5188,6 +5189,16 @@ if (ApRunning)
 	ApRunning := false
 Gui, ApC:Hide
 return
+
+; every mutation in mutations.txt, A to Z, for the dropdowns
+ApMutList() {
+	global BfMuts
+	s := ""
+	for i, m in BfMuts
+		s .= m.n . "`n"
+	Sort, s, U
+	return RTrim(StrReplace(s, "`n", "|"), "|")
+}
 
 ApCardStatus(t) {
 	global hApCStat
@@ -5258,8 +5269,13 @@ IniWrite, %ApMax%, %SettingsFile%, Appraise, MaxTries
 ApSetBtn(true)
 if (hApWantE)
 	{
-	GuiControl, 1:, %hApWantE%, %ApWantTxt%
+	GuiControl, 1:Text, %hApWantE%, %ApWantTxt%
 	GuiControl, 1:, %hApMaxE%, %ApMax%
+	}
+if (hApCWant)
+	{
+	GuiControl, ApC:Text, %hApCWant%, %ApWantTxt%
+	GuiControl, ApC:, %hApCMax%, %ApMax%
 	}
 gosub, ApCardShow
 ApCardStatus("Starting...")
@@ -5267,7 +5283,7 @@ WinActivate, ahk_id %RobloxHwnd%
 WinWaitActive, ahk_id %RobloxHwnd%, , 2
 BfToast("Auto appraise: looking for " . ApWantShow . " (" . StartStopKey . " stops)", "info", 4000)
 BfLog("Auto appraise: looking for " . ApWantShow . ", at most " . ApMax . " tries")
-ApRunning := true, ApTries := 0, ApMiss := 0, ApWhy := ""
+ApRunning := true, ApTries := 0, ApMiss := 0, ApWhy := "", ApOptCache := ""
 ; the rounds run on their own timer thread, so the button can still be pressed to stop them
 SetTimer, ApLoop, -800
 return
@@ -5300,7 +5316,12 @@ while (ApRunning)
 		ApWhy := "Roblox was not in front"
 		break
 		}
-	opt := ApFindOption(kind)
+	; "Can you appraise it again?" stays put round after round: click where it was, and read the
+	;   dialogue again only when that click changed nothing
+	if (IsObject(ApOptCache))
+		opt := ApOptCache, kind := "again"
+	else
+		opt := ApFindOption(kind)
 	if (kind = "money")
 		{
 		ApWhy := "not enough C$"
@@ -5309,18 +5330,18 @@ while (ApRunning)
 	if (!IsObject(opt))
 		{
 		ApMiss++
-		if (ApMiss = 3 or ApMiss = 9)
+		if (ApMiss = 2 or ApMiss = 8)
 			BfLog("Auto appraise: no option found yet, read: " . SubStr(StrReplace(ApLastRead, "`n", " | "), 1, 200))
 		ApCardStatus("Looking for the Appraiser's options...")
 		; the options come up a moment after the Appraiser's line: E only after about 3 s
-		if (ApMiss = 6)
+		if (ApMiss = 8)
 			send {e}
-		if (ApMiss >= 12)
+		if (ApMiss >= 16)
 			{
 			ApWhy := "the Appraiser's dialogue isn't open (stand next to it holding the fish)"
 			break
 			}
-		sleep 600
+		sleep 250
 		continue
 		}
 	ApMiss := 0
@@ -5339,19 +5360,30 @@ while (ApRunning)
 		sleep 700
 		continue
 		}
-	ApTries++
-	; the result notice: wait for it to change (up to 3 s)
-	ApT0 := A_TickCount, ApMut := "", ApSeen := ""
-	while (ApRunning and A_TickCount - ApT0 < 3000)
+	; the result notice: wait for it to change (up to 2.5 s)
+	ApT0 := A_TickCount, ApMut := "", ApSeen := "", ApChanged := false
+	while (ApRunning and A_TickCount - ApT0 < 2500)
 		{
-		sleep 350
+		sleep 250
 		ApSeen := ApNotice()
 		if (ApSeen != "" and ApSeen != ApBefore)
+			{
+			ApChanged := true
 			break
+			}
 		}
+	if (!ApChanged and IsObject(ApOptCache))
+		{
+		; the remembered place did nothing (camera moved, dialogue changed): find it again
+		ApOptCache := ""
+		continue
+		}
+	ApTries++
+	if (kind = "again" and ApChanged)
+		ApOptCache := opt
 	ApMut := ApNoticeMutation(ApSeen, ApBefore)
-	; the notice can be missed (covered, faded): the fish's nameplate says it too
-	if (ApMut = "" or !ApWant.HasKey(BfKey(ApMut)))
+	; no new notice to go by (covered, faded): the fish's nameplate says it too
+	if (!ApChanged)
 		{
 		ApP := ApPlateWanted(ApWant)
 		if (ApP != "")
@@ -5367,9 +5399,10 @@ while (ApRunning)
 		WhEvent("appraise", "Got " . ApMut . " after " . ApTries . " tries")
 		break
 		}
-	sleep 300
+	sleep 120
 	}
 ApRunning := false
+ApOptCache := ""
 ApSetBtn(false)
 ApCardStatus("Stopped: " . (ApWhy != "" ? ApWhy : "by you"))
 Tip(7, "")
@@ -5401,6 +5434,15 @@ ApFindOption(ByRef kind) {
 			l.x := Min(l.x, wd.x), l.x2 := Max(l.x2, wd.x + wd.w), l.y := Min(l.y, wd.y), l.h := Max(l.h, wd.h)
 			}
 		best := "", rank := 0
+		; "That'll cost 5 C$. Ready?": the options are Yes / No, so a lone "Yes" is the option even
+		;   when a name tag runs through it and spoils its "1.[" look
+		if (RegExMatch(ApLastRead, "i)Ready\s*\?"))
+			for i, wd in words
+				if (RegExMatch(wd.t, "i)^\W*yes\W*$") and wd.y > oh * 0.02)
+					{
+					best := [x + wd.x + Round(wd.w / 2), y + wd.y + Round(wd.h / 2)], rank := 2
+					break
+					}
 		for k, l in lines
 			{
 			t := Trim(l.t)
@@ -24708,7 +24750,8 @@ Gui, Add, Text, x%CX% y%ApY% w64 h20 HwndhC, Stop on:
 UtilCtrls.Push(hC)
 SpecialBrushes[hC] := {brush: hBrushCard, text: ColorMutedBGR}
 ApEX := CX + 66
-Gui, Add, Edit, x%ApEX% y%ApY% w250 h20 HwndhApWantE, %ApWantIni%
+Gui, Add, ComboBox, x%ApEX% y%ApY% w250 r14 HwndhApWantE, % ApMutList()
+GuiControl, 1:Text, %hApWantE%, %ApWantIni%
 UtilCtrls.Push(hApWantE)
 ThemedCtrls.Push(hApWantE)
 ApEX += 262
@@ -26078,6 +26121,9 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.2.6", ["Auto appraise is quicker: it remembers where ""Can you appraise it again?"" is and clicks there each round, reading the dialogue again only when that stops working; shorter waits"
+	, "Auto appraise starts more surely: ""Yes!"" is found even with your name tag running through it"
+	, "Auto appraise: the mutation is a dropdown of every mutation (you can still type several with commas)"]])
 VersionNotes.Push(["BlueFisch 2.2.5", ["Auto Appraise: a small in-game card (bottom left, drag it by its title) with the mutations, max tries and a START / STOP button and what the last try gave; the tray item and the Utilities START open it"
 	, "Auto appraise: finds the options when your name tag sits on the same line as them (""Yes!"" was missed), and logs what it read when it can't find them"]])
 VersionNotes.Push(["BlueFisch 2.2.4", ["Auto Appraise has its own card with a START / STOP button in Utilities (the tray item opens it), separate from Rod, Spear and Harpoon"
