@@ -6846,7 +6846,7 @@ BfRodApply() {
 	want := set
 	if (set = "Auto")
 		want := (BfRodMode != "") ? BfRodMode : "None"
-	else if (set = "Normal" or set = "None")
+	else if (set = "Normal" or set = "None" or set = "Thalassar's Ruin")
 		want := "None"
 	SpecialRod := want
 	; the control modes each rod works with (the same rule as the Minigame tab), first one if yours isn't
@@ -6873,9 +6873,9 @@ BfRodApply() {
 		modeShown .= " (set by hand)"
 	if ((set = "Normal" or set = "None") and BfRodMode != "")
 		BfRodWarn := true
-	if (set != "Auto" and set != "Normal" and set != "None" and BfRodName != "" and BfRodMode != set)
+	if (set != "Auto" and set != "Normal" and set != "None" and set != "Thalassar's Ruin" and BfRodName != "" and BfRodMode != set)
 		BfRodWarn := true
-	BfThalSet(BfRodName = "Thalassar's Ruin")
+	BfThalSet(BfRodName = "Thalassar's Ruin" or set = "Thalassar's Ruin")
 	BfRodTxt := rodShown . "  ·  " . modeShown
 	BfLog("Rod: " . BfRodTxt . (BfRodRaw != "" ? "  (read: " . BfRodRaw . ")" : ""))
 	; say it once per rod
@@ -9902,7 +9902,7 @@ ProfFieldOk(type, ByRef val) {
 		; "None" became Auto (read the rod from the hotbar); Normal forces a normal rod
 		if (val = "None")
 			val := "Auto"
-		return (val = "Auto" or val = "Normal" or val = "Pinions Aria" or val = "Requiem" or val = "Darkheart" or val = "Bellona's Waraxe" or val = "Dreambreaker" or val = "Tranquility" or val = "Noiseform" or val = "Verdant Oath" or val = "Lullaby" or val = "Castbound" or val = "Remembrance" or val = "MiguRod" or val = "Halibut Harpoon" or val = "Splitbranch Twig" or val = "Astraenus Serenade" or val = "Tryhard Rod")
+		return (val = "Auto" or val = "Normal" or val = "Pinions Aria" or val = "Requiem" or val = "Darkheart" or val = "Bellona's Waraxe" or val = "Dreambreaker" or val = "Tranquility" or val = "Noiseform" or val = "Verdant Oath" or val = "Lullaby" or val = "Castbound" or val = "Remembrance" or val = "MiguRod" or val = "Halibut Harpoon" or val = "Splitbranch Twig" or val = "Astraenus Serenade" or val = "Tryhard Rod" or val = "Thalassar's Ruin")
 		}
 	if (type = "remembrancemode")
 		return (val = "Living" or val = "Departed")
@@ -23294,7 +23294,7 @@ Gui, Add, Text, x%CX% y%Y% w%LW% h20 HwndhL, Special rod (use default skin):
 MgAdd("mode", hL)
 SpecialBrushes[hL] := {brush: hBrushCard, text: ColorRedBGR}
 SpecialRodChoice := 1
-Gui, Add, DropDownList, x%IX% y%Y% w%IW% h320 vSpecialRod gSpecialRodChanged Choose%SpecialRodChoice% HwndhC, Auto|Normal|Pinions Aria|Requiem|Darkheart|Bellona's Waraxe|Dreambreaker|Tranquility|Noiseform|Verdant Oath|Lullaby|Castbound|Remembrance|MiguRod|Halibut Harpoon|Splitbranch Twig|Tryhard Rod
+Gui, Add, DropDownList, x%IX% y%Y% w%IW% h320 vSpecialRod gSpecialRodChanged Choose%SpecialRodChoice% HwndhC, Auto|Normal|Pinions Aria|Requiem|Darkheart|Bellona's Waraxe|Dreambreaker|Tranquility|Noiseform|Verdant Oath|Lullaby|Castbound|Remembrance|MiguRod|Halibut Harpoon|Splitbranch Twig|Tryhard Rod|Thalassar's Ruin
 GuiControl, 1:ChooseString, SpecialRod, % (SpecialRod = "None" ? "Auto" : SpecialRod)
 IconTips[hC] := "Auto: BlueFisch reads your rod from the hotbar (Rod slot key)`nwhen rod fishing starts and picks its mode itself.`nNormal: always play the rod as a normal rod.`nA rod name: always use that rod's mode."
 MgAdd("mode", hC)
@@ -25086,6 +25086,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.0.12", ["Thalassar's Ruin can be picked in Minigame > Special rod, so its colours are used even when the hotbar can't be read"]])
 VersionNotes.Push(["BlueFisch 2.0.11", ["Rod detection: a lone digit in another slot's text (""Tier 1"" on a potion) was taken for the slot number, so nothing was read; the slot numbers are now the topmost digits. Rod detection: when the hotbar slot can't be read, it is read again on the next 3 casts instead of giving up for the whole run"]])
 VersionNotes.Push(["BlueFisch 2.0.9", ["Thalassar's Ruin: its red bar and dark red fish line are recognised (it used to keep shaking while the fight was already on). It plays as a normal rod; your own colours are kept for other rods"]])
 VersionNotes.Push(["BlueFisch 2.0.8", ["Normal rods: fish line colours that are really the bar's own white or pink are removed at the start of every fight and are no longer learned. They made the macro read the edge of its own bar as the fish, so the bar slid to the side and only chased once the real fish had left it"]])
