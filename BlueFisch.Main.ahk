@@ -509,7 +509,7 @@ Menu, Tray, Add, Setup wizard, WizOpen
 Menu, Tray, Add, Catch alerts, AlOpen
 Menu, Tray, Add, Reset learned tuning, BfTuneReset
 Menu, Tray, Add, Use community tuning for this rod, BfCommUseNow
-Menu, Tray, Add, Auto appraise (test)..., ApStart
+Menu, Tray, Add, Auto appraise..., ApStart
 Menu, Tray, Add, Test background mode, BgTest
 Menu, Tray, Click, 1
 
@@ -5144,27 +5144,46 @@ return
 ;
 ;====================================================================================================;
 
+; tray menu: the Utilities page, where the START button is
 ApStart:
-if (MacroRunning)
+TargetSection := "Utilities"
+gosub, ShowSection
+Gui, 1:Show
+return
+
+; the START / STOP button on the Utilities page
+ApBtn:
+if (ApRunning)
 	{
-	BfToast("Stop fishing first", "warn", 4000)
+	ApRunning := false
 	return
 	}
-if (!RobloxHwnd or !WinExist("ahk_id " . RobloxHwnd))
+if (MacroRunning)
 	{
-	BfToast("Roblox isn't open", "warn", 4000)
+	BfToast("Stop fishing first (" . StartStopKey . ")", "warn", 4000)
 	return
 	}
 IniRead, ApWantTxt, %SettingsFile%, Appraise, Want, %A_Space%
 IniRead, ApMax, %SettingsFile%, Appraise, MaxTries, 50
-InputBox, ApWantTxt, BlueFisch - auto appraise (test), Stop when the fish gets one of these mutations (comma between them):`n`nHold the fish and stand at the Appraiser first. %StartStopKey% stops it., , 420, 190, , , , , %ApWantTxt%
-if (ErrorLevel or Trim(ApWantTxt) = "")
+if (hApWantE)
+	{
+	GuiControlGet, ApWantTxt, 1:, %hApWantE%
+	GuiControlGet, ApMax, 1:, %hApMaxE%
+	}
+if (Trim(ApWantTxt) = "")
+	{
+	BfToast("Type the mutation(s) to stop on first", "warn", 5000)
 	return
-InputBox, ApMax, BlueFisch - auto appraise (test), At most how many appraisals?, , 320, 130, , , , , %ApMax%
-if (ErrorLevel)
-	return
+	}
 if ApMax is not integer
 	ApMax := 50
+; Roblox is looked up here: the appraiser can run without fishing having been started
+gosub, ResolveRoblox
+if (!RobloxHwnd)
+	{
+	BfToast("Roblox isn't open", "warn", 4000)
+	return
+	}
 ApWant := {}, ApWantShow := ""
 for ApI, ApW in StrSplit(ApWantTxt, ",")
 	{
@@ -5178,11 +5197,24 @@ for ApI, ApW in StrSplit(ApWantTxt, ",")
 	}
 IniWrite, %ApWantTxt%, %SettingsFile%, Appraise, Want
 IniWrite, %ApMax%, %SettingsFile%, Appraise, MaxTries
+if (hApBtn)
+	GuiControl, 1:, %hApBtn%, ■  STOP
 WinActivate, ahk_id %RobloxHwnd%
+WinWaitActive, ahk_id %RobloxHwnd%, , 2
 BfToast("Auto appraise: looking for " . ApWantShow . " (" . StartStopKey . " stops)", "info", 4000)
 BfLog("Auto appraise: looking for " . ApWantShow . ", at most " . ApMax . " tries")
-sleep 800
 ApRunning := true, ApTries := 0, ApMiss := 0, ApWhy := ""
+; the rounds run on their own timer thread, so the button can still be pressed to stop them
+SetTimer, ApLoop, -800
+return
+
+ApLoop:
+if (!ApRunning)
+	{
+	if (hApBtn)
+		GuiControl, 1:, %hApBtn%, ▶  START
+	return
+	}
 ; started on the "appraise it again" screen (or after appraising by hand): the fish may already
 ;   have what is wanted - read before spending anything
 ApHave := ApPlateWanted(ApWant) . ""
@@ -5191,6 +5223,8 @@ if (ApHave = "")
 if (ApHave != "" and ApWant.HasKey(BfKey(ApHave)))
 	{
 	ApRunning := false
+	if (hApBtn)
+		GuiControl, 1:, %hApBtn%, ▶  START
 	BfLog("Auto appraise: the fish already has " . ApHave . " - nothing spent")
 	BfToast("The fish already has " . ApHave . " - nothing to do", "ok", 7000)
 	return
@@ -5268,6 +5302,8 @@ while (ApRunning)
 	sleep 300
 	}
 ApRunning := false
+if (hApBtn)
+	GuiControl, 1:, %hApBtn%, ▶  START
 Tip(7, "")
 BfLog("Auto appraise stopped: " . (ApWhy != "" ? ApWhy : "by the player"))
 if (ApWhy != "" and !InStr(ApWhy, "got "))
@@ -24586,6 +24622,46 @@ for i, d in UtilRowDefs
 	UtilRowY += 64
 	}
 
+; Auto Appraise: its own START button, apart from fishing
+hC := AddPanel(CARDX, UtilRowY, CARDW, 112)
+UtilCtrls.Push(hC)
+Gui, Font, s10 Bold c%ColorText%, Segoe UI
+ApY := UtilRowY + 12
+Gui, Add, Text, x%CX% y%ApY% w300 h20 HwndhC, Auto Appraise (test)
+UtilCtrls.Push(hC)
+SpecialBrushes[hC] := {brush: hBrushCard, text: ColorTextBGR}
+IniRead, ApWantIni, %SettingsFile%, Appraise, Want, %A_Space%
+IniRead, ApMaxIni, %SettingsFile%, Appraise, MaxTries, 50
+Gui, Font, s9 Norm c%ColorMuted%, Segoe UI
+ApY += 30
+Gui, Add, Text, x%CX% y%ApY% w64 h20 HwndhC, Stop on:
+UtilCtrls.Push(hC)
+SpecialBrushes[hC] := {brush: hBrushCard, text: ColorMutedBGR}
+ApEX := CX + 66
+Gui, Add, Edit, x%ApEX% y%ApY% w250 h20 HwndhApWantE, %ApWantIni%
+UtilCtrls.Push(hApWantE)
+ThemedCtrls.Push(hApWantE)
+ApEX += 262
+Gui, Add, Text, x%ApEX% y%ApY% w62 h20 HwndhC, Max tries:
+UtilCtrls.Push(hC)
+SpecialBrushes[hC] := {brush: hBrushCard, text: ColorMutedBGR}
+ApEX += 64
+Gui, Add, Edit, x%ApEX% y%ApY% w46 h20 +Number HwndhApMaxE, %ApMaxIni%
+UtilCtrls.Push(hApMaxE)
+ThemedCtrls.Push(hApMaxE)
+ApBY := UtilRowY + 36
+Gui, Font, s10 Bold c%ColorAccent%, Segoe UI
+Gui, Add, Text, x618 y%ApBY% w110 h32 Center +0x100 +0x200 gApBtn HwndhApBtn, ▶  START
+UtilCtrls.Push(hApBtn)
+SpecialBrushes[hApBtn] := {brush: hBrushCard, text: ColorAccentBGR}
+RoundCtrl(hApBtn, 110, 32, 8)
+Gui, Font, s8 Norm c%ColorMuted%, Segoe UI
+ApY += 30
+Gui, Add, Text, x%CX% y%ApY% w560 h32 HwndhC, Mutations with a comma between them (Crimson, Translucent). Hold the fish at the Appraiser, then START.`n%StartStopKey% or STOP stops it. Fishing must be off.
+UtilCtrls.Push(hC)
+SpecialBrushes[hC] := {brush: hBrushCard, text: ColorMutedBGR}
+UtilRowY += 122
+
 UtilNoteY := UtilRowY + 4
 Gui, Font, s8 c%ColorMuted%, Segoe UI
 Gui, Add, Text, x%CARDX% y%UtilNoteY% w%CARDW% h48 HwndhC, More add-ons will appear here as they are added.`nAuto Totem only works in a private server.`nTotem and Aquarium both turn camera mode off - it hides the UI they read.
@@ -25932,6 +26008,8 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.2.4", ["Auto Appraise has its own card with a START / STOP button in Utilities (the tray item opens it), separate from Rod, Spear and Harpoon"
+	, "Auto appraise finds Roblox itself - it used to need fishing started once first, or it said Roblox wasn't open"]])
 VersionNotes.Push(["BlueFisch 2.2.3", ["Auto appraise: reads the fish first, so starting it on the ""appraise it again"" screen with a fish that already has a wanted mutation spends nothing; after each try the fish's nameplate is checked too, in case the notice was missed"]])
 VersionNotes.Push(["BlueFisch 2.2.2", ["Auto appraise: ""Mutation Removed"" and weight notices are understood, a taller strip is read (the notices move when a weight line is added), only notices new since the click count, and it waits longer for the options to come up"]])
 VersionNotes.Push(["BlueFisch 2.2.1", ["Auto appraise: works with the camera close (huge dialogue running off the screen) or far (tiny dialogue): options are found by their own look anywhere in the middle of the screen, and tiny text is read again enlarged"]])
