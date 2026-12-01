@@ -5344,7 +5344,21 @@ while (ApRunning)
 		sleep 250
 		continue
 		}
-	ApMiss := 0
+	if (kind = "skip")
+		{
+		; his line, once or twice in a row, to bring the options up sooner
+		ApSkips := (ApSkips + 0) + 1
+		if (ApSkips <= 3)
+			{
+			ApClick(opt[1], opt[2])
+			sleep 150
+			continue
+			}
+		ApMiss++
+		sleep 250
+		continue
+		}
+	ApMiss := 0, ApSkips := 0
 	if (kind = "appraise" or kind = "again")
 		{
 		if (ApTries >= ApMax)
@@ -5357,12 +5371,13 @@ while (ApRunning)
 	ApClick(opt[1], opt[2])
 	if (kind = "appraise")
 		{
-		sleep 700
+		sleep 250
 		continue
 		}
-	; the result notice: wait for it to change (up to 2.5 s)
+	; the result notice: wait for it to change (up to 2.5 s; 1.5 s after a remembered click)
 	ApT0 := A_TickCount, ApMut := "", ApSeen := "", ApChanged := false
-	while (ApRunning and A_TickCount - ApT0 < 2500)
+	ApWaitMs := IsObject(ApOptCache) ? 1500 : 2500
+	while (ApRunning and A_TickCount - ApT0 < ApWaitMs)
 		{
 		sleep 250
 		ApSeen := ApNotice()
@@ -5374,10 +5389,15 @@ while (ApRunning)
 		}
 	if (!ApChanged and IsObject(ApOptCache))
 		{
-		; the remembered place did nothing (camera moved, dialogue changed): find it again
-		ApOptCache := ""
+		; the remembered place did nothing: the first time it most likely only skipped the
+		;   Appraiser's typing (the options were not up yet) - click it again; the second time
+		;   the camera or the dialogue moved - find it again
+		ApCacheFail := (ApCacheFail + 0) + 1
+		if (ApCacheFail >= 2)
+			ApOptCache := "", ApCacheFail := 0
 		continue
 		}
+	ApCacheFail := 0
 	ApTries++
 	if (kind = "again" and ApChanged)
 		ApOptCache := opt
@@ -5418,7 +5438,7 @@ return
 ;   ["  - not by where they sit (the player's last line, greyed, has neither). Nothing found: read
 ;   again 4x enlarged in the middle, for tiny far-away text.
 ApFindOption(ByRef kind) {
-	global RobloxHwnd, ApLastRead
+	global RobloxHwnd, ApLastRead, ApSkips
 	kind := "", ApLastRead := ""
 	RobloxClientRect(RobloxHwnd, ox, oy, ow, oh)
 	for pass, a in [[0.22, 0.12, 0.77, 0.68, 0], [0.30, 0.30, 0.45, 0.40, 2]]
@@ -5474,6 +5494,16 @@ ApFindOption(ByRef kind) {
 			}
 		if (rank)
 			break
+		; no option yet, but the Appraiser is still typing his line: clicking his line skips it
+		;   (three times at most, then the enlarged read below gets its turn)
+		if (pass = 1 and ApSkips < 3)
+		for k, l in lines
+			if (RegExMatch(l.t, "i)That'?ll cost|Ready\s*\?|anything else|How can I help|Hello, dear")
+				and !RegExMatch(l.t, "\[\s*[""“”']|\d\s*[.,:]\s*\["))
+				{
+				kind := "skip"
+				return [x + Round((l.x + Min(l.x2, w - 4)) / 2), y + l.y + Round(l.h / 2)]
+				}
 		}
 	kind := (rank = 3) ? "again" : (rank = 2) ? "yes" : (rank = 1) ? "appraise" : ""
 	return best
@@ -26142,6 +26172,8 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.2.8", ["Auto appraise gets to ""Yes!"" faster: while the Appraiser is still typing, it clicks his line to skip it, then reads the options straight away"
+	, "Auto appraise: a remembered ""appraise it again"" click that only skipped his typing is tried again at once instead of reading the whole dialogue; shorter waits after a remembered click"]])
 VersionNotes.Push(["BlueFisch 2.2.7", ["Auto appraise: the backup nameplate check only reads your own fish (the one in the middle of the screen), not another player's beside you; a ""yes"" chat bubble is never taken for the Yes option"]])
 VersionNotes.Push(["BlueFisch 2.2.6", ["Auto appraise is quicker: it remembers where ""Can you appraise it again?"" is and clicks there each round, reading the dialogue again only when that stops working; shorter waits"
 	, "Auto appraise starts more surely: ""Yes!"" is found even with your name tag running through it"
