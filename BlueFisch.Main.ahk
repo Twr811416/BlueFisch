@@ -6730,7 +6730,8 @@ BfRodDetect() {
 			first := wd
 		if (IsObject(prev) and wd.t - prev.t = 1 and wd.x - prev.x > ow * 0.02 and wd.x - prev.x < ow * 0.06)
 			slotW := wd.x - prev.x
-		if (wd.t = key)
+		; the slot numbers are the topmost digits: a "1" lower down is item text ("Tier 1")
+		if (wd.t = key and (!IsObject(lab) or wd.y < lab.y - 4))
 			lab := wd
 		prev := wd
 		}
@@ -6743,6 +6744,12 @@ BfRodDetect() {
 		lx := ow / 2 - 4.5 * slotW + (key - 1) * slotW + 4, ly := Round(oh * 0.947), how := "hotbar layout"
 	; 2) read just that slot, enlarged
 	sx := Round(lx - slotW * 0.1), sw := Round(slotW * 0.95), sy := Round(ly), sh := Round(oh * 0.995 - ly)
+	if (sh < oh * 0.03)
+		{
+		; that label left no room for the name under it: use the hotbar layout instead
+		lx := ow / 2 - 4.5 * slotW + (key - 1) * slotW + 4, ly := Round(oh * 0.947)
+		sx := Round(lx - slotW * 0.1), sy := ly, sh := Round(oh * 0.995 - ly), how .= ", too low"
+		}
 	for i, mode in [2, 1]
 		{
 		txt := BfOcr(sx, sy, sw, sh, sWords, spx, mode)
@@ -25079,7 +25086,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
-VersionNotes.Push(["BlueFisch 2.0.10", ["Rod detection: when the hotbar slot can't be read, it is read again on the next 3 casts instead of giving up for the whole run"]])
+VersionNotes.Push(["BlueFisch 2.0.11", ["Rod detection: a lone digit in another slot's text (""Tier 1"" on a potion) was taken for the slot number, so nothing was read; the slot numbers are now the topmost digits. Rod detection: when the hotbar slot can't be read, it is read again on the next 3 casts instead of giving up for the whole run"]])
 VersionNotes.Push(["BlueFisch 2.0.9", ["Thalassar's Ruin: its red bar and dark red fish line are recognised (it used to keep shaking while the fight was already on). It plays as a normal rod; your own colours are kept for other rods"]])
 VersionNotes.Push(["BlueFisch 2.0.8", ["Normal rods: fish line colours that are really the bar's own white or pink are removed at the start of every fight and are no longer learned. They made the macro read the edge of its own bar as the fish, so the bar slid to the side and only chased once the real fish had left it"]])
 VersionNotes.Push(["BlueFisch 2.0.7", ["Catch reader: a mutation read with extra letters stuck to it (""BigaNuclear"" when two catch pop-ups were on screen) becomes the known mutation inside it, and text that is no known mutation is no longer shown as one"]])
