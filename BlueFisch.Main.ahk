@@ -5199,9 +5199,10 @@ while (ApRunning)
 	if (!IsObject(opt))
 		{
 		ApMiss++
-		if (ApMiss = 2)
+		; the options come up a moment after the Appraiser's line: E only after about 3 s
+		if (ApMiss = 6)
 			send {e}
-		if (ApMiss >= 5)
+		if (ApMiss >= 12)
 			{
 			ApWhy := "the Appraiser's dialogue isn't open (stand next to it holding the fish)"
 			break
@@ -5235,8 +5236,8 @@ while (ApRunning)
 		if (ApSeen != "" and ApSeen != ApBefore)
 			break
 		}
-	ApMut := ApNoticeMutation(ApSeen)
-	BfLog("Auto appraise " . ApTries . ": " . (ApMut != "" ? ApMut : "no new mutation") . "  (read: " . SubStr(ApSeen, 1, 80) . ")")
+	ApMut := ApNoticeMutation(ApSeen, ApBefore)
+	BfLog("Auto appraise " . ApTries . ": " . (ApMut != "" ? ApMut : "no wanted change") . "  (read: " . SubStr(StrReplace(ApSeen, "`n", " | "), 1, 120) . ")")
 	Tip(7, "Auto appraise " . ApTries . "/" . ApMax . ": " . (ApMut != "" ? ApMut : "-"))
 	if (ApMut != "" and ApWant.HasKey(BfKey(ApMut)))
 		{
@@ -5312,30 +5313,40 @@ ApClick(cx, cy) {
 	send {lbutton up}
 }
 
-; the notices on the right ("Appraised Crimson Driftwood", "Mutation Changed ↑ Translucent")
+; the notices on the right ("Appraised Crimson Driftwood", "Weight Depressed ↓ 0.1kg",
+;   "Mutation Changed ↑ Translucent", "Mutation Removed ↓"), one line each. A weight line or a
+;   stacked notice moves them up and down, so a tall strip of the right side is read.
 ApNotice() {
 	global RobloxHwnd
 	RobloxClientRect(RobloxHwnd, ox, oy, ow, oh)
-	return Trim(StrReplace(BfOcr(Round(ow * 0.8), Round(oh * 0.66), Round(ow * 0.2) - 2, Round(oh * 0.14), words, px, 0), "`n", " | "))
+	return Trim(BfOcr(Round(ow * 0.74), Round(oh * 0.5), Round(ow * 0.26) - 2, Round(oh * 0.4), words, px, 0), "`r`n ")
 }
 
-; the newest "Mutation Changed" in the notices, as a name from mutations.txt ("" for none)
-ApNoticeMutation(t) {
+; what this appraisal did to the mutation: only lines that were not there before it count
+;   (older notices stay up for a few seconds). A name from mutations.txt; "" for removed or none.
+ApNoticeMutation(t, before := "") {
 	global BfMuts, BfMutIdx
-	pos := 0, last := ""
-	while (p := RegExMatch(t, "i)Changed\W*([A-Za-z][A-Za-z' -]*)", m, pos + 1))
-		pos := p, last := m1
-	last := Trim(RegExReplace(last, "i)\b(Appraised|Mutation)\b.*$"))
-	if (last = "")
-		return ""
-	i := BfBestMatch(BfMuts, last, d, BfMutIdx)
-	if (!i)
+	old := {}
+	Loop, Parse, before, `n, `r
+		old[Trim(A_LoopField)] := 1
+	res := ""
+	Loop, Parse, t, `n, `r
 		{
-		; the first word on its own ("Translucent Driftwood" read as one line)
-		w1 := StrSplit(last, " ")[1]
-		i := BfBestMatch(BfMuts, w1, d, BfMutIdx)
+		ln := Trim(A_LoopField)
+		if (ln = "" or old.HasKey(ln))
+			continue
+		if (RegExMatch(ln, "i)Mutation\W*Remov"))
+			res := ""
+		else if (RegExMatch(ln, "i)Changed\W*([A-Za-z][A-Za-z' -]*)", m))
+			{
+			nm := Trim(m1, " -")
+			i := BfBestMatch(BfMuts, nm, d, BfMutIdx)
+			if (!i)
+				i := BfBestMatch(BfMuts, StrSplit(nm, " ")[1], d, BfMutIdx)
+			res := i ? BfMuts[i].n : ""
+			}
 		}
-	return i ? BfMuts[i].n : ""
+	return res
 }
 
 BfCommUseNow:
@@ -25883,6 +25894,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.2.2", ["Auto appraise: ""Mutation Removed"" and weight notices are understood, a taller strip is read (the notices move when a weight line is added), only notices new since the click count, and it waits longer for the options to come up"]])
 VersionNotes.Push(["BlueFisch 2.2.1", ["Auto appraise: works with the camera close (huge dialogue running off the screen) or far (tiny dialogue): options are found by their own look anywhere in the middle of the screen, and tiny text is read again enlarged"]])
 VersionNotes.Push(["BlueFisch 2.2.0", ["Auto appraise (test), from the tray menu: hold the fish at the Appraiser, name the mutations you want and how many tries at most. It clicks the appraisal options itself, reads the ""Mutation Changed"" notice and stops on a wanted mutation (with a webhook alert if those are on), on the Start/Stop key, at the try limit or when there's not enough C$"]])
 VersionNotes.Push(["BlueFisch 2.1.1", ["A report goes out right after the first catch of every run"
