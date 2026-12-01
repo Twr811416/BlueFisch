@@ -5183,6 +5183,18 @@ BfToast("Auto appraise: looking for " . ApWantShow . " (" . StartStopKey . " sto
 BfLog("Auto appraise: looking for " . ApWantShow . ", at most " . ApMax . " tries")
 sleep 800
 ApRunning := true, ApTries := 0, ApMiss := 0, ApWhy := ""
+; started on the "appraise it again" screen (or after appraising by hand): the fish may already
+;   have what is wanted - read before spending anything
+ApHave := ApPlateWanted(ApWant) . ""
+if (ApHave = "")
+	ApHave := ApNoticeMutation(ApNotice())
+if (ApHave != "" and ApWant.HasKey(BfKey(ApHave)))
+	{
+	ApRunning := false
+	BfLog("Auto appraise: the fish already has " . ApHave . " - nothing spent")
+	BfToast("The fish already has " . ApHave . " - nothing to do", "ok", 7000)
+	return
+	}
 while (ApRunning)
 	{
 	if (!WinActive("ahk_id " . RobloxHwnd))
@@ -5237,6 +5249,13 @@ while (ApRunning)
 			break
 		}
 	ApMut := ApNoticeMutation(ApSeen, ApBefore)
+	; the notice can be missed (covered, faded): the fish's nameplate says it too
+	if (ApMut = "" or !ApWant.HasKey(BfKey(ApMut)))
+		{
+		ApP := ApPlateWanted(ApWant)
+		if (ApP != "")
+			ApMut := ApP
+		}
 	BfLog("Auto appraise " . ApTries . ": " . (ApMut != "" ? ApMut : "no wanted change") . "  (read: " . SubStr(StrReplace(ApSeen, "`n", " | "), 1, 120) . ")")
 	Tip(7, "Auto appraise " . ApTries . "/" . ApMax . ": " . (ApMut != "" ? ApMut : "-"))
 	if (ApMut != "" and ApWant.HasKey(BfKey(ApMut)))
@@ -5311,6 +5330,25 @@ ApClick(cx, cy) {
 	send {lbutton down}
 	sleep 50
 	send {lbutton up}
+}
+
+; a wanted mutation on the held fish's nameplate (its mutation sits on the line above the fish's
+;   name, over the player): the middle of the screen, a line that is that mutation on its own.
+;   Returns its name, or "".
+ApPlateWanted(want) {
+	global RobloxHwnd
+	RobloxClientRect(RobloxHwnd, ox, oy, ow, oh)
+	txt := BfOcr(Round(ow * 0.25), Round(oh * 0.3), Round(ow * 0.5), Round(oh * 0.55), words, px, 0)
+	Loop, Parse, txt, `n, `r
+		{
+		lk := BfKey(A_LoopField)
+		if (StrLen(lk) < 3)
+			continue
+		for k, nm in want
+			if (lk = k or (StrLen(k) >= 6 and StrLen(lk) <= StrLen(k) + 2 and InStr(lk, k)))
+				return nm
+		}
+	return ""
 }
 
 ; the notices on the right ("Appraised Crimson Driftwood", "Weight Depressed ↓ 0.1kg",
@@ -25894,6 +25932,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.2.3", ["Auto appraise: reads the fish first, so starting it on the ""appraise it again"" screen with a fish that already has a wanted mutation spends nothing; after each try the fish's nameplate is checked too, in case the notice was missed"]])
 VersionNotes.Push(["BlueFisch 2.2.2", ["Auto appraise: ""Mutation Removed"" and weight notices are understood, a taller strip is read (the notices move when a weight line is added), only notices new since the click count, and it waits longer for the options to come up"]])
 VersionNotes.Push(["BlueFisch 2.2.1", ["Auto appraise: works with the camera close (huge dialogue running off the screen) or far (tiny dialogue): options are found by their own look anywhere in the middle of the screen, and tiny text is read again enlarged"]])
 VersionNotes.Push(["BlueFisch 2.2.0", ["Auto appraise (test), from the tray menu: hold the fish at the Appraiser, name the mutations you want and how many tries at most. It clicks the appraisal options itself, reads the ""Mutation Changed"" notice and stops on a wanted mutation (with a webhook alert if those are on), on the Start/Stop key, at the try limit or when there's not enough C$"]])
