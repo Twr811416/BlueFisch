@@ -4869,9 +4869,9 @@ return
 BfAutoCalib() {
 	global RunLeft, RunWidth, BarScanRow, BarRowAgreement, pCaptureBits, CaptureW, CaptureH, FishBarLeft
 	global BarLeftColor, BarRightColor, BarColorTolerance, FishColor, FishBarColorTolerance
-	global SpecialRod, BfCalibDone, BfCalibTries, BfCalibLog, BfThal
+	global SpecialRod, BfCalibDone, BfCalibTries, BfCalibLog, BfThal, BfNormCol
 	BfCalibTries++
-	if (BfCalibTries > 8 or BfThal)
+	if (BfCalibTries > 8 or BfThal or BfNormCol)
 		{
 		BfCalibDone := true
 		return
@@ -6906,6 +6906,7 @@ BfRodApply() {
 	if (set != "Auto" and set != "Normal" and set != "None" and set != "Thalassar's Ruin" and BfRodName != "" and BfRodMode != set)
 		BfRodWarn := true
 	BfThalSet(BfRodName = "Thalassar's Ruin" or set = "Thalassar's Ruin")
+	BfNormColSet(want = "None" and !BfThal and BfIsRodPreset())
 	BfRodTxt := rodShown . "  ·  " . modeShown
 	BfLog("Rod: " . BfRodTxt . (BfRodRaw != "" ? "  (read: " . BfRodRaw . ")" : ""))
 	; say it once per rod
@@ -6935,6 +6936,7 @@ BfRodUnapply() {
 		PnlKick()
 		}
 	BfThalSet(false)
+	BfNormColSet(false)
 	if (!BfRodApplied)
 		return
 	SpecialRod := BfSpecialSetting, ControlMode := BfCtlSaved, BfRodApplied := false
@@ -7051,6 +7053,42 @@ ThalBarScan() {
 	return true
 }
 
+; the profile's colours are one special rod's preset (Halibut Harpoon, Noiseform, ...)
+BfIsRodPreset() {
+	global FishColor, BarLeftColor
+	for i, s in [["0x0C4125","0x33A95F"], ["0x0D0B0B","0x5D52A8"], ["0x434B5B","0x67512C"]
+		, ["0xFFFFFF","0x474747"], ["0xFFFFFF","0xB5B5B5"]
+		, ["0xF9D9D4,0xFAD6CE,0xF9D4C7,0xF9D2C4,0xF8D0B7","0xE9B681,0xE0A66F,0xD1935B"]]
+		if (FishColor = s[1] and BarLeftColor = s[2])
+			return true
+	return false
+}
+
+; A normal rod with a special rod's colours still in the profile (picked once for Halibut, say)
+;   never sees its white bar. For the run the normal colours are used; the profile keeps its own.
+BfNormColSet(on) {
+	global BfNormCol, BfNormSave, ProfileFields, FishColor, BarLeftColor, BarRightColor, ArrowColor, BarColorTolerance, FishBarColorTolerance
+	static keys := ["FishColor", "BarLeftColor", "BarRightColor", "ArrowColor", "BarColorTolerance", "FishBarColorTolerance"]
+	if (on and !BfNormCol)
+		{
+		BfNormSave := {}
+		for i, k in keys
+			BfNormSave[k] := %k%
+		for i, f in ProfileFields
+			for j, k in keys
+				if (f[2] = k)
+					%k% := f[3]
+		BfNormCol := true
+		BfLog("Normal rod with another rod's colours in the profile - using the normal colours for this run")
+		}
+	else if (!on and BfNormCol)
+		{
+		for k, v in BfNormSave
+			%k% := v
+		BfNormCol := false
+		}
+}
+
 ; the fish line: a dark red run 5-16 px wide (the bar's border is 4 px at most), the one nearest
 ;   where the fish was
 ThalFishX() {
@@ -7137,6 +7175,7 @@ return
 BfRodResubmit:
 ; the window put your own colours back into the variables
 BfThal := false
+BfNormCol := false
 if (BfRodApplied)
 	{
 	BfRodApplied := false
@@ -25217,6 +25256,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.0.17", ["Normal rods (Random Rod and the rest): when the profile still has a special rod's colours (Halibut Harpoon, Noiseform, Verdant Oath, Remembrance, MiguRod), the normal colours are used for the run, so the white bar is seen again. The profile keeps its own colours"]])
 VersionNotes.Push(["BlueFisch 2.0.16", ["Thalassar's Ruin: when the bar can't be seen but the minigame's track is still up, the bar is swept right and left (toward the fish first) until it is found again, instead of the fight being given up"]])
 VersionNotes.Push(["BlueFisch 2.0.15", ["Thalassar's Ruin: the stab's slash and other light effects no longer stretch or cut the bar, and a reading whose width is off by more than 20% keeps the bar's usual width, so the bar stops jittering on every stab"]])
 VersionNotes.Push(["BlueFisch 2.0.14", ["Thalassar's Ruin: the bar is found by its shape against the dark track instead of by colour. It turns dark when the fish leaves it, and the fish line's red edge matched its colours, so the bar's width jumped about and the bar overshot"]])
@@ -26365,8 +26405,8 @@ BfNearBarCol(px) {
 ;   behind the bar) make the macro read the edge of its own bar as the fish: it follows that
 ;   phantom and lets the real fish swim off. Dropped at the start of every fight.
 BfFishColClean() {
-	global FishColor, BfThal
-	if (BfThal)
+	global FishColor, BfThal, BfNormCol
+	if (BfThal or BfNormCol)
 		return
 	arr := ColListToArray(FishColor), keep := [], gone := ""
 	for i, v in arr
