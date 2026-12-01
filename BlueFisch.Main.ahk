@@ -6929,10 +6929,70 @@ BfThalSet(on) {
 		}
 }
 
+; the bar by shape: the track is an even near-black (about 27,19,24); the bar is the widest stretch
+;   that is not track, bright red with the fish on it or dark red without. Rows in the lower half
+;   of the strip (the top rows of the bar are as dark as the track). Needs most of the row to be
+;   track, so scenery during the shake is not taken for a bar.
+ThalBarScan() {
+	global pCaptureBits, CaptureW, CaptureH, FishBarLeft, RunLeft, RunWidth, BarScanRow, ThalBarDark
+	ls := [], ws := []
+	for i, f in [0.4, 0.55, 0.7, 0.85]
+		{
+		y := Round((CaptureH - 1) * f)
+		if (y < 0 or y >= CaptureH)
+			continue
+		off := y * CaptureW * 4, runS := -1, runE := -1, bS := -1, bW := 0, nTrack := 0
+		Loop, % CaptureW + 1
+			{
+			x := A_Index - 1, bar := false
+			if (x < CaptureW)
+				{
+				px := NumGet(pCaptureBits + 0, off + x * 4, "UInt")
+				d := Abs(((px >> 16) & 0xFF) - 27) + Abs(((px >> 8) & 0xFF) - 19) + Abs((px & 0xFF) - 24)
+				bar := (d > 22)
+				if (!bar)
+					nTrack++
+				}
+			if (bar)
+				{
+				if (runS < 0)
+					runS := x
+				runE := x
+				}
+			else if (runS >= 0 and (x >= CaptureW or x - runE > 3))
+				{
+				if (runE - runS + 1 > bW)
+					bW := runE - runS + 1, bS := runS
+				runS := -1
+				}
+			}
+		if (nTrack >= CaptureW * 0.3 and bW >= 30 and bW <= CaptureW * 0.6)
+			ls.Push(bS), ws.Push(bW)
+		}
+	if (ls.MaxIndex() < 2)
+		return false
+	; the middle reading of the rows (a slash of light across one row cannot move it)
+	ord := ""
+	for i, w in ws
+		ord .= Format("{:05}", w) . "`t" . i . "`n"
+	Sort, ord
+	lines := StrSplit(Trim(ord, "`n"), "`n")
+	k := SubStr(lines[Ceil(lines.MaxIndex() / 2)], 7) + 0
+	RunLeft := FishBarLeft + ls[k], RunWidth := ws[k]
+	BarScanRow := Round((CaptureH - 1) * 0.7)
+	; dark inside = the fish is not on the bar (then nothing inside it is the fish line)
+	off := BarScanRow * CaptureW * 4, nDark := 0
+	for i, f in [0.2, 0.35, 0.5, 0.65, 0.8]
+		if (((NumGet(pCaptureBits + 0, off + Round(ls[k] + ws[k] * f) * 4, "UInt") >> 16) & 0xFF) < 75)
+			nDark++
+	ThalBarDark := (nDark >= 3)
+	return true
+}
+
 ; the fish line: a dark red run 5-16 px wide (the bar's border is 4 px at most), the one nearest
 ;   where the fish was
 ThalFishX() {
-	global pCaptureBits, CaptureW, CaptureH, FishBarLeft, BarScanRow, LastFishX, RunLeft, RunWidth
+	global pCaptureBits, CaptureW, CaptureH, FishBarLeft, BarScanRow, LastFishX, RunLeft, RunWidth, ThalBarDark
 	; nearest the last fish, or the bar's middle (the red arrows at the track's ends match too)
 	ref := (LastFishX >= 0) ? LastFishX : RunLeft + RunWidth / 2
 	row := BarScanRow
@@ -6946,7 +7006,7 @@ ThalFishX() {
 			{
 			px := NumGet(pCaptureBits + 0, off + x * 4, "UInt")
 			r := (px >> 16) & 0xFF, g := (px >> 8) & 0xFF, b := px & 0xFF
-			hit := (r >= 35 and r <= 85 and g <= 38 and b <= 40 and r - g >= 18)
+			hit := (r >= 31 and r <= 85 and g <= 38 and b <= 40 and r - g >= 12)
 			}
 		if (hit)
 			{
@@ -6960,7 +7020,9 @@ ThalFishX() {
 				{
 				c := FishBarLeft + runS + w / 2
 				d := Abs(c - ref)
-				if (d < bestD)
+				if (ThalBarDark and RunWidth > 0 and c > RunLeft and c < RunLeft + RunWidth)
+					d := 999998
+				if (d < bestD and d < 999990)
 					bestD := d, best := c
 				}
 			runS := -1
@@ -19054,11 +19116,13 @@ BarWPush(w) {
 }
 
 BarPresent() {
-	global BarLeftColor, BarRightColor, BarScanRow, RelLock, SpecialRod, PinFishX
+	global BarLeftColor, BarRightColor, BarScanRow, RelLock, SpecialRod, PinFishX, BfThal
 	global ControlMode, LineBarL, LineBarW, RunLeft, RunWidth, LineFishSeen, NoiseBarL, NoiseBarW
 	global BarWidthTrusted, CastBarL, CastBarW, RemBarL, RemBarW, MiguBarL, MiguBarW, HaliBarL, HaliBarW
 	global VgBarL, VgBarW, TryBarL, TryBarW
 	BarWidthTrusted := true
+	if (BfThal)
+		return ThalBarScan()
 	if (SpecialRod = "Castbound")
 		{
 		if (CastboundScan())
@@ -21154,7 +21218,9 @@ FindBarByColor() {
 
 MinigameVisible(minRun) {
 	global CaptureW, BarRowAgreement, RunWidth, BarLeftColor, BarRightColor, SpecialRod
-	global RunLeft, VgBarL, VgBarW
+	global RunLeft, VgBarL, VgBarW, BfThal
+	if (BfThal)
+		return ThalBarScan()
 	if (SpecialRod = "Castbound" or SpecialRod = "Remembrance" or SpecialRod = "MiguRod" or SpecialRod = "Halibut Harpoon"
 		or SpecialRod = "Tryhard Rod")
 		return BarPresent()
@@ -21399,11 +21465,11 @@ GetFishPos() {
 		if (PinFishX >= 0)
 			return PinFishX
 		}
+	; Thalassar's Ruin: the profile's fish colours mean nothing on its bar; keep the last place
 	if (BfThal)
 		{
 		tfx := ThalFishX()
-		if (tfx >= 0)
-			return tfx
+		return (tfx >= 0) ? tfx : LastFishX
 		}
 	if (RelLock = 1)
 		{
@@ -25086,6 +25152,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.0.14", ["Thalassar's Ruin: the bar is found by its shape against the dark track instead of by colour. It turns dark when the fish leaves it, and the fish line's red edge matched its colours, so the bar's width jumped about and the bar overshot"]])
 VersionNotes.Push(["BlueFisch 2.0.13", ["Rod detection: an enchantment the OCR can't read no longer hides the rod under it (""on roueo Invincible Thalassar's Ruin"" is now Invincible Thalassar's Ruin). Thalassar's Ruin can be picked in Minigame > Special rod, so its colours are used even when the hotbar can't be read"]])
 VersionNotes.Push(["BlueFisch 2.0.11", ["Rod detection: a lone digit in another slot's text (""Tier 1"" on a potion) was taken for the slot number, so nothing was read; the slot numbers are now the topmost digits. Rod detection: when the hotbar slot can't be read, it is read again on the next 3 casts instead of giving up for the whole run"]])
 VersionNotes.Push(["BlueFisch 2.0.9", ["Thalassar's Ruin: its red bar and dark red fish line are recognised (it used to keep shaking while the fight was already on). It plays as a normal rod; your own colours are kept for other rods"]])
