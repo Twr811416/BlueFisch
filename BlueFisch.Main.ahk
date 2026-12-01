@@ -4838,9 +4838,9 @@ return
 BfAutoCalib() {
 	global RunLeft, RunWidth, BarScanRow, BarRowAgreement, pCaptureBits, CaptureW, CaptureH, FishBarLeft
 	global BarLeftColor, BarRightColor, BarColorTolerance, FishColor, FishBarColorTolerance
-	global SpecialRod, BfCalibDone, BfCalibTries, BfCalibLog
+	global SpecialRod, BfCalibDone, BfCalibTries, BfCalibLog, BfThal
 	BfCalibTries++
-	if (BfCalibTries > 8)
+	if (BfCalibTries > 8 or BfThal)
 		{
 		BfCalibDone := true
 		return
@@ -6867,6 +6867,7 @@ BfRodApply() {
 		BfRodWarn := true
 	if (set != "Auto" and set != "Normal" and set != "None" and BfRodName != "" and BfRodMode != set)
 		BfRodWarn := true
+	BfThalSet(BfRodName = "Thalassar's Ruin")
 	BfRodTxt := rodShown . "  ·  " . modeShown
 	BfLog("Rod: " . BfRodTxt . (BfRodRaw != "" ? "  (read: " . BfRodRaw . ")" : ""))
 	; say it once per rod
@@ -6895,9 +6896,71 @@ BfRodUnapply() {
 		BfRodTxt := "", BfRodWarn := false
 		PnlKick()
 		}
+	BfThalSet(false)
 	if (!BfRodApplied)
 		return
 	SpecialRod := BfSpecialSetting, ControlMode := BfCtlSaved, BfRodApplied := false
+}
+
+; Thalassar's Ruin plays like a normal rod but its bar is red on a dark track, and its fish line
+;   is dark red, the same colour as the bar's own border. While it is the rod: the bar colours are
+;   swapped for its red (the profile keeps yours) and the fish is found by ThalFishX.
+BfThalSet(on) {
+	global BfThal, BfThalSave, BarLeftColor, BarRightColor, BarColorTolerance
+	if (on and !BfThal)
+		{
+		BfThalSave := [BarLeftColor, BarRightColor, BarColorTolerance]
+		BarLeftColor := "0x592627,0x7A3537,0x853B3C,0x8C3E3F,0x96464A"
+		BarRightColor := BarLeftColor, BarColorTolerance := 12
+		BfThal := true
+		}
+	else if (!on and BfThal)
+		{
+		BarLeftColor := BfThalSave[1], BarRightColor := BfThalSave[2], BarColorTolerance := BfThalSave[3]
+		BfThal := false
+		}
+}
+
+; the fish line: a dark red run 5-16 px wide (the bar's border is 4 px at most), the one nearest
+;   where the fish was
+ThalFishX() {
+	global pCaptureBits, CaptureW, CaptureH, FishBarLeft, BarScanRow, LastFishX, RunLeft, RunWidth
+	; nearest the last fish, or the bar's middle (the red arrows at the track's ends match too)
+	ref := (LastFishX >= 0) ? LastFishX : RunLeft + RunWidth / 2
+	row := BarScanRow
+	if (row < 0 or row >= CaptureH)
+		row := CaptureH // 2
+	off := row * CaptureW * 4, runS := -1, best := -1, bestD := 999999
+	Loop, % CaptureW + 1
+		{
+		x := A_Index - 1, hit := false
+		if (x < CaptureW)
+			{
+			px := NumGet(pCaptureBits + 0, off + x * 4, "UInt")
+			r := (px >> 16) & 0xFF, g := (px >> 8) & 0xFF, b := px & 0xFF
+			hit := (r >= 35 and r <= 85 and g <= 38 and b <= 40 and r - g >= 18)
+			}
+		if (hit)
+			{
+			if (runS < 0)
+				runS := x
+			}
+		else if (runS >= 0)
+			{
+			w := x - runS
+			if (w >= 5 and w <= 16)
+				{
+				c := FishBarLeft + runS + w / 2
+				d := Abs(c - ref)
+				if (d < bestD)
+					bestD := d, best := c
+				}
+			runS := -1
+			}
+		}
+	if (best >= 0)
+		LastFishX := best
+	return best
 }
 
 ; at the start of a rod cycle: read the hotbar when it is due, then set the run's mode
@@ -6928,6 +6991,8 @@ return
 
 ; the settings window copied its values back (save, code, profile switch): keep the run's mode
 BfRodResubmit:
+; the window put your own colours back into the variables
+BfThal := false
 if (BfRodApplied)
 	{
 	BfRodApplied := false
@@ -21265,7 +21330,7 @@ FindColorCenter(targetBGR, tol) {
 GetFishPos() {
 	global FishBarColorTolerance, LastFishX, CaptureW, CaptureH, FishBarLeft, FishColor, BarScanRow
 	global RelLock, SpecialRod, PinFishX, ControlMode, LineFishX, NoiseFishX, CastFishX, RemTargetX, MiguFishX, HaliFishX
-	global TryFishX
+	global TryFishX, BfThal
 	if (SpecialRod = "Castbound")
 		{
 		CastboundScan()
@@ -21316,6 +21381,12 @@ GetFishPos() {
 		PinionScan()
 		if (PinFishX >= 0)
 			return PinFishX
+		}
+	if (BfThal)
+		{
+		tfx := ThalFishX()
+		if (tfx >= 0)
+			return tfx
 		}
 	if (RelLock = 1)
 		{
@@ -24998,6 +25069,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.0.9", ["Thalassar's Ruin: its red bar and dark red fish line are recognised (it used to keep shaking while the fight was already on). It plays as a normal rod; your own colours are kept for other rods"]])
 VersionNotes.Push(["BlueFisch 2.0.8", ["Normal rods: fish line colours that are really the bar's own white or pink are removed at the start of every fight and are no longer learned. They made the macro read the edge of its own bar as the fish, so the bar slid to the side and only chased once the real fish had left it"]])
 VersionNotes.Push(["BlueFisch 2.0.7", ["Catch reader: a mutation read with extra letters stuck to it (""BigaNuclear"" when two catch pop-ups were on screen) becomes the known mutation inside it, and text that is no known mutation is no longer shown as one"]])
 VersionNotes.Push(["BlueFisch 2.0.6", ["Pinions Aria: every note (Note priority 100) - the bar stays on the fish until the last moment it can still reach the next note (worked out from the note's fall, the distance its edge must cover, turning round and the bar's measured speed and braking), catches it and goes back; it only gives up notes that cannot be reached"]])
@@ -26140,7 +26212,9 @@ BfNearBarCol(px) {
 ;   behind the bar) make the macro read the edge of its own bar as the fish: it follows that
 ;   phantom and lets the real fish swim off. Dropped at the start of every fight.
 BfFishColClean() {
-	global FishColor
+	global FishColor, BfThal
+	if (BfThal)
+		return
 	arr := ColListToArray(FishColor), keep := [], gone := ""
 	for i, v in arr
 		{
