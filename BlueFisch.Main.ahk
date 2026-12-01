@@ -6935,6 +6935,9 @@ BfThalSet(on) {
 ;   track, so scenery during the shake is not taken for a bar.
 ThalBarScan() {
 	global pCaptureBits, CaptureW, CaptureH, FishBarLeft, RunLeft, RunWidth, BarScanRow, ThalBarDark
+	global ThalWRing, ThalLastL, MgInPlay
+	if (!IsObject(ThalWRing) or !MgInPlay)
+		ThalWRing := [], ThalLastL := 0
 	ls := [], ws := []
 	for i, f in [0.4, 0.55, 0.7, 0.85]
 		{
@@ -6948,7 +6951,12 @@ ThalBarScan() {
 			if (x < CaptureW)
 				{
 				px := NumGet(pCaptureBits + 0, off + x * 4, "UInt")
-				d := Abs(((px >> 16) & 0xFF) - 27) + Abs(((px >> 8) & 0xFF) - 19) + Abs((px & 0xFF) - 24)
+				pr := (px >> 16) & 0xFF, pg := (px >> 8) & 0xFF, pb := px & 0xFF
+				; white or grey light (the stab's slash, sparks) is neither bar nor track: skipped,
+				;   so it neither stretches the bar nor cuts it in two
+				if (pg > 120 and Max(pr, pg, pb) - Min(pr, pg, pb) < 60)
+					continue
+				d := Abs(pr - 27) + Abs(pg - 19) + Abs(pb - 24)
 				bar := (d > 22)
 				if (!bar)
 					nTrack++
@@ -6978,7 +6986,29 @@ ThalBarScan() {
 	Sort, ord
 	lines := StrSplit(Trim(ord, "`n"), "`n")
 	k := SubStr(lines[Ceil(lines.MaxIndex() / 2)], 7) + 0
-	RunLeft := FishBarLeft + ls[k], RunWidth := ws[k]
+	bl := ls[k], bw := ws[k]
+	; the bar's width does not change in a fight: a reading off by more than 20% (an effect
+	;   lighting the track beside it) keeps the edge that moved least and the usual width
+	if (ThalWRing.MaxIndex() >= 5)
+		{
+		mw := MedianOf(ThalWRing)
+		if (Abs(bw - mw) > mw * 0.2)
+			{
+			if (Abs(bl - ThalLastL) <= Abs(bl + bw - ThalLastL - mw))
+				bw := mw
+			else
+				bl := bl + bw - mw, bw := mw
+			}
+		else
+			ThalWRing.Push(bw)
+		}
+	else
+		ThalWRing.Push(bw)
+	if (ThalWRing.MaxIndex() > 15)
+		ThalWRing.RemoveAt(1)
+	ThalLastL := bl
+	ls[k] := bl, ws[k] := bw
+	RunLeft := FishBarLeft + bl, RunWidth := bw
 	BarScanRow := Round((CaptureH - 1) * 0.7)
 	; dark inside = the fish is not on the bar (then nothing inside it is the fish line)
 	off := BarScanRow * CaptureW * 4, nDark := 0
@@ -7006,6 +7036,9 @@ ThalFishX() {
 			{
 			px := NumGet(pCaptureBits + 0, off + x * 4, "UInt")
 			r := (px >> 16) & 0xFF, g := (px >> 8) & 0xFF, b := px & 0xFF
+			; the slash's white light across the line: skipped, it does not cut the line
+			if (g > 120 and Max(r, g, b) - Min(r, g, b) < 60 and runS >= 0)
+				continue
 			hit := (r >= 31 and r <= 85 and g <= 38 and b <= 40 and r - g >= 12)
 			}
 		if (hit)
@@ -25152,6 +25185,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.0.15", ["Thalassar's Ruin: the stab's slash and other light effects no longer stretch or cut the bar, and a reading whose width is off by more than 20% keeps the bar's usual width, so the bar stops jittering on every stab"]])
 VersionNotes.Push(["BlueFisch 2.0.14", ["Thalassar's Ruin: the bar is found by its shape against the dark track instead of by colour. It turns dark when the fish leaves it, and the fish line's red edge matched its colours, so the bar's width jumped about and the bar overshot"]])
 VersionNotes.Push(["BlueFisch 2.0.13", ["Rod detection: an enchantment the OCR can't read no longer hides the rod under it (""on roueo Invincible Thalassar's Ruin"" is now Invincible Thalassar's Ruin). Thalassar's Ruin can be picked in Minigame > Special rod, so its colours are used even when the hotbar can't be read"]])
 VersionNotes.Push(["BlueFisch 2.0.11", ["Rod detection: a lone digit in another slot's text (""Tier 1"" on a potion) was taken for the slot number, so nothing was read; the slot numbers are now the topmost digits. Rod detection: when the hotbar slot can't be read, it is read again on the next 3 casts instead of giving up for the whole run"]])
