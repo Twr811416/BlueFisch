@@ -6869,7 +6869,7 @@ BfRodResolve(parts, ByRef name, ByRef ench, ByRef rmode) {
 ; the Special rod setting -> the mode this run plays with (and back when it stops)
 BfRodApply() {
 	global SpecialRod, BfSpecialSetting, BfRodMode, BfRodName, BfRodEnch, BfRodRaw, ControlMode, BfCtlSaved
-	global BfRodApplied, BfRodTxt, BfRodWarn, BfRodToldKey
+	global BfRodApplied, BfRodTxt, BfRodWarn, BfRodToldKey, BfThal, BfRandom
 	if (!BfRodApplied)
 		BfSpecialSetting := SpecialRod, BfCtlSaved := ControlMode
 	set := BfSpecialSetting
@@ -6906,7 +6906,12 @@ BfRodApply() {
 	if (set != "Auto" and set != "Normal" and set != "None" and set != "Thalassar's Ruin" and BfRodName != "" and BfRodMode != set)
 		BfRodWarn := true
 	BfThalSet(BfRodName = "Thalassar's Ruin" or set = "Thalassar's Ruin")
-	BfNormColSet(want = "None" and !BfThal and BfIsRodPreset())
+	BfNormColSet(false)
+	BfRandom := (BfRodName = "Random Rod" and want = "None")
+	if (BfRandom)
+		BfNormColSet(true, {FishColor: "0x000000", FishBarColorTolerance: 5, BarLeftColor: "0xFFFFFF", BarRightColor: "0xFFFFFF", BarColorTolerance: 8})
+	else
+		BfNormColSet(want = "None" and !BfThal and BfIsRodPreset())
 	BfRodTxt := rodShown . "  ·  " . modeShown
 	BfLog("Rod: " . BfRodTxt . (BfRodRaw != "" ? "  (read: " . BfRodRaw . ")" : ""))
 	; say it once per rod
@@ -6929,7 +6934,7 @@ BfRodApply() {
 }
 
 BfRodUnapply() {
-	global SpecialRod, BfSpecialSetting, ControlMode, BfCtlSaved, BfRodApplied, BfRodTxt, BfRodWarn
+	global SpecialRod, BfSpecialSetting, ControlMode, BfCtlSaved, BfRodApplied, BfRodTxt, BfRodWarn, BfRandom
 	if (BfRodTxt != "")
 		{
 		BfRodTxt := "", BfRodWarn := false
@@ -6937,6 +6942,7 @@ BfRodUnapply() {
 		}
 	BfThalSet(false)
 	BfNormColSet(false)
+	BfRandom := false
 	if (!BfRodApplied)
 		return
 	SpecialRod := BfSpecialSetting, ControlMode := BfCtlSaved, BfRodApplied := false
@@ -7066,7 +7072,7 @@ BfIsRodPreset() {
 
 ; A normal rod with a special rod's colours still in the profile (picked once for Halibut, say)
 ;   never sees its white bar. For the run the normal colours are used; the profile keeps its own.
-BfNormColSet(on) {
+BfNormColSet(on, vals := "") {
 	global BfNormCol, BfNormSave, ProfileFields, FishColor, BarLeftColor, BarRightColor, ArrowColor, BarColorTolerance, FishBarColorTolerance
 	static keys := ["FishColor", "BarLeftColor", "BarRightColor", "ArrowColor", "BarColorTolerance", "FishBarColorTolerance"]
 	if (on and !BfNormCol)
@@ -7078,8 +7084,12 @@ BfNormColSet(on) {
 			for j, k in keys
 				if (f[2] = k)
 					%k% := f[3]
+		if (IsObject(vals))
+			for k, v in vals
+				%k% := v
 		BfNormCol := true
-		BfLog("Normal rod with another rod's colours in the profile - using the normal colours for this run")
+		if (!IsObject(vals))
+			BfLog("Normal rod with another rod's colours in the profile - using the normal colours for this run")
 		}
 	else if (!on and BfNormCol)
 		{
@@ -7087,6 +7097,54 @@ BfNormColSet(on) {
 			%k% := v
 		BfNormCol := false
 		}
+}
+
+; Random Rod: a pure black fish line on a near-black track (about 9,11,12) and a pure white bar
+;   with a black arrow on it. The line is 6-14 px wide at the same place on at least two of three
+;   rows; the arrow's strokes are thinner and move from row to row.
+RandFishX() {
+	global pCaptureBits, CaptureW, CaptureH, FishBarLeft, LastFishX, RunLeft, RunWidth
+	cand := []
+	for i, f in [0.25, 0.5, 0.75]
+		{
+		y := Round((CaptureH - 1) * f), off := y * CaptureW * 4, runS := -1
+		Loop, % CaptureW + 1
+			{
+			x := A_Index - 1, hit := false
+			if (x < CaptureW)
+				{
+				px := NumGet(pCaptureBits + 0, off + x * 4, "UInt")
+				hit := ((px & 0xFF) <= 5 and ((px >> 8) & 0xFF) <= 5 and ((px >> 16) & 0xFF) <= 5)
+				}
+			if (hit)
+				{
+				if (runS < 0)
+					runS := x
+				}
+			else if (runS >= 0)
+				{
+				w := x - runS
+				if (w >= 6 and w <= 14)
+					cand.Push({c: runS + w / 2, row: i})
+				runS := -1
+				}
+			}
+		}
+	ref := (LastFishX >= 0) ? LastFishX : RunLeft + RunWidth / 2
+	best := -1, bestD := 999999
+	for i, a in cand
+		{
+		n := 1
+		for j, b in cand
+			if (b.row != a.row and Abs(b.c - a.c) <= 3)
+				n++
+		c := FishBarLeft + a.c
+		if (n >= 2 and Abs(c - ref) < bestD)
+			bestD := Abs(c - ref), best := c
+		}
+	if (best >= 0)
+		LastFishX := best
+	return best
 }
 
 ; the fish line: a dark red run 5-16 px wide (the bar's border is 4 px at most), the one nearest
@@ -7176,6 +7234,7 @@ BfRodResubmit:
 ; the window put your own colours back into the variables
 BfThal := false
 BfNormCol := false
+BfRandom := false
 if (BfRodApplied)
 	{
 	BfRodApplied := false
@@ -21517,7 +21576,7 @@ FindColorCenter(targetBGR, tol) {
 GetFishPos() {
 	global FishBarColorTolerance, LastFishX, CaptureW, CaptureH, FishBarLeft, FishColor, BarScanRow
 	global RelLock, SpecialRod, PinFishX, ControlMode, LineFishX, NoiseFishX, CastFishX, RemTargetX, MiguFishX, HaliFishX
-	global TryFishX, BfThal
+	global TryFishX, BfThal, BfRandom
 	if (SpecialRod = "Castbound")
 		{
 		CastboundScan()
@@ -21573,6 +21632,11 @@ GetFishPos() {
 	if (BfThal)
 		{
 		tfx := ThalFishX()
+		return (tfx >= 0) ? tfx : LastFishX
+		}
+	if (BfRandom)
+		{
+		tfx := RandFishX()
 		return (tfx >= 0) ? tfx : LastFishX
 		}
 	if (RelLock = 1)
@@ -25256,6 +25320,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.0.18", ["Random Rod: its pure white bar on a black track and its black fish line are recognised, and the black arrow on the bar is not taken for the fish"]])
 VersionNotes.Push(["BlueFisch 2.0.17", ["Normal rods (Random Rod and the rest): when the profile still has a special rod's colours (Halibut Harpoon, Noiseform, Verdant Oath, Remembrance, MiguRod), the normal colours are used for the run, so the white bar is seen again. The profile keeps its own colours"]])
 VersionNotes.Push(["BlueFisch 2.0.16", ["Thalassar's Ruin: when the bar can't be seen but the minigame's track is still up, the bar is swept right and left (toward the fish first) until it is found again, instead of the fight being given up"]])
 VersionNotes.Push(["BlueFisch 2.0.15", ["Thalassar's Ruin: the stab's slash and other light effects no longer stretch or cut the bar, and a reading whose width is off by more than 20% keeps the bar's usual width, so the bar stops jittering on every stab"]])
