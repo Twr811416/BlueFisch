@@ -5436,13 +5436,22 @@ ApFindOption(ByRef kind) {
 		best := "", rank := 0
 		; "That'll cost 5 C$. Ready?": the options are Yes / No, so a lone "Yes" is the option even
 		;   when a name tag runs through it and spoils its "1.[" look
+		;   ("Yes" with "No" just under it: a chat bubble saying "yes" over someone's head has no "No")
 		if (RegExMatch(ApLastRead, "i)Ready\s*\?"))
 			for i, wd in words
-				if (RegExMatch(wd.t, "i)^\W*yes\W*$") and wd.y > oh * 0.02)
-					{
-					best := [x + wd.x + Round(wd.w / 2), y + wd.y + Round(wd.h / 2)], rank := 2
+				{
+				if (!RegExMatch(wd.t, "i)^\W*yes\W*$"))
+					continue
+				for j, w2 in words
+					if (RegExMatch(w2.t, "i)^\W*no\W*$") and w2.y > wd.y + wd.h * 0.4 and w2.y < wd.y + wd.h * 4
+						and Abs(w2.x - wd.x) < wd.h * 6)
+						{
+						best := [x + wd.x + Round(wd.w / 2), y + wd.y + Round(wd.h / 2)], rank := 2
+						break
+						}
+				if (rank)
 					break
-					}
+				}
 		for k, l in lines
 			{
 			t := Trim(l.t)
@@ -5486,10 +5495,22 @@ ApClick(cx, cy) {
 ApPlateWanted(want) {
 	global RobloxHwnd
 	RobloxClientRect(RobloxHwnd, ox, oy, ow, oh)
-	txt := BfOcr(Round(ow * 0.25), Round(oh * 0.3), Round(ow * 0.5), Round(oh * 0.55), words, px, 0)
-	Loop, Parse, txt, `n, `r
+	; only your own nameplate: the camera keeps your character in the middle of the screen, so
+	;   a mutation line counts only when it is centred (another player's fish beside you is not)
+	x := Round(ow * 0.3), y := Round(oh * 0.3)
+	BfOcr(x, y, Round(ow * 0.4), Round(oh * 0.5), words, px, 0)
+	lines := {}
+	for i, wd in words
 		{
-		lk := BfKey(A_LoopField)
+		if (!lines.HasKey(wd.ln))
+			lines[wd.ln] := {t: "", x: wd.x, x2: wd.x + wd.w}
+		l := lines[wd.ln], l.t .= wd.t . " ", l.x := Min(l.x, wd.x), l.x2 := Max(l.x2, wd.x + wd.w)
+		}
+	for n, l in lines
+		{
+		if (Abs(x + (l.x + l.x2) / 2 - ow / 2) > ow * 0.06)
+			continue
+		lk := BfKey(l.t)
 		if (StrLen(lk) < 3)
 			continue
 		for k, nm in want
@@ -26121,6 +26142,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.2.7", ["Auto appraise: the backup nameplate check only reads your own fish (the one in the middle of the screen), not another player's beside you; a ""yes"" chat bubble is never taken for the Yes option"]])
 VersionNotes.Push(["BlueFisch 2.2.6", ["Auto appraise is quicker: it remembers where ""Can you appraise it again?"" is and clicks there each round, reading the dialogue again only when that stops working; shorter waits"
 	, "Auto appraise starts more surely: ""Yes!"" is found even with your name tag running through it"
 	, "Auto appraise: the mutation is a dropdown of every mutation (you can still type several with commas)"]])
