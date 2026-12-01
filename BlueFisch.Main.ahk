@@ -1638,6 +1638,7 @@ StartMacroFlow:
 
 TotemLastCheck := 0
 BfRodNeedDetect := true
+BfRodMiss := 0
 WhStartTick := A_TickCount
 WhCatches := 0
 WhLastCatchTick := 0
@@ -6978,8 +6979,17 @@ if (BfRodNeedDetect)
 		IniWrite, 1, %SettingsFile%, GUI, OcrInProgress
 		BfRodDetect()
 		IniWrite, 0, %SettingsFile%, GUI, OcrInProgress
+		; a pop-up or the slot's highlight can spoil one read: try again on the next 3 casts
 		if (BfRodName = "")
-			BfTelIssue("rod_not_read")
+			{
+			BfRodMiss++
+			if (BfRodMiss <= 3)
+				BfRodNeedDetect := true
+			else
+				BfTelIssue("rod_not_read")
+			}
+		else
+			BfRodMiss := 0
 		}
 	BfPrevSR := SpecialRod
 	BfRodApply()
@@ -25069,6 +25079,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.0.10", ["Rod detection: when the hotbar slot can't be read, it is read again on the next 3 casts instead of giving up for the whole run"]])
 VersionNotes.Push(["BlueFisch 2.0.9", ["Thalassar's Ruin: its red bar and dark red fish line are recognised (it used to keep shaking while the fight was already on). It plays as a normal rod; your own colours are kept for other rods"]])
 VersionNotes.Push(["BlueFisch 2.0.8", ["Normal rods: fish line colours that are really the bar's own white or pink are removed at the start of every fight and are no longer learned. They made the macro read the edge of its own bar as the fish, so the bar slid to the side and only chased once the real fish had left it"]])
 VersionNotes.Push(["BlueFisch 2.0.7", ["Catch reader: a mutation read with extra letters stuck to it (""BigaNuclear"" when two catch pop-ups were on screen) becomes the known mutation inside it, and text that is no known mutation is no longer shown as one"]])
