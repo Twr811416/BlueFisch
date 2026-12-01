@@ -5144,12 +5144,65 @@ return
 ;
 ;====================================================================================================;
 
-; tray menu: the Utilities page, where the START button is
+; tray menu: the in-game card
 ApStart:
-TargetSection := "Utilities"
-gosub, ShowSection
-Gui, 1:Show
+gosub, ApCardShow
 return
+
+; a small card over the game (bottom left, drag it by its title): mutations, max tries, START/STOP
+ApCardShow:
+if (!hApCard)
+	{
+	IniRead, ApCW, %SettingsFile%, Appraise, Want, %A_Space%
+	IniRead, ApCM, %SettingsFile%, Appraise, MaxTries, 50
+	Gui, ApC:New, +AlwaysOnTop -Caption +ToolWindow +Border +HwndhApCard
+	Gui, ApC:Color, 0F1A2E, 1B2A44
+	Gui, ApC:Margin, 0, 0
+	Gui, ApC:Font, s10 Bold cD3E4FF, Segoe UI
+	Gui, ApC:Add, Text, x12 y8 w240 h20 gApCardDrag, 🔎  Auto Appraise
+	Gui, ApC:Font, s10 Bold c7E9AC4, Segoe UI
+	Gui, ApC:Add, Text, x272 y6 w20 h20 Center gApCardHide, ✕
+	Gui, ApC:Font, s9 Norm c9FB6DA, Segoe UI
+	Gui, ApC:Add, Text, x12 y38 w64 h20, Stop on:
+	Gui, ApC:Font, s9 Norm cE8F0FF, Segoe UI
+	Gui, ApC:Add, Edit, x78 y35 w210 h22 -E0x200 +Border HwndhApCWant, %ApCW%
+	Gui, ApC:Font, s9 Norm c9FB6DA, Segoe UI
+	Gui, ApC:Add, Text, x12 y68 w64 h20, Max tries:
+	Gui, ApC:Font, s9 Norm cE8F0FF, Segoe UI
+	Gui, ApC:Add, Edit, x78 y65 w50 h22 -E0x200 +Border +Number HwndhApCMax, %ApCM%
+	Gui, ApC:Font, s10 Bold, Segoe UI
+	Gui, ApC:Add, Button, x178 y62 w110 h28 gApBtn HwndhApCBtn, ▶  START
+	Gui, ApC:Font, s8 Norm c9FB6DA, Segoe UI
+	Gui, ApC:Add, Text, x12 y98 w276 h18 HwndhApCStat, Hold the fish at the Appraiser, then START.
+	}
+ApCX := 20, ApCY := A_ScreenHeight - 330
+Gui, ApC:Show, x%ApCX% y%ApCY% w300 h122 NoActivate, BlueFisch Auto Appraise
+return
+
+ApCardDrag:
+PostMessage, 0xA1, 2, , , ahk_id %hApCard%
+return
+
+ApCardHide:
+if (ApRunning)
+	ApRunning := false
+Gui, ApC:Hide
+return
+
+ApCardStatus(t) {
+	global hApCStat
+	if (hApCStat)
+		GuiControl, ApC:, %hApCStat%, %t%
+}
+
+ApSetBtn(running) {
+	global hApBtn, hApCBtn
+	lbl := running ? "■  STOP" : "▶  START"
+	if (hApBtn)
+		GuiControl, 1:, %hApBtn%, %lbl%
+	if (hApCBtn)
+		GuiControl, ApC:, %hApCBtn%, %lbl%
+}
 
 ; the START / STOP button on the Utilities page
 ApBtn:
@@ -5165,7 +5218,12 @@ if (MacroRunning)
 	}
 IniRead, ApWantTxt, %SettingsFile%, Appraise, Want, %A_Space%
 IniRead, ApMax, %SettingsFile%, Appraise, MaxTries, 50
-if (hApWantE)
+if (A_Gui = "ApC")
+	{
+	GuiControlGet, ApWantTxt, ApC:, %hApCWant%
+	GuiControlGet, ApMax, ApC:, %hApCMax%
+	}
+else if (hApWantE)
 	{
 	GuiControlGet, ApWantTxt, 1:, %hApWantE%
 	GuiControlGet, ApMax, 1:, %hApMaxE%
@@ -5197,8 +5255,14 @@ for ApI, ApW in StrSplit(ApWantTxt, ",")
 	}
 IniWrite, %ApWantTxt%, %SettingsFile%, Appraise, Want
 IniWrite, %ApMax%, %SettingsFile%, Appraise, MaxTries
-if (hApBtn)
-	GuiControl, 1:, %hApBtn%, ■  STOP
+ApSetBtn(true)
+if (hApWantE)
+	{
+	GuiControl, 1:, %hApWantE%, %ApWantTxt%
+	GuiControl, 1:, %hApMaxE%, %ApMax%
+	}
+gosub, ApCardShow
+ApCardStatus("Starting...")
 WinActivate, ahk_id %RobloxHwnd%
 WinWaitActive, ahk_id %RobloxHwnd%, , 2
 BfToast("Auto appraise: looking for " . ApWantShow . " (" . StartStopKey . " stops)", "info", 4000)
@@ -5211,8 +5275,8 @@ return
 ApLoop:
 if (!ApRunning)
 	{
-	if (hApBtn)
-		GuiControl, 1:, %hApBtn%, ▶  START
+	ApSetBtn(false)
+	ApCardStatus("Stopped")
 	return
 	}
 ; started on the "appraise it again" screen (or after appraising by hand): the fish may already
@@ -5223,8 +5287,8 @@ if (ApHave = "")
 if (ApHave != "" and ApWant.HasKey(BfKey(ApHave)))
 	{
 	ApRunning := false
-	if (hApBtn)
-		GuiControl, 1:, %hApBtn%, ▶  START
+	ApSetBtn(false)
+	ApCardStatus("Already has " . ApHave . " - nothing spent")
 	BfLog("Auto appraise: the fish already has " . ApHave . " - nothing spent")
 	BfToast("The fish already has " . ApHave . " - nothing to do", "ok", 7000)
 	return
@@ -5245,6 +5309,9 @@ while (ApRunning)
 	if (!IsObject(opt))
 		{
 		ApMiss++
+		if (ApMiss = 3 or ApMiss = 9)
+			BfLog("Auto appraise: no option found yet, read: " . SubStr(StrReplace(ApLastRead, "`n", " | "), 1, 200))
+		ApCardStatus("Looking for the Appraiser's options...")
 		; the options come up a moment after the Appraiser's line: E only after about 3 s
 		if (ApMiss = 6)
 			send {e}
@@ -5292,6 +5359,7 @@ while (ApRunning)
 		}
 	BfLog("Auto appraise " . ApTries . ": " . (ApMut != "" ? ApMut : "no wanted change") . "  (read: " . SubStr(StrReplace(ApSeen, "`n", " | "), 1, 120) . ")")
 	Tip(7, "Auto appraise " . ApTries . "/" . ApMax . ": " . (ApMut != "" ? ApMut : "-"))
+	ApCardStatus("Try " . ApTries . "/" . ApMax . ": " . (ApMut != "" ? ApMut : "no wanted mutation"))
 	if (ApMut != "" and ApWant.HasKey(BfKey(ApMut)))
 		{
 		ApWhy := "got " . ApMut . " after " . ApTries . " appraisals"
@@ -5302,8 +5370,8 @@ while (ApRunning)
 	sleep 300
 	}
 ApRunning := false
-if (hApBtn)
-	GuiControl, 1:, %hApBtn%, ▶  START
+ApSetBtn(false)
+ApCardStatus("Stopped: " . (ApWhy != "" ? ApWhy : "by you"))
 Tip(7, "")
 BfLog("Auto appraise stopped: " . (ApWhy != "" ? ApWhy : "by the player"))
 if (ApWhy != "" and !InStr(ApWhy, "got "))
@@ -5317,13 +5385,13 @@ return
 ;   ["  - not by where they sit (the player's last line, greyed, has neither). Nothing found: read
 ;   again 4x enlarged in the middle, for tiny far-away text.
 ApFindOption(ByRef kind) {
-	global RobloxHwnd
-	kind := ""
+	global RobloxHwnd, ApLastRead
+	kind := "", ApLastRead := ""
 	RobloxClientRect(RobloxHwnd, ox, oy, ow, oh)
 	for pass, a in [[0.22, 0.12, 0.77, 0.68, 0], [0.30, 0.30, 0.45, 0.40, 2]]
 		{
 		x := Round(ow * a[1]), y := Round(oh * a[2]), w := Round(ow * a[3]) - 2, h := Round(oh * a[4])
-		BfOcr(x, y, w, h, words, px, a[5])
+		ApLastRead := BfOcr(x, y, w, h, words, px, a[5])
 		lines := {}
 		for i, wd in words
 			{
@@ -5341,7 +5409,9 @@ ApFindOption(ByRef kind) {
 				kind := "money"
 				return ""
 				}
-			if (!RegExMatch(t, "^\W*[0-9Il][.,:]|^\W*\[|^\W*[""“]"))
+			; an option: "1. [" or "[""" anywhere in the line (a name tag can sit in front of it on
+			;   the same line, "816 (@...) 1.[""Yes!""]"), or a line that starts "1."
+			if (!RegExMatch(t, "\[\s*[""“”']|\d\s*[.,:]\s*\[|^\W*[0-9Il]\s*[.,:]"))
 				continue
 			r := RegExMatch(t, "i)again") ? 3 : (RegExMatch(t, "i)\byes\b") ? 2 : (RegExMatch(t, "i)apprais\w* this") ? 1 : 0))
 			if (r > rank)
@@ -26008,6 +26078,8 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.2.5", ["Auto Appraise: a small in-game card (bottom left, drag it by its title) with the mutations, max tries and a START / STOP button and what the last try gave; the tray item and the Utilities START open it"
+	, "Auto appraise: finds the options when your name tag sits on the same line as them (""Yes!"" was missed), and logs what it read when it can't find them"]])
 VersionNotes.Push(["BlueFisch 2.2.4", ["Auto Appraise has its own card with a START / STOP button in Utilities (the tray item opens it), separate from Rod, Spear and Harpoon"
 	, "Auto appraise finds Roblox itself - it used to need fishing started once first, or it said Roblox wasn't open"]])
 VersionNotes.Push(["BlueFisch 2.2.3", ["Auto appraise: reads the fish first, so starting it on the ""appraise it again"" screen with a fish that already has a wanted mutation spends nothing; after each try the fish's nameplate is checked too, in case the notice was missed"]])
