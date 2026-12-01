@@ -6808,8 +6808,10 @@ BfRodResolve(parts, ByRef name, ByRef ench, ByRef rmode) {
 					es := ed / Max(StrLen(BfKey(enRaw)), 1), eName := BfEnch[ei].n
 				else
 					{
-					; stacked ("Blessed Glittered"): every word an enchantment
-					ok := true, tot := 0
+					; stacked ("Blessed Glittered"): each word an enchantment; a word that is none
+					;   (an enchantment the OCR garbled, "on roueo" for "Controlled") is dropped
+					;   at a cost, so the rod under it is still found
+					tot := 0
 					Loop, %k%
 						{
 						wi := BfBestMatch(BfEnch, parts[A_Index], wd, BfEnchIdx)
@@ -6817,14 +6819,12 @@ BfRodResolve(parts, ByRef name, ByRef ench, ByRef rmode) {
 							wi := BfLooseMatch(BfEnch, parts[A_Index], wd)
 						if (!wi)
 							{
-							ok := false
-							break
+							tot += 1
+							continue
 							}
 						tot += wd / Max(StrLen(BfKey(parts[A_Index])), 1)
 						eName .= (eName != "" ? " " : "") . BfEnch[wi].n
 						}
-					if (!ok)
-						continue
 					es := tot / k
 					}
 				}
@@ -25086,7 +25086,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
-VersionNotes.Push(["BlueFisch 2.0.12", ["Thalassar's Ruin can be picked in Minigame > Special rod, so its colours are used even when the hotbar can't be read"]])
+VersionNotes.Push(["BlueFisch 2.0.13", ["Rod detection: an enchantment the OCR can't read no longer hides the rod under it (""on roueo Invincible Thalassar's Ruin"" is now Invincible Thalassar's Ruin). Thalassar's Ruin can be picked in Minigame > Special rod, so its colours are used even when the hotbar can't be read"]])
 VersionNotes.Push(["BlueFisch 2.0.11", ["Rod detection: a lone digit in another slot's text (""Tier 1"" on a potion) was taken for the slot number, so nothing was read; the slot numbers are now the topmost digits. Rod detection: when the hotbar slot can't be read, it is read again on the next 3 casts instead of giving up for the whole run"]])
 VersionNotes.Push(["BlueFisch 2.0.9", ["Thalassar's Ruin: its red bar and dark red fish line are recognised (it used to keep shaking while the fight was already on). It plays as a normal rod; your own colours are kept for other rods"]])
 VersionNotes.Push(["BlueFisch 2.0.8", ["Normal rods: fish line colours that are really the bar's own white or pink are removed at the start of every fight and are no longer learned. They made the macro read the edge of its own bar as the fish, so the bar slid to the side and only chased once the real fish had left it"]])
