@@ -637,7 +637,7 @@ PnlNoteCatch() {
 ;----------------------------------------------------------------------------------------------------
 
 PnlTick:
-PnlWant := (!TipClassic and !PnlHidden and RobloxHwnd and !FreezeActive and !DetTesting
+PnlWant := (!TipClassic and !PnlHidden and RobloxHwnd and !FreezeActive and !DetTesting and McMode = ""
 	and !(CastHolding and CastMode = "Perfect") and !AqBusy and !KbBusy
 	and WinActive("ahk_id " . RobloxHwnd)
 	and (MacroRunning or (IsObject(TipLines) and TipLines.Count() > 0)))
@@ -5190,20 +5190,17 @@ McHide()
 return
 
 ; ---- the mode card ------------------------------------------------------------------------------
-; Auto Appraise and Watch & Learn share one card over the game, drawn like the BlueFisch panel (its
-;   theme, fonts and rounded card) with the mode's accent: purple for Auto Appraise, green for Watch
-;   & Learn. It can be clicked (START / STOP, the fields, x) without taking the focus from Roblox,
-;   and dragged anywhere else on it.
+; Auto Appraise and Watch & Learn take the BlueFisch panel's place while they are open (the panel
+;   steps aside, so there is one card), drawn the same way with the mode's accent: purple for Auto
+;   Appraise, green for Watch & Learn. Only over Roblox. It can be clicked (START / STOP, the
+;   fields, x) without taking the focus from Roblox; x closes the mode and the panel comes back.
 
 McShow(mode) {
-	global McMode, McX, McY, McStat, McLast, McShown, hMcGui
+	global McMode, McStat, McLast
 	if (McMode != mode)
 		McStat := "", McLast := ""
 	McMode := mode
-	if (McShown)
-		WinGetPos, McX, McY, , , ahk_id %hMcGui%
-	if (McX = "")
-		McX := 20, McY := A_ScreenHeight - Round(330 * ((A_ScreenDPI > 96) ? A_ScreenDPI / 96 : 1))
+	PnlHide()
 	SetTimer, McTick, 120
 	McRender()
 }
@@ -5214,6 +5211,7 @@ McHide() {
 		DllCall("ShowWindow", "Ptr", hMcGui, "Int", 0)
 	McShown := false, McMode := ""
 	SetTimer, McTick, Off
+	PnlWake()
 }
 
 McEnsure() {
@@ -5223,7 +5221,7 @@ McEnsure() {
 	if (!HudGdipStart())
 		return false
 	McS := (A_ScreenDPI > 96) ? A_ScreenDPI / 96 : 1
-	McW := Round(330 * McS), McH := Round(206 * McS)
+	McW := Round(344 * McS), McH := Round(240 * McS)
 	; layered and never activated: clicking it leaves Roblox in front
 	Gui, Mc:New, +AlwaysOnTop -Caption +ToolWindow +E0x80000 +E0x08000000 +HwndhMcGui
 	Gui, Mc:Show, NoActivate Hide, BlueFisch mode
@@ -5257,6 +5255,16 @@ if (McMode = "")
 	SetTimer, McTick, Off
 	return
 	}
+; only over Roblox (or its own little edit box), like the panel
+if (!(RobloxHwnd and (WinActive("ahk_id " . RobloxHwnd) or (hMcEd and WinActive("ahk_id " . hMcEd)))))
+	{
+	if (McShown)
+		{
+		DllCall("ShowWindow", "Ptr", hMcGui, "Int", 0)
+		McShown := false
+		}
+	return
+	}
 ; nothing drawn while a fight is being played (the pulse waits)
 if (MgInPlay and MgFightMode)
 	return
@@ -5265,8 +5273,8 @@ return
 
 McRender() {
 	global McMode, McShown, hMcGui, hMcDC, pMcGfx, McS, McW, McH, McX, McY, McHits, McStat, McLast
-	global PnlTh, ApRunning, BfWatch, MacroRunning, SettingsFile
-	if (McMode = "" or !McEnsure())
+	global PnlTh, ApRunning, BfWatch, MacroRunning, SettingsFile, RobloxHwnd, PnlPos, TipLines, hMcEd
+	if (McMode = "" or !McEnsure() or !RobloxHwnd)
 		return
 	g := pMcGfx, s := McS, W := McW, pad := 14 * s
 	learn := (McMode = "learn")
@@ -5274,7 +5282,7 @@ McRender() {
 	accTop := learn ? 0xFF3EDC7A : 0xFFBBA4FF
 	accBot := learn ? 0xFF16A34A : 0xFF8B5CF6
 	running := learn ? (BfWatch and MacroRunning) : ApRunning
-	H := Round((learn ? 200 : 172) * s)
+	H := Round((learn ? 218 : 190) * s)
 	McHits := []
 	DllCall("gdiplus\GdipSetCompositingMode", "Ptr", g, "Int", 1)
 	DllCall("gdiplus\GdipGraphicsClear", "Ptr", g, "UInt", 0)
@@ -5335,6 +5343,8 @@ McRender() {
 	y += bh + 10 * s
 	; what is happening / what the last lesson said
 	stat := (McStat != "") ? McStat : (learn ? "F1 also stops it." : "Hold the fish at the Appraiser, then START. F1 stops it.")
+	if (learn and running and IsObject(TipLines) and TipLines.HasKey(7))
+		stat := RegExReplace(TipLines[7], "^Current Task: ", "")
 	PnlText(g, stat, pad, y, W - 2 * pad, 18 * s, 11 * s, PnlTh.chipTxt)
 	if (McLast != "")
 		{
@@ -5350,12 +5360,19 @@ McRender() {
 		}
 	DllCall("gdiplus\GdipFlush", "Ptr", g, "Int", 0)
 	VarSetCapacity(sz, 8, 0), NumPut(W, sz, 0, "Int"), NumPut(H, sz, 4, "Int")
+	; the panel's own place (PnlRender's rule): top left of the Roblox window, or top right / bottom left
+	RobloxClientRect(RobloxHwnd, rx, ry, rw, rh)
+	ox := Round(16 * s), oy := Round(64 * s)
+	if (PnlPos = "Top right")
+		ox := rw - W - Round(16 * s)
+	else if (PnlPos = "Bottom left")
+		oy := rh - H - Round(110 * s)
+	McX := rx + ox, McY := ry + oy
 	VarSetCapacity(dst, 8, 0), NumPut(McX, dst, 0, "Int"), NumPut(McY, dst, 4, "Int")
 	VarSetCapacity(src, 8, 0)
 	VarSetCapacity(bf, 4, 0), NumPut(255, bf, 2, "UChar"), NumPut(1, bf, 3, "UChar")
-	; placed only when it first shows: after that it stays where it is (or where it was dragged)
-	DllCall("UpdateLayeredWindow", "Ptr", hMcGui, "Ptr", 0, "Ptr", McShown ? 0 : &dst, "Ptr", &sz, "Ptr", hMcDC, "Ptr", &src, "UInt", 0, "Ptr", &bf, "UInt", 2)
-	if (!McShown)
+	DllCall("UpdateLayeredWindow", "Ptr", hMcGui, "Ptr", 0, "Ptr", &dst, "Ptr", &sz, "Ptr", hMcDC, "Ptr", &src, "UInt", 0, "Ptr", &bf, "UInt", 2)
+	if (!McShown and (WinActive("ahk_id " . RobloxHwnd) or (hMcEd and WinActive("ahk_id " . hMcEd))))
 		{
 		DllCall("ShowWindow", "Ptr", hMcGui, "Int", 4)
 		McShown := true
@@ -5379,14 +5396,8 @@ McClick(wParam, lParam, msg, hwnd) {
 				SetTimer, McEdit, -10
 			return 0
 			}
-	PostMessage, 0xA1, 2, , , ahk_id %hMcGui%
-	SetTimer, McMoved, -400
 	return 0
 }
-
-McMoved:
-WinGetPos, McX, McY, , , ahk_id %hMcGui%
-return
 
 McGo:
 if (McMode = "learn")
@@ -5426,7 +5437,7 @@ IniRead, McEdW, %SettingsFile%, Appraise, Want, %A_Space%
 IniRead, McEdM, %SettingsFile%, Appraise, MaxTries, 50
 GuiControl, McEd:Text, %hMcEdWant%, %McEdW%
 GuiControl, McEd:, %hMcEdMax%, %McEdM%
-McEdX := McX + McW + 8, McEdY := McY
+McEdX := McX, McEdY := McY + Round(196 * McS)
 Gui, McEd:Show, x%McEdX% y%McEdY% w300 h106, BlueFisch - stop on
 return
 
@@ -26839,6 +26850,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.3.3", ["The Auto Appraise / Watch & Learn card takes the panel's place while it is open (one card, not two) and shows only over Roblox, not over other apps; while watching, it shows what the rod cycle is doing. x closes it and the panel comes back"]])
 VersionNotes.Push(["BlueFisch 2.3.2", ["Auto Appraise and Watch & Learn now have one card drawn like the BlueFisch panel (its theme, fonts and rounded card) with their own accent - purple and green - a big START / STOP button and clickable fields; clicking it never takes the focus from Roblox, and it can be dragged anywhere"]])
 VersionNotes.Push(["BlueFisch 2.3.1", ["The Start button has a ▾ next to it with the other modes: Start Auto Appraise and Start Watch & Learn - no more digging in the tray"
 	, "Watch & Learn has its own green in-game card (START / STOP and what the last lesson showed); Auto Appraise's card is purple"]])
