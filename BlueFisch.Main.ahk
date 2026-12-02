@@ -1506,6 +1506,12 @@ if (MacroRunning)
 	BfLog("Stopped by the player")
 	MacroRunning := false
 	MacroPreview := false
+	if (BfWatch)
+		{
+		BfWatch := false
+		Menu, Tray, Uncheck, Watch and learn (you play the fights)
+		WlCardState()
+		}
 	GuiControl, 1:, StartStopDisplay, ▶ Start
 	gosub, RefreshRunChip
 	settimer, runtime, off
@@ -5180,24 +5186,24 @@ if (!hApCard)
 	IniRead, ApCW, %SettingsFile%, Appraise, Want, %A_Space%
 	IniRead, ApCM, %SettingsFile%, Appraise, MaxTries, 50
 	Gui, ApC:New, +AlwaysOnTop -Caption +ToolWindow +Border +HwndhApCard
-	Gui, ApC:Color, 0F1A2E, 1B2A44
+	Gui, ApC:Color, 1E1233, 2C1C4A
 	Gui, ApC:Margin, 0, 0
-	Gui, ApC:Font, s10 Bold cD3E4FF, Segoe UI
+	Gui, ApC:Font, s10 Bold cE6D9FF, Segoe UI
 	Gui, ApC:Add, Text, x12 y8 w240 h20 gApCardDrag, 🔎  Auto Appraise
-	Gui, ApC:Font, s10 Bold c7E9AC4, Segoe UI
+	Gui, ApC:Font, s10 Bold cA48BD6, Segoe UI
 	Gui, ApC:Add, Text, x272 y6 w20 h20 Center gApCardHide, ✕
-	Gui, ApC:Font, s9 Norm c9FB6DA, Segoe UI
+	Gui, ApC:Font, s9 Norm cC7B5EC, Segoe UI
 	Gui, ApC:Add, Text, x12 y38 w64 h20, Stop on:
-	Gui, ApC:Font, s9 Norm cE8F0FF, Segoe UI
+	Gui, ApC:Font, s9 Norm cF1EAFF, Segoe UI
 	Gui, ApC:Add, ComboBox, x78 y34 w210 r14 HwndhApCWant, % ApMutList()
 	GuiControl, ApC:Text, %hApCWant%, %ApCW%
-	Gui, ApC:Font, s9 Norm c9FB6DA, Segoe UI
+	Gui, ApC:Font, s9 Norm cC7B5EC, Segoe UI
 	Gui, ApC:Add, Text, x12 y68 w64 h20, Max tries:
-	Gui, ApC:Font, s9 Norm cE8F0FF, Segoe UI
+	Gui, ApC:Font, s9 Norm cF1EAFF, Segoe UI
 	Gui, ApC:Add, Edit, x78 y65 w50 h22 -E0x200 +Border +Number HwndhApCMax, %ApCM%
 	Gui, ApC:Font, s10 Bold, Segoe UI
 	Gui, ApC:Add, Button, x178 y62 w110 h28 gApBtn HwndhApCBtn, ▶  START
-	Gui, ApC:Font, s8 Norm c9FB6DA, Segoe UI
+	Gui, ApC:Font, s8 Norm cC7B5EC, Segoe UI
 	Gui, ApC:Add, Text, x12 y98 w276 h18 HwndhApCStat, Hold the fish at the Appraiser, then START.
 	}
 ApCX := 20, ApCY := A_ScreenHeight - 330
@@ -20137,6 +20143,98 @@ BfPnFightEnd() {
 ;   departure margin, once 3 such notes are in). With community stats on, the fight's recording
 ;   goes to the Lessons tab so the steering can be tuned from how you play.
 
+BfModeMenuShow:
+Menu, BfModes, Add
+Menu, BfModes, DeleteAll
+Menu, BfModes, Add, % MacroRunning ? "⏹  Stop fishing" : "▶  Start fishing", BfModeFish
+Menu, BfModes, Add
+Menu, BfModes, Add, 🔎  Start Auto Appraise, ApStart
+Menu, BfModes, Add, 👁  Start Watch && Learn, WlCardShow
+Menu, BfModes, Show
+return
+
+BfModeFish:
+gosub, PreviewOrToggle
+return
+
+; Watch & Learn's card over the game (green; bottom left, above Auto Appraise's): START starts
+;   fishing with you playing the fights, STOP stops both
+WlCardShow:
+if (!hWlCard)
+	{
+	Gui, WlC:New, +AlwaysOnTop -Caption +ToolWindow +Border +HwndhWlCard
+	Gui, WlC:Color, 0C2318, 143426
+	Gui, WlC:Margin, 0, 0
+	Gui, WlC:Font, s10 Bold cC8F7DC, Segoe UI
+	Gui, WlC:Add, Text, x12 y8 w240 h20 gWlCardDrag, 👁  Watch && Learn
+	Gui, WlC:Font, s10 Bold c6FBF8F, Segoe UI
+	Gui, WlC:Add, Text, x272 y6 w20 h20 Center gWlCardHide, ✕
+	Gui, WlC:Font, s9 Norm cA9DDBF, Segoe UI
+	Gui, WlC:Add, Text, x12 y36 w276 h32, BlueFisch casts, shakes and reads catches; you play the fights while it watches and learns.
+	Gui, WlC:Font, s10 Bold, Segoe UI
+	Gui, WlC:Add, Button, x178 y72 w110 h28 gWlBtn HwndhWlBtn, ▶  START
+	Gui, WlC:Font, s8 Norm cA9DDBF, Segoe UI
+	Gui, WlC:Add, Text, x12 y78 w160 h18 HwndhWlStat, Ready
+	Gui, WlC:Add, Text, x12 y104 w276 h32 HwndhWlLast, %A_Space%
+	}
+WlCX := 20, WlCY := A_ScreenHeight - 480
+Gui, WlC:Show, x%WlCX% y%WlCY% w300 h140 NoActivate, BlueFisch Watch and Learn
+WlCardState()
+return
+
+WlCardDrag:
+PostMessage, 0xA1, 2, , , ahk_id %hWlCard%
+return
+
+WlCardHide:
+if (BfWatch and MacroRunning)
+	gosub, ToggleMacro
+BfWatch := false
+Menu, Tray, Uncheck, Watch and learn (you play the fights)
+Gui, WlC:Hide
+return
+
+WlBtn:
+if (BfWatch and MacroRunning)
+	{
+	gosub, ToggleMacro
+	return
+	}
+gosub, ResolveRoblox
+if (!RobloxHwnd)
+	{
+	BfToast("Roblox isn't open", "warn", 4000)
+	return
+	}
+if (MacroRunning)
+	gosub, ToggleMacro
+BfWatch := true
+Menu, Tray, Check, Watch and learn (you play the fights)
+send {lbutton up}
+PrecisionDown := false
+BfLog("Watch and learn on")
+WlCardState()
+WinActivate, ahk_id %RobloxHwnd%
+WinWaitActive, ahk_id %RobloxHwnd%, , 2
+SetTimer, WlStartFishing, -300
+return
+
+WlStartFishing:
+if (BfWatch and !MacroRunning)
+	gosub, ToggleMacro
+return
+
+WlCardState(last := "") {
+	global hWlBtn, hWlStat, hWlLast, BfWatch, MacroRunning
+	if (!hWlBtn)
+		return
+	on := (BfWatch and MacroRunning) or BfWatch
+	GuiControl, WlC:, %hWlBtn%, % on ? "■  STOP" : "▶  START"
+	GuiControl, WlC:, %hWlStat%, % on ? "Watching - you play the fights" : "Ready"
+	if (last != "")
+		GuiControl, WlC:, %hWlLast%, %last%
+}
+
 BfWatchToggle:
 BfWatch := !BfWatch
 Menu, Tray, % BfWatch ? "Check" : "Uncheck", Watch and learn (you play the fights)
@@ -20149,6 +20247,7 @@ if (BfWatch)
 else
 	BfToast("Watch and learn off - BlueFisch steers again", "info", 4000)
 BfLog("Watch and learn " . (BfWatch ? "on" : "off"))
+WlCardState()
 PnlKick()
 return
 
@@ -20194,6 +20293,7 @@ BfWatchFightEnd() {
 		}
 	BfLog(msg)
 	BfToast(msg, "ok", 6000)
+	WlCardState(msg)
 	; the lesson for the stats sheet (the recording as it is now, at most 45 KB)
 	if (BfTelOn = 1 and BfTelUrl != "" and BfRec != "")
 		BfTelPost(BfJson({kind: "lesson", v: BfVer, id: BfTelId, nick: BfTelNick, rod: BfRodName, ench: BfRodEnch, mode: SpecialRod
@@ -23636,7 +23736,13 @@ RoundCtrl(hRunStatus, 130, 28, 14)
 
 StartStopLabel := MacroRunning ? "⏹ Stop" : "▶ Start"
 Gui, Font, s10 Bold cFFFFFF, Segoe UI
-Gui, Add, Text, x632 y18 w108 h36 Center +0x100 +0x200 vStartStopDisplay gPreviewOrToggle HwndhStartStopBtnHwnd, %StartStopLabel%
+Gui, Add, Text, x632 y18 w84 h36 Center +0x100 +0x200 vStartStopDisplay gPreviewOrToggle HwndhStartStopBtnHwnd, %StartStopLabel%
+; the other modes: Auto Appraise, Watch & Learn
+Gui, Font, s11 Bold cFFFFFF, Segoe UI
+Gui, Add, Text, x718 y18 w26 h36 Center +0x100 +0x200 gBfModeMenuShow HwndhModeBtn, ▾
+SpecialBrushes[hModeBtn] := {brush: hBrushBorder, text: 0xFFFFFF}
+RoundCtrl(hModeBtn, 26, 36, 8)
+IconTips[hModeBtn] := "More modes: Auto Appraise, Watch && Learn"
 
 Gui, Add, Text, x0 y%HEADH% w%WINW% h1 HwndhDiv1
 SpecialBrushes[hDiv1] := {brush: hBrushBorder, text: ColorTextBGR}
@@ -23768,7 +23874,7 @@ gosub, ShowSection
 if (GuiAlwaysOnTop)
 	Gui, +AlwaysOnTop
 
-RoundCtrl(hStartStopBtnHwnd, 108, 36, 10)
+RoundCtrl(hStartStopBtnHwnd, 84, 36, 10)
 darkAttr := 1
 DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", GuiHwnd, "Int", 20, "Int*", darkAttr, "Int", 4)
 DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", GuiHwnd, "Int", 19, "Int*", darkAttr, "Int", 4)
@@ -26538,6 +26644,8 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.3.1", ["The Start button has a ▾ next to it with the other modes: Start Auto Appraise and Start Watch & Learn - no more digging in the tray"
+	, "Watch & Learn has its own green in-game card (START / STOP and what the last lesson showed); Auto Appraise's card is purple"]])
 VersionNotes.Push(["BlueFisch 2.3.0", ["Watch and learn (tray menu): BlueFisch casts, shakes and reads catches as usual, but you play the fights while it records everything - the bar, the fish, the notes and your mouse button"
 	, "After each watched fight: your time on the fish next to BlueFisch's own average on that rod; on Pinions Aria, how early you get under the notes you catch becomes its departure margin"
 	, "With community stats on, each watched fight goes to the stats sheet as a lesson to tune the steering from"]])
