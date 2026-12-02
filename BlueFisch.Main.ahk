@@ -2515,7 +2515,7 @@ if (!FoundBar and !LineSeen and SpecialRod != "Remembrance" and SpecialRod != "M
 ;   the fight only counts as over when the track has gone, or after 8 s of sweeping.
 if (FoundBar)
 	ThalSweepT := 0
-else if ((BfThal ? ThalTrackOK : (SpecialRod = "None" and UiEdgeOn and TrackEdgesVisible()))
+else if (((BfThal or BfNate) ? ThalTrackOK : (SpecialRod = "None" and UiEdgeOn and TrackEdgesVisible()))
 	and (!ThalSweepT or A_TickCount - ThalSweepT < 8000))
 	{
 	if (!ThalSweepT)
@@ -7576,7 +7576,7 @@ BfRodResolve(parts, ByRef name, ByRef ench, ByRef rmode) {
 ; the Special rod setting -> the mode this run plays with (and back when it stops)
 BfRodApply() {
 	global SpecialRod, BfSpecialSetting, BfRodMode, BfRodName, BfRodEnch, BfRodRaw, ControlMode, BfCtlSaved
-	global BfRodApplied, BfRodTxt, BfRodWarn, BfRodToldKey, BfThal, BfRandom
+	global BfRodApplied, BfRodTxt, BfRodWarn, BfRodToldKey, BfThal, BfRandom, BfNate
 	if (!BfRodApplied)
 		BfSpecialSetting := SpecialRod, BfCtlSaved := ControlMode
 	set := BfSpecialSetting
@@ -7616,6 +7616,7 @@ BfRodApply() {
 	BfNormColSet(false)
 	BfRandom := (BfRodName = "Random Rod" and want = "None")
 	rcp := (want = "None") ? BfRodColPreset(BfRodName) : ""
+	BfNate := (want = "None" and BfKey(BfRodName) = "natesblade")
 	if (BfRandom)
 		BfNormColSet(true, {FishColor: "0x000000", FishBarColorTolerance: 5, BarLeftColor: "0xFFFFFF", BarRightColor: "0xFFFFFF", BarColorTolerance: 8})
 	else if (IsObject(rcp))
@@ -7644,7 +7645,7 @@ BfRodApply() {
 }
 
 BfRodUnapply() {
-	global SpecialRod, BfSpecialSetting, ControlMode, BfCtlSaved, BfRodApplied, BfRodTxt, BfRodWarn, BfRandom
+	global SpecialRod, BfSpecialSetting, ControlMode, BfCtlSaved, BfRodApplied, BfRodTxt, BfRodWarn, BfRandom, BfNate
 	if (BfRodTxt != "")
 		{
 		BfRodTxt := "", BfRodWarn := false
@@ -7652,7 +7653,7 @@ BfRodUnapply() {
 		}
 	BfThalSet(false)
 	BfNormColSet(false)
-	BfRandom := false
+	BfRandom := false, BfNate := false
 	if (!BfRodApplied)
 		return
 	SpecialRod := BfSpecialSetting, ControlMode := BfCtlSaved, BfRodApplied := false
@@ -7681,12 +7682,16 @@ BfThalSet(on) {
 ;   that is not track, bright red with the fish on it or dark red without. Rows in the lower half
 ;   of the strip (the top rows of the bar are as dark as the track). Needs most of the row to be
 ;   track, so scenery during the shake is not taken for a bar.
-ThalBarScan() {
+; mode "nate" (Nates Blade): bar = bright red (its own red, its arrows, a red slash), track = the
+;   dark red and the glow next to the bar, the yellow fish icon is skipped like light
+ThalBarScan(mode := "thal") {
 	global pCaptureBits, CaptureW, CaptureH, FishBarLeft, RunLeft, RunWidth, BarScanRow, ThalBarDark
 	global ThalWRing, ThalLastL, MgInPlay, ThalTrackOK
 	if (!IsObject(ThalWRing) or !MgInPlay)
 		ThalWRing := [], ThalLastL := 0
 	ls := [], ws := [], ThalTrackOK := false
+	; the fish icon's dark outline can cut Nates Blade's bar for a few pixels
+	gapMax := (mode = "nate") ? 8 : 3
 	for i, f in [0.4, 0.55, 0.7, 0.85]
 		{
 		y := Round((CaptureH - 1) * f)
@@ -7704,8 +7709,22 @@ ThalBarScan() {
 				;   so it neither stretches the bar nor cuts it in two
 				if (pg > 120 and Max(pr, pg, pb) - Min(pr, pg, pb) < 60)
 					continue
-				d := Abs(pr - 27) + Abs(pg - 19) + Abs(pb - 24)
-				bar := (d > 22)
+				if (mode = "nate")
+					{
+					; the fish icon sits on the bar: inside a run it keeps the run going
+					if (pr >= 150 and pg >= 70)
+						{
+						if (runS >= 0)
+							runE := x
+						continue
+						}
+					bar := (pr >= 135 and pg <= 75 and pb <= 80)
+					}
+				else
+					{
+					d := Abs(pr - 27) + Abs(pg - 19) + Abs(pb - 24)
+					bar := (d > 22)
+					}
 				if (!bar)
 					nTrack++
 				}
@@ -7715,16 +7734,17 @@ ThalBarScan() {
 					runS := x
 				runE := x
 				}
-			else if (runS >= 0 and (x >= CaptureW or x - runE > 3))
+			else if (runS >= 0 and (x >= CaptureW or x - runE > gapMax))
 				{
 				if (runE - runS + 1 > bW)
 					bW := runE - runS + 1, bS := runS
 				runS := -1
 				}
 			}
-		if (nTrack >= CaptureW * 0.3)
+		trackMin := CaptureW * ((mode = "nate") ? 0.05 : 0.3)
+		if (nTrack >= trackMin)
 			ThalTrackOK := true
-		if (nTrack >= CaptureW * 0.3 and bW >= 30 and bW <= CaptureW * 0.6)
+		if (nTrack >= trackMin and bW >= 30 and bW <= CaptureW * ((mode = "nate") ? 0.92 : 0.6))
 			ls.Push(bS), ws.Push(bW)
 		}
 	if (ls.MaxIndex() < 2)
@@ -8031,6 +8051,7 @@ BfRodResubmit:
 BfThal := false
 BfNormCol := false
 BfRandom := false
+BfNate := false
 if (BfRodApplied)
 	{
 	BfRodApplied := false
@@ -20146,13 +20167,13 @@ BarWPush(w) {
 }
 
 BarPresent() {
-	global BarLeftColor, BarRightColor, BarScanRow, RelLock, SpecialRod, PinFishX, BfThal
+	global BarLeftColor, BarRightColor, BarScanRow, RelLock, SpecialRod, PinFishX, BfThal, BfNate
 	global ControlMode, LineBarL, LineBarW, RunLeft, RunWidth, LineFishSeen, NoiseBarL, NoiseBarW
 	global BarWidthTrusted, CastBarL, CastBarW, RemBarL, RemBarW, MiguBarL, MiguBarW, HaliBarL, HaliBarW
 	global VgBarL, VgBarW, TryBarL, TryBarW
 	BarWidthTrusted := true
-	if (BfThal)
-		return ThalBarScan()
+	if (BfThal or BfNate)
+		return ThalBarScan(BfNate ? "nate" : "thal")
 	if (SpecialRod = "Castbound")
 		{
 		if (CastboundScan())
@@ -22248,9 +22269,9 @@ FindBarByColor() {
 
 MinigameVisible(minRun) {
 	global CaptureW, BarRowAgreement, RunWidth, BarLeftColor, BarRightColor, SpecialRod
-	global RunLeft, VgBarL, VgBarW, BfThal
-	if (BfThal)
-		return ThalBarScan()
+	global RunLeft, VgBarL, VgBarW, BfThal, BfNate
+	if (BfThal or BfNate)
+		return ThalBarScan(BfNate ? "nate" : "thal")
 	if (SpecialRod = "Castbound" or SpecialRod = "Remembrance" or SpecialRod = "MiguRod" or SpecialRod = "Halibut Harpoon"
 		or SpecialRod = "Tryhard Rod")
 		return BarPresent()
@@ -26241,6 +26262,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.2.12", ["Nates Blade: the bar is read on four rows (the middle reading counts), the fish icon and light are skipped and its width is held steady (it still grows as you reel), so the red slash and the start of a fight no longer make the bar jump about; a hidden bar is swept for like other rods"]])
 VersionNotes.Push(["BlueFisch 2.2.11", ["Nates Blade: its red bar and yellow fish are recognised when the hotbar reads it (it kept waiting for a white bar). It plays as a normal rod; your own colours are kept for other rods"]])
 VersionNotes.Push(["BlueFisch 2.2.10", ["A fight with the fish on the bar 95% or more that ends normally but whose catch pop-up could not be read now counts as a catch (it was taken back, and sent as a lost fight); the community stats showed every one of those was really caught"
 	, "Fish list: Gravy Boat, Flying Turkey and Hiker Turkey (read again and again from catch pop-ups)"]])
