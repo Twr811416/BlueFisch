@@ -1453,12 +1453,17 @@ if (BfTyping())
 	BfPassKey()
 	return
 	}
-if (ApRunning)
+; the Start/Stop key runs the selected mode and nothing else
+if (BfMode = "appraise")
 	{
-	ApRunning := false
+	gosub, ApBtn
 	return
 	}
-
+if (BfMode = "learn")
+	{
+	gosub, WlBtn
+	return
+	}
 if (MacroRunning)
 	goto ToggleMacro
 if (GuiHwnd and WinActive("ahk_id " . GuiHwnd))
@@ -1543,6 +1548,7 @@ AqBusy := false
 WhStartTick := A_TickCount
 WhLastSummary := A_TickCount
 GuiControl, 1:, StartStopDisplay, ⏹ Stop
+BfModeLabel()
 gosub, RefreshRunChip
 ; Run the loop in a timer thread so the Start/Stop key's own thread ends at once. Before,
 ; the loop lived inside the hotkey thread, and a quick stop + start left two threads on the
@@ -1557,6 +1563,16 @@ if (!MacroRunning)
 goto StartMacroFlow
 
 PreviewOrToggle:
+if (BfMode = "appraise")
+	{
+	gosub, ApBtn
+	return
+	}
+if (BfMode = "learn")
+	{
+	gosub, WlBtn
+	return
+	}
 if (MacroRunning)
 	{
 	gosub, ToggleMacro
@@ -5176,17 +5192,21 @@ return
 
 ; tray menu: the in-game card
 ApStart:
-gosub, ApCardShow
+BfModeNew := "appraise"
+gosub, BfModeSetL
 return
 
 ApCardShow:
-McShow("appraise")
+if (BfMode != "appraise")
+	{
+	BfModeNew := "appraise"
+	gosub, BfModeSetL
+	}
 return
 
 ApCardHide:
-if (ApRunning)
-	ApRunning := false
-McHide()
+BfModeNew := ""
+gosub, BfModeSetL
 return
 
 ; ---- the mode card ------------------------------------------------------------------------------
@@ -5481,18 +5501,24 @@ ApCardStatus(t) {
 
 ApSetBtn(running) {
 	global hApBtn, McMode
+	BfModeLabel()
 	if (hApBtn)
 		GuiControl, 1:, %hApBtn%, % running ? "■  STOP" : "▶  START"
 	if (McMode = "appraise")
 		McRender()
 }
 
-; the START / STOP button on the Utilities page
+; START / STOP (the card, the config's Start, the Start/Stop key, the Utilities page)
 ApBtn:
 if (ApRunning)
 	{
 	ApRunning := false
 	return
+	}
+if (BfMode != "appraise")
+	{
+	BfModeNew := "appraise"
+	gosub, BfModeSetL
 	}
 if (MacroRunning)
 	{
@@ -20375,33 +20401,75 @@ BfPnFightEnd() {
 ;   departure margin, once 3 such notes are in). With community stats on, the fight's recording
 ;   goes to the Lessons tab so the steering can be tuned from how you play.
 
+; ---- modes: Fishing (Rod / Spear / Harpoon), Auto Appraise, Watch & Learn - one at a time ------
+; The menu next to Start picks the mode; Start (and the Start/Stop key) then runs that mode and
+;   only that one. Auto Appraise never starts fishing; Watch & Learn starts its own run (casting
+;   and shaking, the fights left to you). The panel shows the selected mode.
 BfModeMenuShow:
 Menu, BfModes, Add
 Menu, BfModes, DeleteAll
-Menu, BfModes, Add, % MacroRunning ? "⏹  Stop fishing" : "▶  Start fishing", BfModeFish
-Menu, BfModes, Add
-Menu, BfModes, Add, 🔎  Start Auto Appraise, ApStart
-Menu, BfModes, Add, 👁  Start Watch && Learn, WlCardShow
+Menu, BfModes, Add, 🎣  Fishing  (Rod / Spear / Harpoon), BfModeFish
+Menu, BfModes, Add, 🔎  Auto Appraise, ApStart
+Menu, BfModes, Add, 👁  Watch && Learn, WlCardShow
+Menu, BfModes, Check, % (BfMode = "appraise") ? "🔎  Auto Appraise" : (BfMode = "learn") ? "👁  Watch && Learn" : "🎣  Fishing  (Rod / Spear / Harpoon)"
 Menu, BfModes, Show
 return
 
 BfModeFish:
-gosub, PreviewOrToggle
+BfModeNew := ""
+gosub, BfModeSetL
 return
 
-WlCardShow:
-McShow("learn")
-return
-
-WlCardHide:
-if (BfWatch and MacroRunning)
+; switching mode stops whatever the old one was running (a label, not a function: it stops the
+;   macro through ToggleMacro). Set BfModeNew first: gosub, BfModeSetL
+BfModeSetL:
+if (BfModeNew = BfMode)
+	return
+if (ApRunning)
+	ApRunning := false
+if (MacroRunning)
 	gosub, ToggleMacro
 BfWatch := false
 Menu, Tray, Uncheck, Watch and learn (you play the fights)
-McHide()
+BfMode := BfModeNew
+if (BfMode = "")
+	McHide()
+else
+	McShow(BfMode)
+BfModeLabel()
+BfModeName := (BfMode = "appraise") ? "Auto Appraise" : (BfMode = "learn") ? "Watch & Learn" : "Fishing"
+BfLog("Mode: " . BfModeName)
+BfToast(BfModeName . " mode - " . StartStopKey . " starts it", "info", 4000)
+return
+
+; the config's Start button says what it will start
+BfModeLabel() {
+	global BfMode, ApRunning, BfWatch, MacroRunning
+	if (BfMode = "appraise")
+		t := ApRunning ? "⏹ Stop" : "▶ Appraise"
+	else if (BfMode = "learn")
+		t := (BfWatch and MacroRunning) ? "⏹ Stop" : "▶ Watch"
+	else
+		t := MacroRunning ? "⏹ Stop" : "▶ Start"
+	GuiControl, 1:, StartStopDisplay, %t%
+}
+
+WlCardShow:
+BfModeNew := "learn"
+gosub, BfModeSetL
+return
+
+WlCardHide:
+BfModeNew := ""
+gosub, BfModeSetL
 return
 
 WlBtn:
+if (BfMode != "learn")
+	{
+	BfModeNew := "learn"
+	gosub, BfModeSetL
+	}
 if (BfWatch and MacroRunning)
 	{
 	gosub, ToggleMacro
@@ -20433,6 +20501,7 @@ return
 
 WlCardState(last := "") {
 	global McMode, McLast, McStat, BfWatch
+	BfModeLabel()
 	if (McMode != "learn")
 		return
 	if (last != "")
@@ -20442,6 +20511,11 @@ WlCardState(last := "") {
 }
 
 BfWatchToggle:
+BfModeNew := (BfMode = "learn") ? "" : "learn"
+gosub, BfModeSetL
+return
+
+BfWatchToggleOld:
 BfWatch := !BfWatch
 Menu, Tray, % BfWatch ? "Check" : "Uncheck", Watch and learn (you play the fights)
 if (BfWatch)
@@ -26850,6 +26924,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.3.4", ["Modes: Fishing, Auto Appraise and Watch & Learn are separate - the menu next to Start picks one, and Start and the Start/Stop key then run that mode only. In Auto Appraise fishing never starts; in Watch & Learn the key starts its own run (cast and shake, you play the fights). The Start button says what it starts; x on the card goes back to Fishing"]])
 VersionNotes.Push(["BlueFisch 2.3.3", ["The Auto Appraise / Watch & Learn card takes the panel's place while it is open (one card, not two) and shows only over Roblox, not over other apps; while watching, it shows what the rod cycle is doing. x closes it and the panel comes back"]])
 VersionNotes.Push(["BlueFisch 2.3.2", ["Auto Appraise and Watch & Learn now have one card drawn like the BlueFisch panel (its theme, fonts and rounded card) with their own accent - purple and green - a big START / STOP button and clickable fields; clicking it never takes the focus from Roblox, and it can be dragged anywhere"]])
 VersionNotes.Push(["BlueFisch 2.3.1", ["The Start button has a ▾ next to it with the other modes: Start Auto Appraise and Start Watch & Learn - no more digging in the tray"
