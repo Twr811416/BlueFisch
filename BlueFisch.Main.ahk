@@ -3339,6 +3339,10 @@ MgInPlay := false
 BfLog("Rod minigame over (" . (MgOverWhy = "" ? "bar gone" : MgOverWhy) . ")")
 BfRecEnd(MgOverWhy)
 BfTelFightSum(MgOverWhy, BfTelFN, BfTelFIn)
+; for the pop-up check that follows: how well this fight went
+BfLastOn := (BfTelFN >= 40) ? BfTelFIn * 100 / BfTelFN : -1
+BfLastSecs := BfFightT ? (A_TickCount - BfFightT) / 1000 : 0
+BfLastWhy := MgOverWhy
 BfTuneFinish(MgOverWhy)
 BfTelFight(MgOverWhy, BfTelFN, BfTelFIn)
 BfTelFN := 0, BfTelFIn := 0
@@ -9286,6 +9290,19 @@ BfCatchFinish() {
 ; takes back a catch that turned out not to be one; 6 in a row stops the macro
 BfUncount(pc) {
 	global BfCatchCards, BfSessT, PnlCatchT, WhCatches, KbCatches, BfTel, BfNoCatchRun, MacroRunning
+	global BfLastOn, BfLastSecs, BfLastWhy
+	; the community stats showed every "no catch" fight with the fish 100% on the bar for 5-8 s
+	;   and a normal end: those were caught, only their pop-up was not read. A fight like that
+	;   stays counted (just without a name); only a real miss is taken back.
+	;   Still counted towards the 6-in-a-row stop, which is there for a macro fishing nothing.
+	if (BfLastOn >= 95 and BfLastSecs >= 3 and (BfLastWhy = "" or BfLastWhy = "uigone" or BfLastWhy = "bargone")
+		and BfNoCatchRun < 5)
+		{
+		BfTelIssue("popup_missed")
+		BfNoCatchRun := BfNoCatchRun + 1
+		BfLog("No catch pop-up read, but the fish was on the bar " . Round(BfLastOn) . "% of a " . Round(BfLastSecs) . " s fight - counted as caught")
+		return
+		}
 	for i, c in BfCatchCards
 		if (c = pc)
 			{
@@ -26211,6 +26228,8 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.2.10", ["A fight with the fish on the bar 95% or more that ends normally but whose catch pop-up could not be read now counts as a catch (it was taken back, and sent as a lost fight); the community stats showed every one of those was really caught"
+	, "Fish list: Gravy Boat, Flying Turkey and Hiker Turkey (read again and again from catch pop-ups)"]])
 VersionNotes.Push(["BlueFisch 2.2.9", ["General > Help improve BlueFisch: new opt-in ""Also send the log when something goes wrong"". With F12, a stuck reset, a rod it can't read, a lost fight or an appraiser stop, the last 150 log lines go with the report (name tags and other players' names taken out; 8 a session at most), so problems can be fixed without sending files"]])
 VersionNotes.Push(["BlueFisch 2.2.8", ["Auto appraise gets to ""Yes!"" faster: while the Appraiser is still typing, it clicks his line to skip it, then reads the options straight away"
 	, "Auto appraise: a remembered ""appraise it again"" click that only skipped his typing is tried again at once instead of reading the whole dialogue; shorter waits after a remembered click"]])
