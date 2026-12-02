@@ -36,6 +36,8 @@ const HEAD = {
     'Stopping', 'On fish %', 'Caught', 'Ended', 'Seconds', 'Notes landed', 'Notes caught'],
   Crashes: ['Received', 'Install ID', 'Nickname', 'Version', 'Type', 'Message', 'Where', 'Line', 'Method', 'Rod',
     'Special rod', 'Control', 'Windows', 'AHK', 'End of log'],
+  Lessons: ['Received', 'Install ID', 'Nickname', 'Version', 'Rod', 'Enchantments', 'Mode', 'Control', 'On fish %',
+    'Notes landed', 'Notes caught', 'Recording'],
   Reports: ['Received', 'Install ID', 'Nickname', 'Version', 'Why', 'Method', 'Rod', 'Special rod', 'Log'],
   'Community tuning': ['Type', 'Rod', 'Enchantments', 'Control', 'Bar width %', 'Kp', 'Kd', 'Stopping', 'Fights',
     'Players', 'Best fights: on fish %', 'All fights: on fish %', 'Updated']
@@ -47,7 +49,7 @@ function doPost(e) {
     const raw = (e && e.postData && e.postData.contents) || '';
     if (!raw || raw.length > MAX_FIGHT_BYTES) return reply('rejected');
     const d = JSON.parse(raw);
-    if (d && d.kind !== 'fight' && d.kind !== 'log' && raw.length > MAX_BYTES) return reply('rejected');
+    if (d && d.kind !== 'fight' && d.kind !== 'log' && d.kind !== 'lesson' && raw.length > MAX_BYTES) return reply('rejected');
     if (!d || !/^[0-9a-f]{16}$/.test(d.id || '')) return reply('rejected');
     const cache = CacheService.getScriptCache();
     const key = 'n' + d.id;
@@ -60,6 +62,7 @@ function doPost(e) {
       if (d.kind === 'fight') storeFight(d);
       else if (d.kind === 'crash') storeCrash(d);
       else if (d.kind === 'log') storeLog(d);
+      else if (d.kind === 'lesson') storeLesson(d);
       else store(d);
     } finally { lock.releaseLock(); }
     return reply('ok');
@@ -180,6 +183,14 @@ function dump(q) {
   const cell = v => (v instanceof Date ? Utilities.formatDate(v, 'UTC', "yyyy-MM-dd'T'HH:mm:ss'Z'") : String(v))
     .replace(/\t/g, ' ').replace(/\n/g, '\\n');
   return [HEAD[q.tab].join('\t')].concat(rows.map(r => r.map(cell).join('\t'))).join('\n');
+}
+
+// a fight the player played with Watch and learn on (its recording kept in the cell, 45 KB at most)
+function storeLesson(d) {
+  const csv = String(d.csv || '').replace(/^\uFEFF/, '').slice(0, 45000);
+  if (!/^ms,/.test(csv)) return;
+  add('Lessons', [[new Date(), d.id, str(d.nick, 24), str(d.v, 16), str(d.rod, 40), str(d.ench, 40), str(d.mode, 24),
+    str(d.control, 12), num(d.on), num(d.nl), num(d.nc), csv]]);
 }
 
 function storeCrash(d) {

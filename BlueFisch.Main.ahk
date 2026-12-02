@@ -510,6 +510,7 @@ Menu, Tray, Add, Catch alerts, AlOpen
 Menu, Tray, Add, Reset learned tuning, BfTuneReset
 Menu, Tray, Add, Use community tuning for this rod, BfCommUseNow
 Menu, Tray, Add, Auto appraise..., ApStart
+Menu, Tray, Add, Watch and learn (you play the fights), BfWatchToggle
 Menu, Tray, Add, Test background mode, BgTest
 Menu, Tray, Click, 1
 
@@ -2169,7 +2170,10 @@ MgRealSeenT := A_TickCount
 BfFightT := A_TickCount
 BfFishColClean()
 BfPnW := 0, BfPnT := 0, BfPnV := 0, BfPnBadN := 0, PnFlashAt := 0, BfPnBadAt := 0, BfPnVL := 0, BfPnVR := 0, BfPnAltT := 0
-BfPnLand := 0, BfPnCatch := 0, BfPnPend := [], BfPnPrev := [], BfPnFlashSeen := 0
+BfPnLand := 0, BfPnCatch := 0, BfPnPend := [], BfPnPrev := [], BfPnFlashSeen := 0, BfPnCovT := 0, BfPnCovX := -999
+BfWatchN := 0, BfWatchIn := 0
+if (!IsObject(BfPnSpares))
+	BfPnSpares := []
 BfRecStart()
 HudBel := "", BelSplit := 0
 BfTuneStart()
@@ -2466,7 +2470,7 @@ if (SpecialRod = "Tranquility")
 	goto BarMinigame2
 	}
 
-if (SpecialRod = "Bellona's Waraxe")
+if (SpecialRod = "Bellona's Waraxe" and !BfWatch)
 	{
 	BelRes := BellonaScan()
 	if (BelRes = 2)
@@ -2516,7 +2520,7 @@ if (!FoundBar and !LineSeen and SpecialRod != "Remembrance" and SpecialRod != "M
 ;   the fight only counts as over when the track has gone, or after 8 s of sweeping.
 if (FoundBar)
 	ThalSweepT := 0
-else if (((BfThal or BfNate) ? ThalTrackOK : (SpecialRod = "None" and UiEdgeOn and TrackEdgesVisible()))
+else if (!BfWatch and ((BfThal or BfNate) ? ThalTrackOK : (SpecialRod = "None" and UiEdgeOn and TrackEdgesVisible()))
 	and (!ThalSweepT or A_TickCount - ThalSweepT < 8000))
 	{
 	if (!ThalSweepT)
@@ -2545,7 +2549,7 @@ if (!FoundBar and !LineSeen)
 	{
 	NoiseFoundStreak := 0
 	MinigameLost++
-	if (MinigameLost = 1)
+	if (MinigameLost = 1 and !BfWatch)
 		{
 		if (UiState != 2)
 			gosub, CastChargeCheck
@@ -2701,6 +2705,13 @@ else if (SpecialRod = "Pinions Aria" and NoteBias >= 100 and NoteHoldX >= 0)
 	}
 if (SpecialRod != "Pinions Aria")
 	BfRecFrame(BfRecFish, NoteAt, FishX, TargetIsNote)
+; Watch and learn: you play the fight - everything above (bar, fish, notes, the recording with
+;   your mouse button) happens as usual, nothing below (the steering) does
+if (BfWatch)
+	{
+	BfWatchFrame(FishX)
+	goto BarMinigame2
+	}
 if (DarkFlashing)
 	{
 	DarkAcc := DarkAcc + DutyAvg
@@ -3341,6 +3352,8 @@ MgInPlay := false
 BfLog("Rod minigame over (" . (MgOverWhy = "" ? "bar gone" : MgOverWhy) . ")")
 if (SpecialRod = "Pinions Aria")
 	BfPnFightEnd()
+if (BfWatch)
+	BfWatchFightEnd()
 BfRecEnd(MgOverWhy)
 BfTelFightSum(MgOverWhy, BfTelFN, BfTelFIn)
 ; for the pop-up check that follows: how well this fight went
@@ -4776,7 +4789,7 @@ BfRecBel() {
 
 BfRecFrame(fish, note, target, onNote) {
 	global BfRec, BfRecT0, BfRecLast, BfRecWhy, RunLeft, RunWidth, NoteLockY, NoteH, NoteNextX, NoteAllN
-	global PnWhy, PnProg, PnRes, PrecisionDown
+	global PnWhy, PnProg, PnRes, PrecisionDown, BfWatch
 	if (BfRec = "")
 		return
 	t := A_TickCount - BfRecT0
@@ -4789,7 +4802,8 @@ BfRecFrame(fish, note, target, onNote) {
 	BfRecLast := t, BfRecWhy := PnWhy
 	BfRec .= t . "," . Round(RunLeft + RunWidth / 2) . "," . Round(RunWidth) . "," . Round(fish) . "," . Round(note)
 		. "," . Round(NoteLockY) . "," . Round(NoteH) . "," . Round(NoteNextX) . "," . NoteAllN . "," . Round(target)
-		. "," . (onNote ? 1 : 0) . "," . StrReplace(PnWhy, ",", ";") . "," . (PnProg >= 0 ? Round(PnProg * 100) : "") . "," . (PnRes ? 1 : 0) . "," . (PrecisionDown ? 1 : 0) . "`r`n"
+		. "," . (onNote ? 1 : 0) . "," . StrReplace(PnWhy, ",", ";") . "," . (PnProg >= 0 ? Round(PnProg * 100) : "") . "," . (PnRes ? 1 : 0)
+		. "," . ((BfWatch ? GetKeyState("LButton", "P") : PrecisionDown) ? 1 : 0) . "`r`n"
 }
 
 BfRecEnd(why) {
@@ -9636,7 +9650,10 @@ BfTelRod() {
 ;   the fish was inside the bar. ok turns 0 when no catch pop-up follows.
 BfTelFightSum(why, n, inside) {
 	global BfTel, BfTelOn, BfRodName, BfRodEnch, SpecialRod, ControlMode, Kp, Kd, StoppingDistanceMultiplier
-	global WhiteBarSize, FishBarLeft, FishBarRight, BfFightT, BfPnLand, BfPnCatch
+	global WhiteBarSize, FishBarLeft, FishBarRight, BfFightT, BfPnLand, BfPnCatch, BfWatch
+	; a fight you played is a lesson, not a result of BlueFisch's steering values
+	if (BfWatch)
+		return
 	if (BfTelOn != 1 or !IsObject(BfTel) or n < 40 or ControlMode = "Manual" or BfTel.fl.MaxIndex() >= 120)
 		return
 	span := FishBarRight - FishBarLeft
@@ -10159,14 +10176,14 @@ BfTuneStart() {
 ;   else try - step; if both lose, shrink that step (x0.6) and move on to the next value.
 BfTuneFinish(why) {
 	global BfTuneActive, BfTuneKeyNow, BfTrkN, BfTrkIn, DataDir, Kp, Kd, StoppingDistanceMultiplier
-	global BfProfKp, BfProfKd, BfProfSd, SpecialRod, BfPnLand, BfPnCatch
+	global BfProfKp, BfProfKd, BfProfSd, SpecialRod, BfPnLand, BfPnCatch, BfWatch
 	static names := ["Kp", "Kd", "Sd"], d0 := [0.05, 0.05, 0.3], dMin := [0.01, 0.01, 0.05], dMax := [0.2, 0.2, 1.0]
 	static lo := [0.15, 0.05, 1.0], hi := [1.2, 1.0, 6.0]
 	if (!BfTuneActive)
 		return
 	BfTuneActive := false
 	Kp := BfProfKp, Kd := BfProfKd, StoppingDistanceMultiplier := BfProfSd
-	if (BfTrkN < 60 or why = "forcereset" or why = "stopped")
+	if (BfTrkN < 60 or why = "forcereset" or why = "stopped" or BfWatch)
 		return
 	score := BfTrkIn / BfTrkN
 	; Pinions Aria: catching the notes is what counts (70 %), staying on the fish the rest
@@ -20018,6 +20035,7 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 BfPnNotes() {
 	global NoteFresh, NoteAllN, NoteAllX, NoteAllY, NoteH, PnFlashAt, PnWhy, QpcFreq
 	global BfPnLand, BfPnCatch, BfPnPend, BfPnPrev, BfPnFlashSeen, BfPnMargin
+	global BfWatch, BfPnCovX, BfPnCovT, BfPnSpares, NoteOriginX, RunLeft, RunWidth
 	DllCall("QueryPerformanceCounter", "Int64*", now)
 	if (!IsObject(BfPnPend))
 		BfPnPend := [], BfPnPrev := []
@@ -20026,6 +20044,22 @@ BfPnNotes() {
 		cur := []
 		Loop, % NoteAllN
 			cur.Push([NoteAllX[A_Index], NoteAllY[A_Index]])
+		; watching: when the bar first got under the lowest note (how early the player gets there)
+		if (BfWatch and RunWidth > 0)
+			{
+			lo := 0
+			for j, c in cur
+				if (!lo or c[2] > cur[lo][2])
+					lo := j
+			if (lo)
+				{
+				nx := NoteOriginX + cur[lo][1]
+				if (Abs(nx - BfPnCovX) > 55)
+					BfPnCovX := nx, BfPnCovT := 0
+				if (!BfPnCovT and Abs(nx - (RunLeft + RunWidth / 2)) <= RunWidth / 2)
+					BfPnCovT := now
+				}
+			}
 		for i, pv in BfPnPrev
 			{
 			if (pv[2] < NoteH * 0.82)
@@ -20035,7 +20069,11 @@ BfPnNotes() {
 				if (Abs(c[1] - pv[1]) <= 55 and c[2] >= pv[2] - 12)
 					still := true
 			if (!still)
-				BfPnPend.Push({t: now, going: (InStr(PnWhy, "go ") = 1 or InStr(PnWhy, "resonance: note"))})
+				{
+				BfPnPend.Push({t: now, going: (InStr(PnWhy, "go ") = 1 or InStr(PnWhy, "resonance: note"))
+					, spare: (BfWatch and BfPnCovT and Abs(NoteOriginX + pv[1] - BfPnCovX) <= 55) ? (now - BfPnCovT) / QpcFreq : -1})
+				BfPnCovT := 0, BfPnCovX := -999
+				}
 			}
 		BfPnPrev := cur
 		}
@@ -20043,17 +20081,23 @@ BfPnNotes() {
 		{
 		BfPnFlashSeen := PnFlashAt
 		BfPnCatch++
-		if (BfPnPend.MaxIndex())
-			BfPnPend.RemoveAt(1)
+		e := BfPnPend.MaxIndex() ? BfPnPend.RemoveAt(1) : ""
 		BfPnLand++
-		BfPnMarginLearn(-0.004)
+		if (BfWatch)
+			{
+			; your caught note: how long before it landed the bar was under it
+			if (IsObject(e) and e.spare >= 0 and e.spare < 2)
+				BfPnSpares.Push(e.spare)
+			}
+		else
+			BfPnMarginLearn(-0.004)
 		}
 	while (BfPnPend.MaxIndex() and (now - BfPnPend[1].t) > 0.7 * QpcFreq)
 		{
 		e := BfPnPend.RemoveAt(1)
 		BfPnLand++
 		BfLog("Pinions: note lost" . (e.going ? " (the bar was going for it)" : ""))
-		if (e.going)
+		if (e.going and !BfWatch)
 			BfPnMarginLearn(0.03)
 		}
 }
@@ -20084,6 +20128,76 @@ BfPnFightEnd() {
 	if (BfPnLand > 0)
 		BfLog("Pinions: notes caught " . BfPnCatch . " of " . BfPnLand . " (" . (BfPnLand - BfPnCatch) . " lost), departure margin " . BfPnMarginGet() . " s")
 	IniWrite, % BfPnMarginGet(), %DataDir%\Tuning.ini, pinions, Margin
+}
+
+; ---- Watch and learn ---------------------------------------------------------------------------
+; tray menu > Watch and learn: fishing goes on as usual (cast, shake, catch reading) but the fight
+;   is yours. Each fight is a lesson: your time on the fish against BlueFisch's own on that rod,
+;   and on Pinions Aria how early you get under the notes you catch (that becomes BlueFisch's
+;   departure margin, once 3 such notes are in). With community stats on, the fight's recording
+;   goes to the Lessons tab so the steering can be tuned from how you play.
+
+BfWatchToggle:
+BfWatch := !BfWatch
+Menu, Tray, % BfWatch ? "Check" : "Uncheck", Watch and learn (you play the fights)
+if (BfWatch)
+	{
+	send {lbutton up}
+	PrecisionDown := false
+	BfToast("Watch and learn: you play the fights, BlueFisch watches and learns", "info", 6000)
+	}
+else
+	BfToast("Watch and learn off - BlueFisch steers again", "info", 4000)
+BfLog("Watch and learn " . (BfWatch ? "on" : "off"))
+PnlKick()
+return
+
+; one frame of your fight: time on the fish (the same measure as BlueFisch's own)
+BfWatchFrame(fishX) {
+	global BfWatchN, BfWatchIn, RunLeft, RunWidth, BfTelFN, BfTelFIn
+	if (BfWatchN = 0)
+		Tip(7, "Current Task: Watching you play")
+	if (fishX < 0 or RunWidth <= 8)
+		return
+	BfWatchN++, BfTelFN++
+	if (Abs(fishX - (RunLeft + RunWidth / 2)) <= RunWidth / 2)
+		BfWatchIn++, BfTelFIn++
+}
+
+BfWatchFightEnd() {
+	global BfWatchN, BfWatchIn, BfRodName, BfRodEnch, DataDir, SpecialRod, BfPnLand, BfPnCatch, BfPnSpares, BfPnMargin
+	global BfTelOn, BfTelUrl, BfTelId, BfTelNick, BfVer, BfRec, ControlMode
+	if (BfWatchN < 40)
+		return
+	you := Round(BfWatchIn * 100 / BfWatchN, 1)
+	k := "rod_" . BfKey(BfRodName != "" ? BfRodName : "unknown")
+	IniRead, hist, %DataDir%\Tuning.ini, %k%, Hist, %A_Space%
+	mine := ""
+	if (hist != "")
+		{
+		s := 0, n := 0
+		for i, v in StrSplit(hist, ",")
+			s += v, n++
+		mine := n ? Round(s / n, 1) : ""
+		}
+	msg := "Watched: you kept the fish on the bar " . you . "%" . (mine != "" ? " (BlueFisch's own average on this rod: " . mine . "%)" : "")
+	if (SpecialRod = "Pinions Aria" and BfPnLand > 0)
+		msg .= ", notes " . BfPnCatch . " of " . BfPnLand
+	; Pinions: take your timing as the departure margin (the median of your caught notes' lead,
+	;   less the 0.10 s the planner already allows for reacting)
+	if (SpecialRod = "Pinions Aria" and IsObject(BfPnSpares) and BfPnSpares.MaxIndex() >= 3)
+		{
+		m := MedianOf(BfPnSpares)
+		BfPnMargin := Round(Max(0.08, Min(0.30, m - 0.10)), 3)
+		IniWrite, %BfPnMargin%, %DataDir%\Tuning.ini, pinions, Margin
+		msg .= " - you get under a note " . Round(m, 2) . " s before it lands; departure margin now " . BfPnMargin . " s"
+		}
+	BfLog(msg)
+	BfToast(msg, "ok", 6000)
+	; the lesson for the stats sheet (the recording as it is now, at most 45 KB)
+	if (BfTelOn = 1 and BfTelUrl != "" and BfRec != "")
+		BfTelPost(BfJson({kind: "lesson", v: BfVer, id: BfTelId, nick: BfTelNick, rod: BfRodName, ench: BfRodEnch, mode: SpecialRod
+			, control: ControlMode, on: you, nl: BfPnLand, nc: BfPnCatch, csv: SubStr(BfRec, 1, 45000)}))
 }
 
 PinProgress() {
@@ -26424,6 +26538,9 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.3.0", ["Watch and learn (tray menu): BlueFisch casts, shakes and reads catches as usual, but you play the fights while it records everything - the bar, the fish, the notes and your mouse button"
+	, "After each watched fight: your time on the fish next to BlueFisch's own average on that rod; on Pinions Aria, how early you get under the notes you catch becomes its departure margin"
+	, "With community stats on, each watched fight goes to the stats sheet as a lesson to tune the steering from"]])
 VersionNotes.Push(["BlueFisch 2.2.16", ["Pinions Aria: every note that lands is counted as caught (the progress flash) or lost; each fight logs ""notes caught X of Y"" and sends it with the community stats"
 	, "Pinions Aria: the self-tune now judges a fight 70 % on notes caught (30 % on staying on the fish), so it tunes towards catching every note"
 	, "Pinions Aria: the bar leaves for a note earlier after it loses one it was going for (+0.03 s each, up to 0.30 s) and a little later while it keeps catching them; kept between runs"]])
