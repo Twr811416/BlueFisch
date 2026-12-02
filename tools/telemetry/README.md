@@ -21,6 +21,11 @@ it ended, seconds. These go to the **Fights** tab and feed the community tuning 
 Plus crash reports: a script error, or a run that did not close normally, sends the error and the
 last 40-60 log lines to the **Crashes** tab.
 
+Plus, only for players who also tick **Also send the log when something goes wrong**: with F12, a
+stuck reset, a rod it can't read, a lost fight or an auto-appraiser stop, the last 150 log lines
+(name tags and other players' names in catch messages taken out; at most 8 a session) go to the
+**Reports** tab.
+
 Plus the recording of a lost fight (bar, fish and note positions; at most 5 a session), saved in a "BlueFisch fights" folder in your Drive and linked from the **Lost fights** tab.
 
 No Roblox name, screenshots, files, chat or IP address. Each player can see the last report in
@@ -67,3 +72,13 @@ and Random Rod's rerolls change the bar too.
    for - it now also needs to run on a timer).
 3. **Deploy > Manage deployments**, the pencil on your web app, **Version: New version**, **Deploy**.
    The URL stays the same, so `telemetry.txt` does not change.
+
+## Reading the sheet from outside (for whoever fixes BlueFisch)
+
+`setup()` makes a read key and writes it, with a ready link, on the **Access** tab. With it:
+
+- `…/exec?q=dump&key=KEY` lists every tab with its row count;
+- `…/exec?q=dump&key=KEY&tab=Reports&n=5` gives the newest 5 rows of a tab (at most 500), tab separated.
+
+Without the key it answers `no`. To change the key: **Project Settings > Script properties**,
+delete `readKey`, run **setup** again.

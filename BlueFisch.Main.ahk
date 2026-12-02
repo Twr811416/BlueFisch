@@ -4214,6 +4214,7 @@ FormatTime, BfRepStamp, , yyyy-MM-dd_HH-mm-ss
 BfRepDir := DataDir . "\Reports\" . BfRepStamp
 FileCreateDir, %BfRepDir%
 BfLog("Problem report saved")
+BfTelLog("F12 report")
 BfShotOk := BfSaveScreenshot(BfRepDir . "\screenshot.png")
 BfRepF := FileOpen(BfRepDir . "\log.txt", "w", "UTF-8")
 if (IsObject(BfRepF))
@@ -4870,6 +4871,7 @@ if (BfWatchKicks >= 3 and (!WhLastCatchTick or A_TickCount - WhLastCatchTick > B
 	return
 	}
 BfTelIssue("stuck_reset")
+BfTelLog("stuck reset")
 BfToast("Stuck for " . BfWatchSec . " s - resetting", "warn")
 send {lbutton up}
 send {rbutton up}
@@ -5428,7 +5430,10 @@ ApCardStatus("Stopped: " . (ApWhy != "" ? ApWhy : "by you"))
 Tip(7, "")
 BfLog("Auto appraise stopped: " . (ApWhy != "" ? ApWhy : "by the player"))
 if (ApWhy != "" and !InStr(ApWhy, "got "))
+	{
 	BfToast("Auto appraise stopped: " . ApWhy, "warn", 7000)
+	BfTelLog("auto appraise: " . ApWhy)
+	}
 return
 
 ; the option to click next: [x, y] in the client, kind = again / yes / appraise / money (not
@@ -5626,13 +5631,35 @@ BfLog("Community tuning put on " . BfTuneLastKey . ": " . BfCommFrom . " (Kp " .
 BfToast("Using " . BfCommFrom . " from the next fight", "ok", 5000)
 return
 
+; names out of a log: Roblox name tags ("816 (@boogoo816)") and other players in catch messages
+;   ("17ili has caught an Orca!")
+BfScrub(t) {
+	t := RegExReplace(t, "\S*\s*\(@[\w.]+\)", "(name)")
+	t := RegExReplace(t, "@[\w.]{2,}", "@name")
+	t := RegExReplace(t, "\b[\w.]{2,}(?= has caught\b)", "someone")
+	return t
+}
+
+; the end of the log with a problem (only with "also send the log" ticked; 8 a session at most)
+BfTelLog(why) {
+	global BfTelOn, BfTelLogOn, BfTelUrl, BfTelId, BfTelNick, BfVer, FishingMethod, BfRodName, BfRodEnch, SpecialRod, BfTelLogN
+	if (BfTelOn != 1 or BfTelLogOn != 1 or BfTelUrl = "" or BfTelLogN >= 8)
+		return
+	BfTelLogN := (BfTelLogN + 0) + 1
+	d := {kind: "log", v: BfVer, id: BfTelId, nick: BfTelNick, why: why, method: FishingMethod
+		, rod: Trim(BfRodEnch . " " . BfRodName), special: SpecialRod
+		, log: SubStr(BfScrub(BfReportHeader() . "`n" . BfTail(BfLogText(), 150)), -29999)}
+	BfTelPost(BfJson(d))
+	BfLog("Community stats: log sent (" . why . ")")
+}
+
 BfTelCrash(type, msg, what, ln, logTail) {
 	global BfTelOn, BfTelUrl, BfTelId, BfTelNick, BfVer, SpecialRod, ControlMode, FishingMethod, BfRodName
 	if (BfTelOn != 1 or BfTelUrl = "")
 		return
 	d := {kind: "crash", v: BfVer, id: BfTelId, nick: BfTelNick, type: type, msg: SubStr(msg, 1, 300), what: SubStr(what, 1, 60)
 		, line: ln, method: FishingMethod, rod: BfRodName, special: SpecialRod, control: ControlMode
-		, os: A_OSVersion, ahk: A_AhkVersion, log: SubStr(logTail, -15999)}
+		, os: A_OSVersion, ahk: A_AhkVersion, log: SubStr(BfScrub(logTail), -15999)}
 	BfTelPost(BfJson(d))
 	BfLog("Community stats: crash report sent (" . type . ")")
 }
@@ -7965,7 +7992,10 @@ if (BfRodNeedDetect)
 			if (BfRodMiss <= 3)
 				BfRodNeedDetect := true
 			else
+				{
 				BfTelIssue("rod_not_read")
+				BfTelLog("rod not read")
+				}
 			}
 		else
 			BfRodMiss := 0
@@ -9269,6 +9299,7 @@ BfUncount(pc) {
 	if (IsObject(BfTel) and BfTel.caught.Rod > 0)
 		BfTel.caught.Rod -= 1
 	BfTelIssue("no_catch")
+	BfTelLog("no catch / lost fight")
 	if (BfTel.fl.MaxIndex())
 		BfTel.fl[BfTel.fl.MaxIndex()].ok := 0
 	BfTelSendFight()
@@ -9415,7 +9446,7 @@ BfReadable(c) {
 ;   No Roblox name, screenshots, files or chat; a random install ID stands in for the player.
 ;   The last report is kept in Documents\BlueFisch\Logs\telemetry-last.json to look at.
 BfTelInit() {
-	global BfTelUrl, BfTelOn, BfTelId, BfTelNick, SettingsFile
+	global BfTelUrl, BfTelOn, BfTelId, BfTelNick, SettingsFile, BfTelLogOn
 	BfTelUrl := ""
 	Loop, Read, %A_ScriptDir%\telemetry.txt
 		{
@@ -9441,6 +9472,7 @@ BfTelInit() {
 		IniWrite, %BfTelId%, %SettingsFile%, GUI, InstallId
 		}
 	IniRead, BfTelNick, %SettingsFile%, GUI, StatsNickname, %A_Space%
+	IniRead, BfTelLogOn, %SettingsFile%, GUI, ShareLog, 0
 	BfTelNick := BfTelCleanNick(BfTelNick)
 	BfTelReset()
 }
@@ -9559,8 +9591,8 @@ BfTelSendFight() {
 }
 
 BfTelStart() {
-	global BfTelSess, BfTelFightN, BfTelEarlyN, BfTelFirstSent
-	BfTelFightN := 0, BfTelFirstSent := false
+	global BfTelSess, BfTelFightN, BfTelEarlyN, BfTelFirstSent, BfTelLogN
+	BfTelFightN := 0, BfTelFirstSent := false, BfTelLogN := 0
 	BfTelSess := ""
 	Loop, 8
 		{
@@ -9796,6 +9828,9 @@ return
 BfTelChanged:
 GuiControlGet, BfTelChkV, 1:, BfTelChk
 GuiControlGet, BfTelNickV, 1:, BfTelNickIn
+GuiControlGet, BfTelLogV, 1:, BfTelLogChk
+BfTelLogOn := BfTelLogV ? 1 : 0
+IniWrite, %BfTelLogOn%, %SettingsFile%, GUI, ShareLog
 BfTelOn := BfTelChkV ? 1 : 0
 BfTelNick := BfTelCleanNick(BfTelNickV)
 IniWrite, %BfTelOn%, %SettingsFile%, GUI, ShareStats
@@ -23761,7 +23796,7 @@ Gui, Font, s8 Norm c%ColorMuted%, Segoe UI
 Gui, Add, Text, x%CX% y1014 w%TXW% h20 HwndhL, Catches are logged to Documents\BlueFisch\Logs\catches.csv
 GeneralCtrls.Push(hL)
 
-hC := AddPanel(CARDX, 1052, CARDW, 116)
+hC := AddPanel(CARDX, 1052, CARDW, 142)
 GeneralCtrls.Push(hC)
 Gui, Font, s8 Bold c%ColorMuted%, Segoe UI
 Gui, Add, Text, x%CX% y1062 w%TXW% h16 HwndhL, HELP IMPROVE BLUEFISCH
@@ -23784,7 +23819,11 @@ Gui, Add, Text, x%CX% y1136 w170 h24 Center +0x100 +0x200 gBfTelShow HwndhC, ðŸ”
 GeneralCtrls.Push(hC)
 SpecialBrushes[hC] := {brush: hBrushBorder, text: ColorAccentBGR}
 RoundCtrl(hC, 170, 24, 7)
-Gui, Font, s9 Norm c%ColorMuted%, Segoe UI
+Gui, Font, s9 Norm c%ColorText%, Segoe UI
+tlLogChk := (BfTelLogOn = 1) ? "Checked" : ""
+Gui, Add, CheckBox, x%CX% y1166 w520 h20 c%ColorText% vBfTelLogChk %tlLogChk% %tlDis% gBfTelChanged HwndhBfTelLogChk, Also send the log when something goes wrong (to fix it faster)
+GeneralCtrls.Push(hBfTelLogChk)
+IconTips[hBfTelLogChk] := "With a problem - F12, a stuck reset, a rod it can't read, a lost fight, an appraiser stop -`nthe last 150 lines of BlueFisch's log go with the report, so the problem can be found without`nyou sending files. Name tags (@names) and other players' names in catch messages are taken out.`nAt most 8 a session. Needs the box above."
 Gui, Font, s9 Norm c%ColorMuted%, Segoe UI
 return
 
@@ -26172,6 +26211,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.2.9", ["General > Help improve BlueFisch: new opt-in ""Also send the log when something goes wrong"". With F12, a stuck reset, a rod it can't read, a lost fight or an appraiser stop, the last 150 log lines go with the report (name tags and other players' names taken out; 8 a session at most), so problems can be fixed without sending files"]])
 VersionNotes.Push(["BlueFisch 2.2.8", ["Auto appraise gets to ""Yes!"" faster: while the Appraiser is still typing, it clicks his line to skip it, then reads the options straight away"
 	, "Auto appraise: a remembered ""appraise it again"" click that only skipped his typing is tried again at once instead of reading the whole dialogue; shorter waits after a remembered click"]])
 VersionNotes.Push(["BlueFisch 2.2.7", ["Auto appraise: the backup nameplate check only reads your own fish (the one in the middle of the screen), not another player's beside you; a ""yes"" chat bubble is never taken for the Yes option"]])

@@ -36,6 +36,7 @@ const HEAD = {
     'Stopping', 'On fish %', 'Caught', 'Ended', 'Seconds'],
   Crashes: ['Received', 'Install ID', 'Nickname', 'Version', 'Type', 'Message', 'Where', 'Line', 'Method', 'Rod',
     'Special rod', 'Control', 'Windows', 'AHK', 'End of log'],
+  Reports: ['Received', 'Install ID', 'Nickname', 'Version', 'Why', 'Method', 'Rod', 'Special rod', 'Log'],
   'Community tuning': ['Type', 'Rod', 'Enchantments', 'Control', 'Bar width %', 'Kp', 'Kd', 'Stopping', 'Fights',
     'Players', 'Best fights: on fish %', 'All fights: on fish %', 'Updated']
 };
@@ -46,7 +47,7 @@ function doPost(e) {
     const raw = (e && e.postData && e.postData.contents) || '';
     if (!raw || raw.length > MAX_FIGHT_BYTES) return reply('rejected');
     const d = JSON.parse(raw);
-    if (d && d.kind !== 'fight' && raw.length > MAX_BYTES) return reply('rejected');
+    if (d && d.kind !== 'fight' && d.kind !== 'log' && raw.length > MAX_BYTES) return reply('rejected');
     if (!d || !/^[0-9a-f]{16}$/.test(d.id || '')) return reply('rejected');
     const cache = CacheService.getScriptCache();
     const key = 'n' + d.id;
@@ -58,6 +59,7 @@ function doPost(e) {
     try {
       if (d.kind === 'fight') storeFight(d);
       else if (d.kind === 'crash') storeCrash(d);
+      else if (d.kind === 'log') storeLog(d);
       else store(d);
     } finally { lock.releaseLock(); }
     return reply('ok');
@@ -67,7 +69,9 @@ function doPost(e) {
 }
 
 function doGet(e) {
-  if (e && e.parameter && e.parameter.q === 'tune') return reply(tuneText());
+  const q = (e && e.parameter) || {};
+  if (q.q === 'tune') return reply(tuneText());
+  if (q.q === 'dump') return reply(dump(q));
   return reply('BlueFisch community stats receiver is running.');
 }
 
@@ -147,6 +151,35 @@ function store(d) {
     && num(f.sd) !== '' && f.sd >= 0.2 && f.sd <= 10 && num(f.on) !== '' && f.on >= 0 && f.on <= 100)
     .map(f => [now, id, v, str(f.r, 40), str(f.e, 40), str(f.m, 24), str(f.c, 12), num(f.w), Number(f.kp), Number(f.kd),
       Number(f.sd), Number(f.on), f.ok == 0 ? 0 : 1, str(f.why, 16), num(f.s)]));
+}
+
+// a player's log, sent with a problem (only when they ticked "also send the log")
+function storeLog(d) {
+  add('Reports', [[new Date(), d.id, str(d.nick, 24), str(d.v, 16), str(d.why, 24), str(d.method, 10), str(d.rod, 40),
+    str(d.special, 24), logText(d.log)]]);
+}
+
+/**
+ * Read access for whoever holds the key (setup() makes it and writes it on the Access tab):
+ *   ?q=dump&key=KEY                 -> each tab with its row count
+ *   ?q=dump&key=KEY&tab=Reports&n=5 -> the newest n rows of that tab (at most 500), tab separated
+ * Anyone without the key gets nothing. Delete the 'readKey' script property and run setup()
+ * again to change the key.
+ */
+function dump(q) {
+  const key = PropertiesService.getScriptProperties().getProperty('readKey');
+  if (!key || String(q.key || '') !== key) return 'no';
+  const ss = SpreadsheetApp.getActive();
+  if (!q.tab) return Object.keys(HEAD).map(n => { const sh = ss.getSheetByName(n); return n + '\t' + (sh ? Math.max(0, sh.getLastRow() - 1) : 0); }).join('\n');
+  if (!HEAD[q.tab]) return 'unknown tab';
+  const sh = ss.getSheetByName(q.tab);
+  if (!sh || sh.getLastRow() < 2) return HEAD[q.tab].join('\t');
+  const n = Math.max(1, Math.min(500, Number(q.n) || 20));
+  const first = Math.max(2, sh.getLastRow() - n + 1);
+  const rows = sh.getRange(first, 1, sh.getLastRow() - first + 1, HEAD[q.tab].length).getValues();
+  const cell = v => (v instanceof Date ? Utilities.formatDate(v, 'UTC', "yyyy-MM-dd'T'HH:mm:ss'Z'") : String(v))
+    .replace(/\t/g, ' ').replace(/\n/g, '\\n');
+  return [HEAD[q.tab].join('\t')].concat(rows.map(r => r.map(cell).join('\t'))).join('\n');
 }
 
 function storeCrash(d) {
@@ -242,6 +275,15 @@ function setup() {
     sh.setTabColor('#475569');
   });
   fightFolder();   // makes the Drive folder now (and asks for Drive access once)
+  // the key for read access (?q=dump), shown on the Access tab - only you can open this sheet
+  const props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('readKey')) props.setProperty('readKey', Utilities.getUuid().replace(/-/g, ''));
+  let acc = ss.getSheetByName('Access');
+  if (!acc) acc = ss.insertSheet('Access');
+  acc.clear();
+  acc.getRange(1, 1, 3, 2).setValues([['Read key', props.getProperty('readKey')],
+    ['Read link', ScriptApp.getService().getUrl() + '?q=dump&key=' + props.getProperty('readKey')],
+    ['Note', 'Anyone with this key can read the tabs. To change it: Project Settings > Script properties > delete readKey, then run setup again.']]);
   // community tuning: aggregate() every 30 minutes (any older timer for it is replaced)
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'aggregate').forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('aggregate').timeBased().everyMinutes(30).create();
