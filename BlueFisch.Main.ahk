@@ -2192,7 +2192,7 @@ MgRealSeenT := A_TickCount
 BfFightT := A_TickCount
 BfFishColClean()
 BfPnW := 0, BfPnT := 0, BfPnV := 0, BfPnBadN := 0, PnFlashAt := 0, BfPnBadAt := 0, BfPnVL := 0, BfPnVR := 0, BfPnAltT := 0
-BfPnLand := 0, BfPnCatch := 0, BfPnPend := [], BfPnPrev := [], BfPnFlashSeen := 0, BfPnCovT := 0, BfPnCovX := -999
+BfPnLand := 0, BfPnCatch := 0, BfPnPend := [], BfPnPrev := [], BfPnFlashSeen := 0, BfPnCovT := 0, BfPnCovX := -999, BfPnMinProg := -1
 BfWatchN := 0, BfWatchIn := 0
 if (!IsObject(BfPnSpares))
 	BfPnSpares := []
@@ -10440,7 +10440,7 @@ BfTuneStart() {
 ;   else try - step; if both lose, shrink that step (x0.6) and move on to the next value.
 BfTuneFinish(why) {
 	global BfTuneActive, BfTuneKeyNow, BfTrkN, BfTrkIn, DataDir, Kp, Kd, StoppingDistanceMultiplier
-	global BfProfKp, BfProfKd, BfProfSd, SpecialRod, BfPnLand, BfPnCatch, BfWatch
+	global BfProfKp, BfProfKd, BfProfSd, SpecialRod, BfPnLand, BfPnCatch, BfWatch, BfPnMinProg
 	static names := ["Kp", "Kd", "Sd"], d0 := [0.05, 0.05, 0.3], dMin := [0.01, 0.01, 0.05], dMax := [0.2, 0.2, 1.0]
 	static lo := [0.15, 0.05, 1.0], hi := [1.2, 1.0, 6.0]
 	if (!BfTuneActive)
@@ -10450,9 +10450,10 @@ BfTuneFinish(why) {
 	if (BfTrkN < 60 or why = "forcereset" or why = "stopped" or BfWatch)
 		return
 	score := BfTrkIn / BfTrkN
-	; Pinions Aria: catching the notes is what counts (70 %), staying on the fish the rest
-	if (SpecialRod = "Pinions Aria" and BfPnLand >= 2)
-		score := 0.3 * score + 0.7 * (BfPnCatch / BfPnLand)
+	; Pinions Aria: catching the notes is what counts (80 %), the rest is how much progress the
+	;   fight kept in hand (its lowest point, 30 % or more = full marks) - not time on the fish
+	if (SpecialRod = "Pinions Aria" and BfPnLand >= 1)
+		score := 0.8 * (BfPnCatch / BfPnLand) + 0.2 * ((BfPnMinProg >= 0) ? Min(1, BfPnMinProg / 0.30) : 0.5)
 	key := BfTuneKeyNow
 	f := DataDir . "\Tuning.ini"
 	IniRead, n, %f%, %key%, Fights, 0
@@ -20299,10 +20300,12 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 BfPnNotes() {
 	global NoteFresh, NoteAllN, NoteAllX, NoteAllY, NoteH, PnFlashAt, PnWhy, QpcFreq
 	global BfPnLand, BfPnCatch, BfPnPend, BfPnPrev, BfPnFlashSeen, BfPnMargin
-	global BfWatch, BfPnCovX, BfPnCovT, BfPnSpares, NoteOriginX, RunLeft, RunWidth
+	global BfWatch, BfPnCovX, BfPnCovT, BfPnSpares, NoteOriginX, RunLeft, RunWidth, PnProg, BfPnMinProg
 	DllCall("QueryPerformanceCounter", "Int64*", now)
 	if (!IsObject(BfPnPend))
 		BfPnPend := [], BfPnPrev := []
+	if (PnProg >= 0 and !PnFlashAt and (BfPnMinProg < 0 or PnProg < BfPnMinProg))
+		BfPnMinProg := PnProg
 	if (NoteFresh)
 		{
 		cur := []
@@ -20385,12 +20388,12 @@ BfPnMarginLearn(d) {
 
 ; at the end of a Pinions fight: what is still waiting counts as lost; the log line and the margin
 BfPnFightEnd() {
-	global BfPnLand, BfPnCatch, BfPnPend, BfPnMargin, DataDir
+	global BfPnLand, BfPnCatch, BfPnPend, BfPnMargin, DataDir, BfPnMinProg
 	if (IsObject(BfPnPend))
 		BfPnLand += BfPnPend.MaxIndex() ? BfPnPend.MaxIndex() : 0
 	BfPnPend := []
 	if (BfPnLand > 0)
-		BfLog("Pinions: notes caught " . BfPnCatch . " of " . BfPnLand . " (" . (BfPnLand - BfPnCatch) . " lost), departure margin " . BfPnMarginGet() . " s")
+		BfLog("Pinions: notes caught " . BfPnCatch . " of " . BfPnLand . " (" . (BfPnLand - BfPnCatch) . " lost), lowest progress " . ((BfPnMinProg >= 0) ? Round(BfPnMinProg * 100) . "%" : "?") . ", departure margin " . BfPnMarginGet() . " s")
 	IniWrite, % BfPnMarginGet(), %DataDir%\Tuning.ini, pinions, Margin
 }
 
@@ -20544,7 +20547,7 @@ BfWatchFrame(fishX) {
 }
 
 BfWatchFightEnd() {
-	global BfWatchN, BfWatchIn, BfRodName, BfRodEnch, DataDir, SpecialRod, BfPnLand, BfPnCatch, BfPnSpares, BfPnMargin
+	global BfWatchN, BfWatchIn, BfRodName, BfRodEnch, DataDir, SpecialRod, BfPnLand, BfPnCatch, BfPnSpares, BfPnMargin, BfPnMinProg
 	global BfTelOn, BfTelUrl, BfTelId, BfTelNick, BfVer, BfRec, ControlMode
 	if (BfWatchN < 40)
 		return
@@ -20559,9 +20562,10 @@ BfWatchFightEnd() {
 			s += v, n++
 		mine := n ? Round(s / n, 1) : ""
 		}
-	msg := "Watched: you kept the fish on the bar " . you . "%" . (mine != "" ? " (BlueFisch's own average on this rod: " . mine . "%)" : "")
 	if (SpecialRod = "Pinions Aria" and BfPnLand > 0)
-		msg .= ", notes " . BfPnCatch . " of " . BfPnLand
+		msg := "Watched: you caught " . BfPnCatch . " of " . BfPnLand . " notes" . ((BfPnMinProg >= 0) ? ", progress never below " . Round(BfPnMinProg * 100) . "%" : "")
+	else
+		msg := "Watched: you kept the fish on the bar " . you . "%" . (mine != "" ? " (BlueFisch's own average on this rod: " . mine . "%)" : "")
 	; Pinions: take your timing as the departure margin (the median of your caught notes' lead,
 	;   less the 0.10 s the planner already allows for reacting)
 	if (SpecialRod = "Pinions Aria" and IsObject(BfPnSpares) and BfPnSpares.MaxIndex() >= 3)
@@ -26924,6 +26928,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.3.5", ["Pinions Aria: the self-tune judges a fight 80 % on notes caught and 20 % on the progress it kept in hand (its lowest point) - time on the fish no longer counts; the log shows the lowest progress, Watch & Learn shows your notes caught first"]])
 VersionNotes.Push(["BlueFisch 2.3.4", ["Modes: Fishing, Auto Appraise and Watch & Learn are separate - the menu next to Start picks one, and Start and the Start/Stop key then run that mode only. In Auto Appraise fishing never starts; in Watch & Learn the key starts its own run (cast and shake, you play the fights). The Start button says what it starts; x on the card goes back to Fishing"]])
 VersionNotes.Push(["BlueFisch 2.3.3", ["The Auto Appraise / Watch & Learn card takes the panel's place while it is open (one card, not two) and shows only over Roblox, not over other apps; while watching, it shows what the rod cycle is doing. x closes it and the panel comes back"]])
 VersionNotes.Push(["BlueFisch 2.3.2", ["Auto Appraise and Watch & Learn now have one card drawn like the BlueFisch panel (its theme, fonts and rounded card) with their own accent - purple and green - a big START / STOP button and clickable fields; clicking it never takes the focus from Roblox, and it can be dragged anywhere"]])
