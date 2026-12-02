@@ -7615,8 +7615,11 @@ BfRodApply() {
 	BfThalSet(BfRodName = "Thalassar's Ruin" or set = "Thalassar's Ruin")
 	BfNormColSet(false)
 	BfRandom := (BfRodName = "Random Rod" and want = "None")
+	rcp := (want = "None") ? BfRodColPreset(BfRodName) : ""
 	if (BfRandom)
 		BfNormColSet(true, {FishColor: "0x000000", FishBarColorTolerance: 5, BarLeftColor: "0xFFFFFF", BarRightColor: "0xFFFFFF", BarColorTolerance: 8})
+	else if (IsObject(rcp))
+		BfNormColSet(true, rcp)
 	else
 		BfNormColSet(want = "None" and !BfThal and BfIsRodPreset())
 	BfRodTxt := rodShown . "  ·  " . modeShown
@@ -7775,6 +7778,16 @@ BfIsRodPreset() {
 		if (FishColor = s[1] and BarLeftColor = s[2])
 			return true
 	return false
+}
+
+; Normal rods whose minigame has its own look: their colours for the run (the profile keeps
+;   yours). Nates Blade: a solid red bar (176,39,40) on a dark red track with a red glow, and a
+;   yellow fish icon (253,224,63) instead of the grey line; its bar grows as you reel.
+BfRodColPreset(name) {
+	k := BfKey(name)
+	if (k = "natesblade")
+		return {FishColor: "0xFDE03F", FishBarColorTolerance: 30, BarLeftColor: "0xB02728", BarRightColor: "0xB02728", BarColorTolerance: 14}
+	return ""
 }
 
 ; A normal rod with a special rod's colours still in the profile (picked once for Halibut, say)
@@ -26228,6 +26241,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.2.11", ["Nates Blade: its red bar and yellow fish are recognised when the hotbar reads it (it kept waiting for a white bar). It plays as a normal rod; your own colours are kept for other rods"]])
 VersionNotes.Push(["BlueFisch 2.2.10", ["A fight with the fish on the bar 95% or more that ends normally but whose catch pop-up could not be read now counts as a catch (it was taken back, and sent as a lost fight); the community stats showed every one of those was really caught"
 	, "Fish list: Gravy Boat, Flying Turkey and Hiker Turkey (read again and again from catch pop-ups)"]])
 VersionNotes.Push(["BlueFisch 2.2.9", ["General > Help improve BlueFisch: new opt-in ""Also send the log when something goes wrong"". With F12, a stuck reset, a rod it can't read, a lost fight or an appraiser stop, the last 150 log lines go with the report (name tags and other players' names taken out; 8 a session at most), so problems can be fixed without sending files"]])
