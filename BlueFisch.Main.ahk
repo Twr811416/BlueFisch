@@ -7999,7 +7999,8 @@ NateFishX() {
 				{
 				px := NumGet(pCaptureBits + 0, off + x * 4, "UInt")
 				r := (px >> 16) & 0xFF, g := (px >> 8) & 0xFF, b := px & 0xFF
-				hit := (r >= 110 and g >= r * 0.55 and b <= g * 0.65 and r - b >= 50)
+				; (green over 0.42 of the red: the icon blended into the red bar behind it is orange-red)
+				hit := (r >= 110 and g >= r * 0.42 and b <= g * 0.7 and r - b >= 50)
 				}
 			if (hit)
 				{
@@ -8009,7 +8010,7 @@ NateFishX() {
 			else if (runS >= 0)
 				{
 				w := x - runS
-				if (w >= 3 and w <= 40 and Abs(runS + w / 2 - ref) < bestD)
+				if (w >= 3 and w <= 44 and Abs(runS + w / 2 - ref) < bestD)
 					bestD := Abs(runS + w / 2 - ref), best := runS + w / 2
 				runS := -1
 				}
@@ -26335,6 +26336,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.2.15", ["Nates Blade: the fish is still seen when it blends into the red bar behind it (it turns orange-red); a recording showed it lost for half a second, the bar easing off and then left behind"]])
 VersionNotes.Push(["BlueFisch 2.2.14", ["Nates Blade and Thalassar's Ruin: the bar reading can no longer jump to the swords or the ends of the track - each row takes the red stretch of the bar's width nearest where the bar was, and a big jump only counts once the next frame confirms it"]])
 VersionNotes.Push(["BlueFisch 2.2.13", ["Nates Blade: the yellow fish is followed by its colour family, not one exact yellow, so it is not lost when it dims; three rows are read and the ones that agree are averaged"]])
 VersionNotes.Push(["BlueFisch 2.2.12", ["Nates Blade: the bar is read on four rows (the middle reading counts), the fish icon and light are skipped and its width is held steady (it still grows as you reel), so the red slash and the start of a fight no longer make the bar jump about; a hidden bar is swept for like other rods"]])
