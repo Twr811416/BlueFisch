@@ -7960,6 +7960,58 @@ FishIconX() {
 	return (best >= 0) ? FishBarLeft + best : -1
 }
 
+; Nates Blade's fish: a yellow fish icon that dims and brightens. Any yellow counts - red at least
+;   110, green over half the red, little blue (the bar's red, the icon's orange outline, the dark
+;   track and white light are not); 3-40 px wide, on three rows, the place nearest the last fish
+;   (the rows that agree with it are averaged).
+NateFishX() {
+	global pCaptureBits, CaptureW, CaptureH, FishBarLeft, LastFishX, RunLeft, RunWidth
+	ref := (LastFishX >= 0) ? LastFishX - FishBarLeft : RunLeft + RunWidth / 2 - FishBarLeft
+	cs := []
+	for i, f in [0.25, 0.5, 0.75]
+		{
+		y := Round((CaptureH - 1) * f), off := y * CaptureW * 4, runS := -1, best := -1, bestD := 999999
+		Loop, % CaptureW + 1
+			{
+			x := A_Index - 1, hit := false
+			if (x < CaptureW)
+				{
+				px := NumGet(pCaptureBits + 0, off + x * 4, "UInt")
+				r := (px >> 16) & 0xFF, g := (px >> 8) & 0xFF, b := px & 0xFF
+				hit := (r >= 110 and g >= r * 0.55 and b <= g * 0.65 and r - b >= 50)
+				}
+			if (hit)
+				{
+				if (runS < 0)
+					runS := x
+				}
+			else if (runS >= 0)
+				{
+				w := x - runS
+				if (w >= 3 and w <= 40 and Abs(runS + w / 2 - ref) < bestD)
+					bestD := Abs(runS + w / 2 - ref), best := runS + w / 2
+				runS := -1
+				}
+			}
+		if (best >= 0)
+			cs.Push(best)
+		}
+	if (!cs.MaxIndex())
+		return -1
+	; the reading nearest the last fish, averaged with the rows that agree with it
+	pick := cs[1]
+	for i, c in cs
+		if (Abs(c - ref) < Abs(pick - ref))
+			pick := c
+	sum := 0, n := 0
+	for i, c in cs
+		if (Abs(c - pick) <= 12)
+			sum += c, n++
+	fx := FishBarLeft + sum / n
+	LastFishX := fx
+	return fx
+}
+
 ; the fish line: a dark red run 5-16 px wide (the bar's border is 4 px at most), the one nearest
 ;   where the fish was
 ThalFishX() {
@@ -22464,7 +22516,7 @@ FindColorCenter(targetBGR, tol) {
 GetFishPos() {
 	global FishBarColorTolerance, LastFishX, CaptureW, CaptureH, FishBarLeft, FishColor, BarScanRow
 	global RelLock, SpecialRod, PinFishX, ControlMode, LineFishX, NoiseFishX, CastFishX, RemTargetX, MiguFishX, HaliFishX
-	global TryFishX, BfThal, BfRandom
+	global TryFishX, BfThal, BfRandom, BfNate
 	if (SpecialRod = "Castbound")
 		{
 		CastboundScan()
@@ -22517,9 +22569,9 @@ GetFishPos() {
 			return PinFishX
 		}
 	; Thalassar's Ruin: the profile's fish colours mean nothing on its bar; keep the last place
-	if (BfThal or BfRandom)
+	if (BfThal or BfRandom or BfNate)
 		{
-		tfx := BfThal ? ThalFishX() : RandFishX()
+		tfx := BfThal ? ThalFishX() : BfNate ? NateFishX() : RandFishX()
 		if (tfx < 0)
 			tfx := FishIconX()
 		if (tfx >= 0)
@@ -26262,6 +26314,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.2.13", ["Nates Blade: the yellow fish is followed by its colour family, not one exact yellow, so it is not lost when it dims; three rows are read and the ones that agree are averaged"]])
 VersionNotes.Push(["BlueFisch 2.2.12", ["Nates Blade: the bar is read on four rows (the middle reading counts), the fish icon and light are skipped and its width is held steady (it still grows as you reel), so the red slash and the start of a fight no longer make the bar jump about; a hidden bar is swept for like other rods"]])
 VersionNotes.Push(["BlueFisch 2.2.11", ["Nates Blade: its red bar and yellow fish are recognised when the hotbar reads it (it kept waiting for a white bar). It plays as a normal rod; your own colours are kept for other rods"]])
 VersionNotes.Push(["BlueFisch 2.2.10", ["A fight with the fish on the bar 95% or more that ends normally but whose catch pop-up could not be read now counts as a catch (it was taken back, and sent as a lost fight); the community stats showed every one of those was really caught"
