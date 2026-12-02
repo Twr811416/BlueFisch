@@ -5179,45 +5179,277 @@ ApStart:
 gosub, ApCardShow
 return
 
-; a small card over the game (bottom left, drag it by its title): mutations, max tries, START/STOP
 ApCardShow:
-if (!hApCard)
-	{
-	IniRead, ApCW, %SettingsFile%, Appraise, Want, %A_Space%
-	IniRead, ApCM, %SettingsFile%, Appraise, MaxTries, 50
-	Gui, ApC:New, +AlwaysOnTop -Caption +ToolWindow +Border +HwndhApCard
-	Gui, ApC:Color, 1E1233, 2C1C4A
-	Gui, ApC:Margin, 0, 0
-	Gui, ApC:Font, s10 Bold cE6D9FF, Segoe UI
-	Gui, ApC:Add, Text, x12 y8 w240 h20 gApCardDrag, 🔎  Auto Appraise
-	Gui, ApC:Font, s10 Bold cA48BD6, Segoe UI
-	Gui, ApC:Add, Text, x272 y6 w20 h20 Center gApCardHide, ✕
-	Gui, ApC:Font, s9 Norm cC7B5EC, Segoe UI
-	Gui, ApC:Add, Text, x12 y38 w64 h20, Stop on:
-	Gui, ApC:Font, s9 Norm cF1EAFF, Segoe UI
-	Gui, ApC:Add, ComboBox, x78 y34 w210 r14 HwndhApCWant, % ApMutList()
-	GuiControl, ApC:Text, %hApCWant%, %ApCW%
-	Gui, ApC:Font, s9 Norm cC7B5EC, Segoe UI
-	Gui, ApC:Add, Text, x12 y68 w64 h20, Max tries:
-	Gui, ApC:Font, s9 Norm cF1EAFF, Segoe UI
-	Gui, ApC:Add, Edit, x78 y65 w50 h22 -E0x200 +Border +Number HwndhApCMax, %ApCM%
-	Gui, ApC:Font, s10 Bold, Segoe UI
-	Gui, ApC:Add, Button, x178 y62 w110 h28 gApBtn HwndhApCBtn, ▶  START
-	Gui, ApC:Font, s8 Norm cC7B5EC, Segoe UI
-	Gui, ApC:Add, Text, x12 y98 w276 h18 HwndhApCStat, Hold the fish at the Appraiser, then START.
-	}
-ApCX := 20, ApCY := A_ScreenHeight - 330
-Gui, ApC:Show, x%ApCX% y%ApCY% w300 h122 NoActivate, BlueFisch Auto Appraise
-return
-
-ApCardDrag:
-PostMessage, 0xA1, 2, , , ahk_id %hApCard%
+McShow("appraise")
 return
 
 ApCardHide:
 if (ApRunning)
 	ApRunning := false
-Gui, ApC:Hide
+McHide()
+return
+
+; ---- the mode card ------------------------------------------------------------------------------
+; Auto Appraise and Watch & Learn share one card over the game, drawn like the BlueFisch panel (its
+;   theme, fonts and rounded card) with the mode's accent: purple for Auto Appraise, green for Watch
+;   & Learn. It can be clicked (START / STOP, the fields, x) without taking the focus from Roblox,
+;   and dragged anywhere else on it.
+
+McShow(mode) {
+	global McMode, McX, McY, McStat, McLast, McShown, hMcGui
+	if (McMode != mode)
+		McStat := "", McLast := ""
+	McMode := mode
+	if (McShown)
+		WinGetPos, McX, McY, , , ahk_id %hMcGui%
+	if (McX = "")
+		McX := 20, McY := A_ScreenHeight - Round(330 * ((A_ScreenDPI > 96) ? A_ScreenDPI / 96 : 1))
+	SetTimer, McTick, 120
+	McRender()
+}
+
+McHide() {
+	global hMcGui, McShown, McMode
+	if (McShown)
+		DllCall("ShowWindow", "Ptr", hMcGui, "Int", 0)
+	McShown := false, McMode := ""
+	SetTimer, McTick, Off
+}
+
+McEnsure() {
+	global McOk, hMcGui, hMcDC, pMcGfx, McS, McW, McH
+	if (McOk)
+		return true
+	if (!HudGdipStart())
+		return false
+	McS := (A_ScreenDPI > 96) ? A_ScreenDPI / 96 : 1
+	McW := Round(330 * McS), McH := Round(206 * McS)
+	; layered and never activated: clicking it leaves Roblox in front
+	Gui, Mc:New, +AlwaysOnTop -Caption +ToolWindow +E0x80000 +E0x08000000 +HwndhMcGui
+	Gui, Mc:Show, NoActivate Hide, BlueFisch mode
+	Gui, 1:Default
+	hdcS := DllCall("GetDC", "Ptr", 0, "Ptr")
+	hMcDC := DllCall("CreateCompatibleDC", "Ptr", hdcS, "Ptr")
+	DllCall("ReleaseDC", "Ptr", 0, "Ptr", hdcS)
+	VarSetCapacity(bi, 40, 0)
+	NumPut(40, bi, 0, "UInt"), NumPut(McW, bi, 4, "Int"), NumPut(-McH, bi, 8, "Int")
+	NumPut(1, bi, 12, "UShort"), NumPut(32, bi, 14, "UShort")
+	hbm := DllCall("CreateDIBSection", "Ptr", hMcDC, "Ptr", &bi, "UInt", 0, "Ptr*", pBits, "Ptr", 0, "UInt", 0, "Ptr")
+	if (!hbm)
+		return false
+	DllCall("SelectObject", "Ptr", hMcDC, "Ptr", hbm, "Ptr")
+	if (DllCall("gdiplus\GdipCreateBitmapFromScan0", "Int", McW, "Int", McH, "Int", McW * 4, "Int", 0xE200B, "Ptr", pBits, "Ptr*", pbm) != 0)
+		return false
+	if (DllCall("gdiplus\GdipGetImageGraphicsContext", "Ptr", pbm, "Ptr*", pg) != 0)
+		return false
+	pMcGfx := pg
+	DllCall("gdiplus\GdipSetSmoothingMode", "Ptr", pg, "Int", 4)
+	DllCall("gdiplus\GdipSetPixelOffsetMode", "Ptr", pg, "Int", 2)
+	DllCall("gdiplus\GdipSetTextRenderingHint", "Ptr", pg, "Int", 4)
+	OnMessage(0x201, "McClick")
+	McOk := true
+	return true
+}
+
+McTick:
+if (McMode = "")
+	{
+	SetTimer, McTick, Off
+	return
+	}
+; nothing drawn while a fight is being played (the pulse waits)
+if (MgInPlay and MgFightMode)
+	return
+McRender()
+return
+
+McRender() {
+	global McMode, McShown, hMcGui, hMcDC, pMcGfx, McS, McW, McH, McX, McY, McHits, McStat, McLast
+	global PnlTh, ApRunning, BfWatch, MacroRunning, SettingsFile
+	if (McMode = "" or !McEnsure())
+		return
+	g := pMcGfx, s := McS, W := McW, pad := 14 * s
+	learn := (McMode = "learn")
+	acc := learn ? 0xFF22C55E : 0xFFA78BFA
+	accTop := learn ? 0xFF3EDC7A : 0xFFBBA4FF
+	accBot := learn ? 0xFF16A34A : 0xFF8B5CF6
+	running := learn ? (BfWatch and MacroRunning) : ApRunning
+	H := Round((learn ? 200 : 172) * s)
+	McHits := []
+	DllCall("gdiplus\GdipSetCompositingMode", "Ptr", g, "Int", 1)
+	DllCall("gdiplus\GdipGraphicsClear", "Ptr", g, "UInt", 0)
+	DllCall("gdiplus\GdipSetCompositingMode", "Ptr", g, "Int", 0)
+	; card: the panel's own, edged in the mode's colour
+	PnlFillRR(g, 3 * s, 5 * s, W - 6 * s, H - 6 * s, 18 * s, 0x40000000)
+	PnlFillRRGrad(g, 0, 0, W - 2 * s, H - 4 * s, 16 * s, PnlMix(PnlTh.cardTop, acc | 0xF2000000, 0.12), PnlTh.cardBot)
+	PnlLineRR(g, 0.5 * s, 0.5 * s, W - 3 * s, H - 5 * s, 16 * s, (acc & 0xFFFFFF) | 0x77000000, 1.2 * s)
+	PnlFillRR(g, 16 * s, 1 * s, W - 34 * s, 2 * s, 1 * s, (acc & 0xFFFFFF) | 0x99000000)
+	; header: mode, state, close
+	PnlCircle(g, pad + 8 * s, 24 * s, 8 * s, (acc & 0xFFFFFF) | 0x33000000)
+	PnlCircle(g, pad + 8 * s, 24 * s, 4 * s, acc)
+	PnlText(g, learn ? "Watch & Learn" : "Auto Appraise", pad + 24 * s, 10 * s, 170 * s, 28 * s, 16 * s, PnlTh.text, 1)
+	st := running ? (learn ? "WATCHING" : "APPRAISING") : "READY"
+	sc := running ? acc : PnlTh.muted
+	pw := 104 * s, px := W - pad - pw - 26 * s
+	PnlFillRR(g, px, 12 * s, pw, 24 * s, 12 * s, (sc & 0xFFFFFF) | 0x26000000)
+	if (running)
+		{
+		pulse := 0.5 + 0.5 * Sin(Mod(A_TickCount, 1400) / 1400 * 6.2832)
+		PnlCircle(g, px + 14 * s, 24 * s, (4 + 3 * pulse) * s, (sc & 0xFFFFFF) | (Round(70 * (1 - pulse)) << 24))
+		}
+	PnlCircle(g, px + 14 * s, 24 * s, 4 * s, sc)
+	PnlText(g, st, px + 22 * s, 12 * s, pw - 26 * s, 24 * s, 10.5 * s, sc, 1, 1)
+	PnlText(g, "×", W - pad - 20 * s, 9 * s, 20 * s, 28 * s, 17 * s, PnlTh.muted, 1, 1)
+	McHits.Push({x: W - pad - 24 * s, y: 6 * s, w: 30 * s, h: 32 * s, act: "close"})
+	y := 48 * s
+	if (learn)
+		{
+		PnlText(g, "BlueFisch casts, shakes and reads catches.", pad, y, W - 2 * pad, 18 * s, 11.5 * s, PnlTh.sub)
+		PnlText(g, "You play the fights - it watches and learns.", pad, y + 18 * s, W - 2 * pad, 18 * s, 11.5 * s, PnlTh.sub)
+		y += 44 * s
+		}
+	else
+		{
+		IniRead, want, %SettingsFile%, Appraise, Want, %A_Space%
+		IniRead, mx, %SettingsFile%, Appraise, MaxTries, 50
+		; two fields: click to change
+		fw := W - 2 * pad - 96 * s
+		PnlFillRR(g, pad, y, fw, 30 * s, 10 * s, PnlTh.track)
+		PnlText(g, "STOP ON", pad + 10 * s, y, 60 * s, 30 * s, 9.5 * s, PnlTh.muted, 1)
+		PnlText(g, (want != "") ? want : "choose...", pad + 66 * s, y, fw - 74 * s, 30 * s, 12 * s, (want != "") ? PnlTh.text : PnlTh.muted, 1)
+		McHits.Push({x: pad, y: y, w: fw, h: 30 * s, act: "edit"})
+		PnlFillRR(g, pad + fw + 8 * s, y, 88 * s, 30 * s, 10 * s, PnlTh.track)
+		PnlText(g, "MAX", pad + fw + 16 * s, y, 34 * s, 30 * s, 9.5 * s, PnlTh.muted, 1)
+		PnlText(g, mx, pad + fw + 46 * s, y, 40 * s, 30 * s, 12 * s, PnlTh.text, 1)
+		McHits.Push({x: pad + fw + 8 * s, y: y, w: 88 * s, h: 30 * s, act: "edit"})
+		y += 40 * s
+		}
+	; the big button
+	bw := W - 2 * pad, bh := 40 * s
+	if (running)
+		PnlFillRRGrad(g, pad, y, bw, bh, 14 * s, 0xFFF0605E, 0xFFD43B3B)
+	else
+		PnlFillRRGrad(g, pad, y, bw, bh, 14 * s, accTop, accBot)
+	PnlText(g, running ? "■   STOP" : "▶   START", pad, y, bw, bh, 14 * s, 0xFFFFFFFF, 1, 1)
+	McHits.Push({x: pad, y: y, w: bw, h: bh, act: "go"})
+	y += bh + 10 * s
+	; what is happening / what the last lesson said
+	stat := (McStat != "") ? McStat : (learn ? "F1 also stops it." : "Hold the fish at the Appraiser, then START. F1 stops it.")
+	PnlText(g, stat, pad, y, W - 2 * pad, 18 * s, 11 * s, PnlTh.chipTxt)
+	if (McLast != "")
+		{
+		a := McLast, b := ""
+		if (StrLen(a) > 56)
+			{
+			cut := InStr(SubStr(a, 1, 56), " ", false, 0)
+			cut := cut ? cut : 56
+			b := Trim(SubStr(a, cut)), a := SubStr(a, 1, cut)
+			}
+		PnlText(g, a, pad, y + 18 * s, W - 2 * pad, 17 * s, 10.5 * s, PnlTh.muted)
+		PnlText(g, b, pad, y + 34 * s, W - 2 * pad, 17 * s, 10.5 * s, PnlTh.muted)
+		}
+	DllCall("gdiplus\GdipFlush", "Ptr", g, "Int", 0)
+	VarSetCapacity(sz, 8, 0), NumPut(W, sz, 0, "Int"), NumPut(H, sz, 4, "Int")
+	VarSetCapacity(dst, 8, 0), NumPut(McX, dst, 0, "Int"), NumPut(McY, dst, 4, "Int")
+	VarSetCapacity(src, 8, 0)
+	VarSetCapacity(bf, 4, 0), NumPut(255, bf, 2, "UChar"), NumPut(1, bf, 3, "UChar")
+	; placed only when it first shows: after that it stays where it is (or where it was dragged)
+	DllCall("UpdateLayeredWindow", "Ptr", hMcGui, "Ptr", 0, "Ptr", McShown ? 0 : &dst, "Ptr", &sz, "Ptr", hMcDC, "Ptr", &src, "UInt", 0, "Ptr", &bf, "UInt", 2)
+	if (!McShown)
+		{
+		DllCall("ShowWindow", "Ptr", hMcGui, "Int", 4)
+		McShown := true
+		}
+}
+
+; a click on the card: its buttons, else a drag (the card moves and remembers where)
+McClick(wParam, lParam, msg, hwnd) {
+	global hMcGui, McHits, McX, McY
+	if (hwnd != hMcGui)
+		return
+	x := lParam & 0xFFFF, y := (lParam >> 16) & 0xFFFF
+	for i, h in McHits
+		if (x >= h.x and x <= h.x + h.w and y >= h.y and y <= h.y + h.h)
+			{
+			if (h.act = "go")
+				SetTimer, McGo, -10
+			else if (h.act = "close")
+				SetTimer, McClose, -10
+			else if (h.act = "edit")
+				SetTimer, McEdit, -10
+			return 0
+			}
+	PostMessage, 0xA1, 2, , , ahk_id %hMcGui%
+	SetTimer, McMoved, -400
+	return 0
+}
+
+McMoved:
+WinGetPos, McX, McY, , , ahk_id %hMcGui%
+return
+
+McGo:
+if (McMode = "learn")
+	gosub, WlBtn
+else
+	gosub, ApBtn
+McRender()
+return
+
+McClose:
+if (McMode = "learn")
+	gosub, WlCardHide
+else
+	gosub, ApCardHide
+return
+
+; changing what to stop on: a small box next to the card (the mutations as a dropdown)
+McEdit:
+if (!hMcEd)
+	{
+	Gui, McEd:New, +AlwaysOnTop -Caption +ToolWindow +Border +HwndhMcEd
+	McEdBg := PnlTh.gui.Card, McEdIn := PnlTh.gui.Input, McEdTx := PnlTh.gui.Text, McEdMu := PnlTh.gui.Muted
+	Gui, McEd:Color, %McEdBg%, %McEdIn%
+	Gui, McEd:Margin, 0, 0
+	Gui, McEd:Font, s9 Norm c%McEdMu%, Segoe UI
+	Gui, McEd:Add, Text, x12 y12 w250 h16, Stop on (pick one, or type several with commas):
+	Gui, McEd:Font, s10 Norm c%McEdTx%, Segoe UI
+	Gui, McEd:Add, ComboBox, x12 y32 w276 r14 HwndhMcEdWant, % ApMutList()
+	Gui, McEd:Font, s9 Norm c%McEdMu%, Segoe UI
+	Gui, McEd:Add, Text, x12 y70 w70 h22 +0x200, Max tries:
+	Gui, McEd:Font, s10 Norm c%McEdTx%, Segoe UI
+	Gui, McEd:Add, Edit, x84 y70 w60 h22 +Number HwndhMcEdMax
+	Gui, McEd:Font, s10 Bold, Segoe UI
+	Gui, McEd:Add, Button, x188 y68 w100 h26 Default gMcEdSave, Save
+	}
+IniRead, McEdW, %SettingsFile%, Appraise, Want, %A_Space%
+IniRead, McEdM, %SettingsFile%, Appraise, MaxTries, 50
+GuiControl, McEd:Text, %hMcEdWant%, %McEdW%
+GuiControl, McEd:, %hMcEdMax%, %McEdM%
+McEdX := McX + McW + 8, McEdY := McY
+Gui, McEd:Show, x%McEdX% y%McEdY% w300 h106, BlueFisch - stop on
+return
+
+McEdSave:
+GuiControlGet, McEdW, McEd:, %hMcEdWant%
+GuiControlGet, McEdM, McEd:, %hMcEdMax%
+if McEdM is not integer
+	McEdM := 50
+IniWrite, %McEdW%, %SettingsFile%, Appraise, Want
+IniWrite, %McEdM%, %SettingsFile%, Appraise, MaxTries
+if (hApWantE)
+	{
+	GuiControl, 1:Text, %hApWantE%, %McEdW%
+	GuiControl, 1:, %hApMaxE%, %McEdM%
+	}
+Gui, McEd:Hide
+if (RobloxHwnd)
+	WinActivate, ahk_id %RobloxHwnd%
+McRender()
+return
+
+McEdGuiEscape:
+Gui, McEd:Hide
 return
 
 ; every mutation in mutations.txt, A to Z, for the dropdowns
@@ -5231,18 +5463,17 @@ ApMutList() {
 }
 
 ApCardStatus(t) {
-	global hApCStat
-	if (hApCStat)
-		GuiControl, ApC:, %hApCStat%, %t%
+	global McStat, McMode
+	if (McMode = "appraise")
+		McStat := t, McRender()
 }
 
 ApSetBtn(running) {
-	global hApBtn, hApCBtn
-	lbl := running ? "■  STOP" : "▶  START"
+	global hApBtn, McMode
 	if (hApBtn)
-		GuiControl, 1:, %hApBtn%, %lbl%
-	if (hApCBtn)
-		GuiControl, ApC:, %hApCBtn%, %lbl%
+		GuiControl, 1:, %hApBtn%, % running ? "■  STOP" : "▶  START"
+	if (McMode = "appraise")
+		McRender()
 }
 
 ; the START / STOP button on the Utilities page
@@ -5259,12 +5490,7 @@ if (MacroRunning)
 	}
 IniRead, ApWantTxt, %SettingsFile%, Appraise, Want, %A_Space%
 IniRead, ApMax, %SettingsFile%, Appraise, MaxTries, 50
-if (A_Gui = "ApC")
-	{
-	GuiControlGet, ApWantTxt, ApC:, %hApCWant%
-	GuiControlGet, ApMax, ApC:, %hApCMax%
-	}
-else if (hApWantE)
+if (A_Gui = 1 and hApWantE)
 	{
 	GuiControlGet, ApWantTxt, 1:, %hApWantE%
 	GuiControlGet, ApMax, 1:, %hApMaxE%
@@ -5301,11 +5527,6 @@ if (hApWantE)
 	{
 	GuiControl, 1:Text, %hApWantE%, %ApWantTxt%
 	GuiControl, 1:, %hApMaxE%, %ApMax%
-	}
-if (hApCWant)
-	{
-	GuiControl, ApC:Text, %hApCWant%, %ApWantTxt%
-	GuiControl, ApC:, %hApCMax%, %ApMax%
 	}
 gosub, ApCardShow
 ApCardStatus("Starting...")
@@ -20157,33 +20378,8 @@ BfModeFish:
 gosub, PreviewOrToggle
 return
 
-; Watch & Learn's card over the game (green; bottom left, above Auto Appraise's): START starts
-;   fishing with you playing the fights, STOP stops both
 WlCardShow:
-if (!hWlCard)
-	{
-	Gui, WlC:New, +AlwaysOnTop -Caption +ToolWindow +Border +HwndhWlCard
-	Gui, WlC:Color, 0C2318, 143426
-	Gui, WlC:Margin, 0, 0
-	Gui, WlC:Font, s10 Bold cC8F7DC, Segoe UI
-	Gui, WlC:Add, Text, x12 y8 w240 h20 gWlCardDrag, 👁  Watch && Learn
-	Gui, WlC:Font, s10 Bold c6FBF8F, Segoe UI
-	Gui, WlC:Add, Text, x272 y6 w20 h20 Center gWlCardHide, ✕
-	Gui, WlC:Font, s9 Norm cA9DDBF, Segoe UI
-	Gui, WlC:Add, Text, x12 y36 w276 h32, BlueFisch casts, shakes and reads catches; you play the fights while it watches and learns.
-	Gui, WlC:Font, s10 Bold, Segoe UI
-	Gui, WlC:Add, Button, x178 y72 w110 h28 gWlBtn HwndhWlBtn, ▶  START
-	Gui, WlC:Font, s8 Norm cA9DDBF, Segoe UI
-	Gui, WlC:Add, Text, x12 y78 w160 h18 HwndhWlStat, Ready
-	Gui, WlC:Add, Text, x12 y104 w276 h32 HwndhWlLast, %A_Space%
-	}
-WlCX := 20, WlCY := A_ScreenHeight - 480
-Gui, WlC:Show, x%WlCX% y%WlCY% w300 h140 NoActivate, BlueFisch Watch and Learn
-WlCardState()
-return
-
-WlCardDrag:
-PostMessage, 0xA1, 2, , , ahk_id %hWlCard%
+McShow("learn")
 return
 
 WlCardHide:
@@ -20191,7 +20387,7 @@ if (BfWatch and MacroRunning)
 	gosub, ToggleMacro
 BfWatch := false
 Menu, Tray, Uncheck, Watch and learn (you play the fights)
-Gui, WlC:Hide
+McHide()
 return
 
 WlBtn:
@@ -20225,14 +20421,13 @@ if (BfWatch and !MacroRunning)
 return
 
 WlCardState(last := "") {
-	global hWlBtn, hWlStat, hWlLast, BfWatch, MacroRunning
-	if (!hWlBtn)
+	global McMode, McLast, McStat, BfWatch
+	if (McMode != "learn")
 		return
-	on := (BfWatch and MacroRunning) or BfWatch
-	GuiControl, WlC:, %hWlBtn%, % on ? "■  STOP" : "▶  START"
-	GuiControl, WlC:, %hWlStat%, % on ? "Watching - you play the fights" : "Ready"
 	if (last != "")
-		GuiControl, WlC:, %hWlLast%, %last%
+		McLast := last
+	McStat := BfWatch ? "Watching - you play the fights. F1 stops it." : ""
+	McRender()
 }
 
 BfWatchToggle:
@@ -26644,6 +26839,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.3.2", ["Auto Appraise and Watch & Learn now have one card drawn like the BlueFisch panel (its theme, fonts and rounded card) with their own accent - purple and green - a big START / STOP button and clickable fields; clicking it never takes the focus from Roblox, and it can be dragged anywhere"]])
 VersionNotes.Push(["BlueFisch 2.3.1", ["The Start button has a ▾ next to it with the other modes: Start Auto Appraise and Start Watch & Learn - no more digging in the tray"
 	, "Watch & Learn has its own green in-game card (START / STOP and what the last lesson showed); Auto Appraise's card is purple"]])
 VersionNotes.Push(["BlueFisch 2.3.0", ["Watch and learn (tray menu): BlueFisch casts, shakes and reads catches as usual, but you play the fights while it records everything - the bar, the fish, the notes and your mouse button"
