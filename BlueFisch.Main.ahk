@@ -21963,6 +21963,33 @@ TryRowRuns(p, ByRef prm, ByRef prmI, gap, rr) {
 		rr.Push([s0, e0])
 }
 
+; Tryhard Rod's fish line just above the track: dark red, see-through - (47,2,12) over a dark
+;   background, about (63,20,22) over sand. Any pixel clearly redder than it is green (red 35-120,
+;   green at most 40, red - green 30 or more) counts; runs of them as [start, end].
+TryFishRuns(p, ByRef rr) {
+	global CaptureW
+	s0 := -1
+	x := 0
+	while (x <= CaptureW)
+		{
+		hit := false
+		if (x < CaptureW)
+			{
+			px := NumGet(p + 0, x * 4, "UInt")
+			r := (px >> 16) & 0xFF, g := (px >> 8) & 0xFF, b := px & 0xFF
+			hit := (r >= 35 and r <= 120 and g <= 40 and b <= 50 and r - g >= 30)
+			}
+		if (hit and s0 < 0)
+			s0 := x
+		else if (!hit and s0 >= 0)
+			{
+			rr.Push([s0, x - 1])
+			s0 := -1
+			}
+		x++
+		}
+}
+
 TryTrackAt(x) {
 	global pCaptureBits, CaptureW, CaptureH
 	if (x < 0 or x >= CaptureW)
@@ -22011,7 +22038,7 @@ TryhardScan() {
 		if (tfO < 1 or tfO > 17)
 			continue
 		tfR := []
-		TryRowRuns(pCaptureBits - tfO * CaptureW * 4, TryPrmF, TryPrmFI, 1, tfR)
+		TryFishRuns(pCaptureBits - tfO * CaptureW * 4, tfR)
 		for tfK, tfV in tfR
 			{
 			if (tfV[2] - tfV[1] + 1 >= 3 and tfV[2] - tfV[1] + 1 <= tfMaxW)
@@ -26958,6 +26985,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.3.7", ["Tryhard Rod: its see-through fish line is found over light backgrounds too (it is lighter over sand than the one dark red it was looked for by)"]])
 VersionNotes.Push(["BlueFisch 2.3.6", ["Thalassar's Ruin over a light background (sand): its see-through track takes the colour of what is behind it, so the track colour is now read from each row instead of assumed dark; the bar is what is redder than the track, so the darker end of the track is not taken for it"]])
 VersionNotes.Push(["BlueFisch 2.3.5", ["Pinions Aria: the self-tune judges a fight 80 % on notes caught and 20 % on the progress it kept in hand (its lowest point) - time on the fish no longer counts; the log shows the lowest progress, Watch & Learn shows your notes caught first"]])
 VersionNotes.Push(["BlueFisch 2.3.4", ["Modes: Fishing, Auto Appraise and Watch & Learn are separate - the menu next to Start picks one, and Start and the Start/Stop key then run that mode only. In Auto Appraise fishing never starts; in Watch & Learn the key starts its own run (cast and shake, you play the fights). The Start button says what it starts; x on the card goes back to Fishing"]])
