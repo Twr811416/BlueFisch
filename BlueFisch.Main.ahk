@@ -7983,6 +7983,9 @@ ThalBarScan(mode := "thal") {
 		if (y < 0 or y >= CaptureH)
 			continue
 		off := y * CaptureW * 4, runS := -1, runE := -1, bS := -1, bW := 0, nTrack := 0, bD := 999999
+		; the track is see-through: its colour here is the row's most common colour (dark cave
+		;   27,19,24; over sand 51,32,36)
+		tr := ThalTrackRef(off)
 		Loop, % CaptureW + 1
 			{
 			x := A_Index - 1, bar := false
@@ -8007,8 +8010,17 @@ ThalBarScan(mode := "thal") {
 					}
 				else
 					{
-					d := Abs(pr - 27) + Abs(pg - 19) + Abs(pb - 24)
-					bar := (d > 22)
+					; the black arrows on the bar keep its run going
+					if (Max(pr, pg, pb) < 12)
+						{
+						if (runS >= 0)
+							runE := x
+						continue
+						}
+					; bar = unlike the track AND redder than it (bright or dark red); a darker strip of
+					;   track at its end is not redder
+					d := Abs(pr - tr[1]) + Abs(pg - tr[2]) + Abs(pb - tr[3])
+					bar := (d > 22 and pr - pg >= tr[1] - tr[2] + 15)
 					}
 				if (!bar)
 					nTrack++
@@ -8318,6 +8330,21 @@ NateFishX() {
 
 ; the fish line: a dark red run 5-16 px wide (the bar's border is 4 px at most), the one nearest
 ;   where the fish was
+; the track's colour on one capture row: the median of every 6th pixel, channel by channel (most
+;   of a row is track)
+ThalTrackRef(off) {
+	global pCaptureBits, CaptureW
+	rs := [], gs := [], bs := []
+	x := 0
+	while (x < CaptureW)
+		{
+		px := NumGet(pCaptureBits + 0, off + x * 4, "UInt")
+		rs.Push((px >> 16) & 0xFF), gs.Push((px >> 8) & 0xFF), bs.Push(px & 0xFF)
+		x += 6
+		}
+	return [MedianOf(rs), MedianOf(gs), MedianOf(bs)]
+}
+
 ThalFishX() {
 	global pCaptureBits, CaptureW, CaptureH, FishBarLeft, BarScanRow, LastFishX, RunLeft, RunWidth, ThalBarDark
 	; nearest the last fish, or the bar's middle (the red arrows at the track's ends match too)
@@ -8326,6 +8353,7 @@ ThalFishX() {
 	if (row < 0 or row >= CaptureH)
 		row := CaptureH // 2
 	off := row * CaptureW * 4, runS := -1, best := -1, bestD := 999999
+	tr := ThalTrackRef(off), trRG := tr[1] - tr[2]
 	Loop, % CaptureW + 1
 		{
 		x := A_Index - 1, hit := false
@@ -8336,7 +8364,9 @@ ThalFishX() {
 			; the slash's white light across the line: skipped, it does not cut the line
 			if (g > 120 and Max(r, g, b) - Min(r, g, b) < 60 and runS >= 0)
 				continue
-			hit := (r >= 31 and r <= 85 and g <= 38 and b <= 40 and r - g >= 12)
+			; redder than the track by 15 or more, not bright, little green (the track's own shade
+			;   comes from what is behind it)
+			hit := (r >= 31 and r <= 120 and g <= 40 and r - g >= trRG + 15)
 			}
 		if (hit)
 			{
@@ -26928,6 +26958,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.3.6", ["Thalassar's Ruin over a light background (sand): its see-through track takes the colour of what is behind it, so the track colour is now read from each row instead of assumed dark; the bar is what is redder than the track, so the darker end of the track is not taken for it"]])
 VersionNotes.Push(["BlueFisch 2.3.5", ["Pinions Aria: the self-tune judges a fight 80 % on notes caught and 20 % on the progress it kept in hand (its lowest point) - time on the fish no longer counts; the log shows the lowest progress, Watch & Learn shows your notes caught first"]])
 VersionNotes.Push(["BlueFisch 2.3.4", ["Modes: Fishing, Auto Appraise and Watch & Learn are separate - the menu next to Start picks one, and Start and the Start/Stop key then run that mode only. In Auto Appraise fishing never starts; in Watch & Learn the key starts its own run (cast and shake, you play the fights). The Start button says what it starts; x on the card goes back to Fishing"]])
 VersionNotes.Push(["BlueFisch 2.3.3", ["The Auto Appraise / Watch & Learn card takes the panel's place while it is open (one card, not two) and shows only over Roblox, not over other apps; while watching, it shows what the rod cycle is doing. x closes it and the panel comes back"]])
