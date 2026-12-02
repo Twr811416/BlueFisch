@@ -7686,9 +7686,12 @@ BfThalSet(on) {
 ;   dark red and the glow next to the bar, the yellow fish icon is skipped like light
 ThalBarScan(mode := "thal") {
 	global pCaptureBits, CaptureW, CaptureH, FishBarLeft, RunLeft, RunWidth, BarScanRow, ThalBarDark
-	global ThalWRing, ThalLastL, MgInPlay, ThalTrackOK
+	global ThalWRing, ThalLastL, MgInPlay, ThalTrackOK, ThalLastC, ThalPendC
 	if (!IsObject(ThalWRing) or !MgInPlay)
-		ThalWRing := [], ThalLastL := 0
+		ThalWRing := [], ThalLastL := 0, ThalLastC := -1, ThalPendC := -1
+	; once the bar is known: each row takes the stretch of about its width nearest where it was,
+	;   not just the widest (a red sword, end marker or slash near the track's end can be wider)
+	mwK := (ThalWRing.MaxIndex() >= 5) ? MedianOf(ThalWRing) : 0
 	ls := [], ws := [], ThalTrackOK := false
 	; the fish icon's dark outline can cut Nates Blade's bar for a few pixels
 	gapMax := (mode = "nate") ? 8 : 3
@@ -7697,7 +7700,7 @@ ThalBarScan(mode := "thal") {
 		y := Round((CaptureH - 1) * f)
 		if (y < 0 or y >= CaptureH)
 			continue
-		off := y * CaptureW * 4, runS := -1, runE := -1, bS := -1, bW := 0, nTrack := 0
+		off := y * CaptureW * 4, runS := -1, runE := -1, bS := -1, bW := 0, nTrack := 0, bD := 999999
 		Loop, % CaptureW + 1
 			{
 			x := A_Index - 1, bar := false
@@ -7736,8 +7739,14 @@ ThalBarScan(mode := "thal") {
 				}
 			else if (runS >= 0 and (x >= CaptureW or x - runE > gapMax))
 				{
-				if (runE - runS + 1 > bW)
-					bW := runE - runS + 1, bS := runS
+				rw := runE - runS + 1
+				if (mwK > 0 and ThalLastC >= 0)
+					{
+					if (rw >= mwK * 0.6 and rw <= mwK * 1.6 and Abs(runS + rw / 2 - ThalLastC) < bD)
+						bD := Abs(runS + rw / 2 - ThalLastC), bW := rw, bS := runS
+					}
+				else if (rw > bW)
+					bW := rw, bS := runS
 				runS := -1
 				}
 			}
@@ -7776,6 +7785,18 @@ ThalBarScan(mode := "thal") {
 		ThalWRing.Push(bw)
 	if (ThalWRing.MaxIndex() > 15)
 		ThalWRing.RemoveAt(1)
+	; the bar cannot jump across the track between two frames: a big jump counts only when the
+	;   next frame sees the bar there too (until then the last place stands)
+	c := bl + bw / 2
+	if (ThalLastC >= 0 and Abs(c - ThalLastC) > CaptureW * 0.18)
+		{
+		if (ThalPendC < 0 or Abs(c - ThalPendC) > 30)
+			{
+			ThalPendC := c
+			return true
+			}
+		}
+	ThalPendC := -1, ThalLastC := c
 	ThalLastL := bl
 	ls[k] := bl, ws[k] := bw
 	RunLeft := FishBarLeft + bl, RunWidth := bw
@@ -26314,6 +26335,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.2.14", ["Nates Blade and Thalassar's Ruin: the bar reading can no longer jump to the swords or the ends of the track - each row takes the red stretch of the bar's width nearest where the bar was, and a big jump only counts once the next frame confirms it"]])
 VersionNotes.Push(["BlueFisch 2.2.13", ["Nates Blade: the yellow fish is followed by its colour family, not one exact yellow, so it is not lost when it dims; three rows are read and the ones that agree are averaged"]])
 VersionNotes.Push(["BlueFisch 2.2.12", ["Nates Blade: the bar is read on four rows (the middle reading counts), the fish icon and light are skipped and its width is held steady (it still grows as you reel), so the red slash and the start of a fight no longer make the bar jump about; a hidden bar is swept for like other rods"]])
 VersionNotes.Push(["BlueFisch 2.2.11", ["Nates Blade: its red bar and yellow fish are recognised when the hotbar reads it (it kept waiting for a white bar). It plays as a normal rod; your own colours are kept for other rods"]])
