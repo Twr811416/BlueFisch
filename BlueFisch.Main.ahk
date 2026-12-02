@@ -2169,6 +2169,7 @@ MgRealSeenT := A_TickCount
 BfFightT := A_TickCount
 BfFishColClean()
 BfPnW := 0, BfPnT := 0, BfPnV := 0, BfPnBadN := 0, PnFlashAt := 0, BfPnBadAt := 0, BfPnVL := 0, BfPnVR := 0, BfPnAltT := 0
+BfPnLand := 0, BfPnCatch := 0, BfPnPend := [], BfPnPrev := [], BfPnFlashSeen := 0
 BfRecStart()
 HudBel := "", BelSplit := 0
 BfTuneStart()
@@ -2652,6 +2653,7 @@ if (SpecialRod = "Pinions Aria")
 	{
 	BfPnBarFix()
 	FishX := PinionPlan(FishX, NoteAt, TargetIsNote)
+	BfPnNotes()
 	BfRecFrame(BfRecFish, NoteAt, FishX, TargetIsNote)
 	DllCall("QueryPerformanceCounter", "Int64*", PnTipNow)
 	if (!PnTipAt or ((PnTipNow - PnTipAt) / QpcFreq) >= 0.2)
@@ -3337,6 +3339,8 @@ send {rbutton up}
 PrecisionDown := false
 MgInPlay := false
 BfLog("Rod minigame over (" . (MgOverWhy = "" ? "bar gone" : MgOverWhy) . ")")
+if (SpecialRod = "Pinions Aria")
+	BfPnFightEnd()
 BfRecEnd(MgOverWhy)
 BfTelFightSum(MgOverWhy, BfTelFN, BfTelFIn)
 ; for the pop-up check that follows: how well this fight went
@@ -9632,7 +9636,7 @@ BfTelRod() {
 ;   the fish was inside the bar. ok turns 0 when no catch pop-up follows.
 BfTelFightSum(why, n, inside) {
 	global BfTel, BfTelOn, BfRodName, BfRodEnch, SpecialRod, ControlMode, Kp, Kd, StoppingDistanceMultiplier
-	global WhiteBarSize, FishBarLeft, FishBarRight, BfFightT
+	global WhiteBarSize, FishBarLeft, FishBarRight, BfFightT, BfPnLand, BfPnCatch
 	if (BfTelOn != 1 or !IsObject(BfTel) or n < 40 or ControlMode = "Manual" or BfTel.fl.MaxIndex() >= 120)
 		return
 	span := FishBarRight - FishBarLeft
@@ -9640,6 +9644,7 @@ BfTelFightSum(why, n, inside) {
 		, w: (span > 0) ? Round(WhiteBarSize * 100 / span, 1) : ""
 		, kp: Round(Kp, 3), kd: Round(Kd, 3), sd: Round(StoppingDistanceMultiplier, 3)
 		, on: Round(inside * 100 / n, 1), ok: 1, why: (why = "") ? "bargone" : why
+		, nl: (SpecialRod = "Pinions Aria") ? BfPnLand : "", nc: (SpecialRod = "Pinions Aria") ? BfPnCatch : ""
 		, s: BfFightT ? Round((A_TickCount - BfFightT) / 1000) : ""})
 }
 
@@ -10154,7 +10159,7 @@ BfTuneStart() {
 ;   else try - step; if both lose, shrink that step (x0.6) and move on to the next value.
 BfTuneFinish(why) {
 	global BfTuneActive, BfTuneKeyNow, BfTrkN, BfTrkIn, DataDir, Kp, Kd, StoppingDistanceMultiplier
-	global BfProfKp, BfProfKd, BfProfSd
+	global BfProfKp, BfProfKd, BfProfSd, SpecialRod, BfPnLand, BfPnCatch
 	static names := ["Kp", "Kd", "Sd"], d0 := [0.05, 0.05, 0.3], dMin := [0.01, 0.01, 0.05], dMax := [0.2, 0.2, 1.0]
 	static lo := [0.15, 0.05, 1.0], hi := [1.2, 1.0, 6.0]
 	if (!BfTuneActive)
@@ -10164,6 +10169,9 @@ BfTuneFinish(why) {
 	if (BfTrkN < 60 or why = "forcereset" or why = "stopped")
 		return
 	score := BfTrkIn / BfTrkN
+	; Pinions Aria: catching the notes is what counts (70 %), staying on the fish the rest
+	if (SpecialRod = "Pinions Aria" and BfPnLand >= 2)
+		score := 0.3 * score + 0.7 * (BfPnCatch / BfPnLand)
 	key := BfTuneKeyNow
 	f := DataDir . "\Tuning.ini"
 	IniRead, n, %f%, %key%, Fights, 0
@@ -19952,7 +19960,9 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 	if (vTo < 0)
 		tTurn := -vTo / aBar, dEdge := dEdge + (vTo * vTo) / (2 * aBar)
 	tMove := (dEdge <= vBar * vBar / aBar) ? 2 * Sqrt(dEdge / aBar) : dEdge / vBar + vBar / aBar
-	tNeed := tTurn + tMove + 0.10 + 0.12
+	; the margin learns: a note lost while the bar was going for it adds to it, caught ones take
+	;   a little off (BfPnNotes)
+	tNeed := tTurn + tMove + 0.10 + BfPnMarginGet()
 	if (tNeed > tti + 0.05)
 		{
 		PnWhy := "skip: too far"
@@ -19996,6 +20006,84 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 	isNote := (cover != fishX and Abs(barC - cover) <= NoteHoldZone(RunWidth))
 	PnWhy := "go " . Round(Abs(cover - barC)) . "px"
 	return cover
+}
+
+; ---- Pinions Aria: which notes were caught and which were lost --------------------------------
+; A note that lands in the bar flashes the progress bar (PnFlashAt); a lost one does not. A note
+;   that was low (lowest 18 % of the note area) and is gone next scan has landed; a flash within
+;   0.7 s of a landing = caught, none = lost. A flash with no landing seen still counts a caught
+;   note. Lost notes the bar was going for push the departure margin up by 0.03 s (at most
+;   0.30 s); every caught note takes 0.004 s off (not below 0.08 s). Per fight: BfPnLand landed,
+;   BfPnCatch caught - in the log, the recording, the self-tune score and the community stats.
+BfPnNotes() {
+	global NoteFresh, NoteAllN, NoteAllX, NoteAllY, NoteH, PnFlashAt, PnWhy, QpcFreq
+	global BfPnLand, BfPnCatch, BfPnPend, BfPnPrev, BfPnFlashSeen, BfPnMargin
+	DllCall("QueryPerformanceCounter", "Int64*", now)
+	if (!IsObject(BfPnPend))
+		BfPnPend := [], BfPnPrev := []
+	if (NoteFresh)
+		{
+		cur := []
+		Loop, % NoteAllN
+			cur.Push([NoteAllX[A_Index], NoteAllY[A_Index]])
+		for i, pv in BfPnPrev
+			{
+			if (pv[2] < NoteH * 0.82)
+				continue
+			still := false
+			for j, c in cur
+				if (Abs(c[1] - pv[1]) <= 55 and c[2] >= pv[2] - 12)
+					still := true
+			if (!still)
+				BfPnPend.Push({t: now, going: (InStr(PnWhy, "go ") = 1 or InStr(PnWhy, "resonance: note"))})
+			}
+		BfPnPrev := cur
+		}
+	if (PnFlashAt and PnFlashAt != BfPnFlashSeen)
+		{
+		BfPnFlashSeen := PnFlashAt
+		BfPnCatch++
+		if (BfPnPend.MaxIndex())
+			BfPnPend.RemoveAt(1)
+		BfPnLand++
+		BfPnMarginLearn(-0.004)
+		}
+	while (BfPnPend.MaxIndex() and (now - BfPnPend[1].t) > 0.7 * QpcFreq)
+		{
+		e := BfPnPend.RemoveAt(1)
+		BfPnLand++
+		BfLog("Pinions: note lost" . (e.going ? " (the bar was going for it)" : ""))
+		if (e.going)
+			BfPnMarginLearn(0.03)
+		}
+}
+
+; the departure margin (seconds), kept between fights and runs in Tuning.ini
+BfPnMarginGet() {
+	global BfPnMargin, DataDir
+	if (BfPnMargin = "")
+		{
+		IniRead, BfPnMargin, %DataDir%\Tuning.ini, pinions, Margin, 0.12
+		if BfPnMargin is not number
+			BfPnMargin := 0.12
+		}
+	return BfPnMargin
+}
+
+BfPnMarginLearn(d) {
+	global BfPnMargin
+	BfPnMargin := Round(Max(0.08, Min(0.30, BfPnMarginGet() + d)), 3)
+}
+
+; at the end of a Pinions fight: what is still waiting counts as lost; the log line and the margin
+BfPnFightEnd() {
+	global BfPnLand, BfPnCatch, BfPnPend, BfPnMargin, DataDir
+	if (IsObject(BfPnPend))
+		BfPnLand += BfPnPend.MaxIndex() ? BfPnPend.MaxIndex() : 0
+	BfPnPend := []
+	if (BfPnLand > 0)
+		BfLog("Pinions: notes caught " . BfPnCatch . " of " . BfPnLand . " (" . (BfPnLand - BfPnCatch) . " lost), departure margin " . BfPnMarginGet() . " s")
+	IniWrite, % BfPnMarginGet(), %DataDir%\Tuning.ini, pinions, Margin
 }
 
 PinProgress() {
@@ -26336,6 +26424,9 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.2.16", ["Pinions Aria: every note that lands is counted as caught (the progress flash) or lost; each fight logs ""notes caught X of Y"" and sends it with the community stats"
+	, "Pinions Aria: the self-tune now judges a fight 70 % on notes caught (30 % on staying on the fish), so it tunes towards catching every note"
+	, "Pinions Aria: the bar leaves for a note earlier after it loses one it was going for (+0.03 s each, up to 0.30 s) and a little later while it keeps catching them; kept between runs"]])
 VersionNotes.Push(["BlueFisch 2.2.15", ["Nates Blade: the fish is still seen when it blends into the red bar behind it (it turns orange-red); a recording showed it lost for half a second, the bar easing off and then left behind"]])
 VersionNotes.Push(["BlueFisch 2.2.14", ["Nates Blade and Thalassar's Ruin: the bar reading can no longer jump to the swords or the ends of the track - each row takes the red stretch of the bar's width nearest where the bar was, and a big jump only counts once the next frame confirms it"]])
 VersionNotes.Push(["BlueFisch 2.2.13", ["Nates Blade: the yellow fish is followed by its colour family, not one exact yellow, so it is not lost when it dims; three rows are read and the ones that agree are averaged"]])

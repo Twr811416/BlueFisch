@@ -33,7 +33,7 @@ const HEAD = {
   Rarities: ['Received', 'Install ID', 'Version', 'Rarity', 'Count'],
   'Lost fights': ['Received', 'Install ID', 'Nickname', 'Version', 'Rod', 'Enchantments', 'Mode', 'Control', 'Ended', 'Rows', 'Recording'],
   Fights: ['Received', 'Install ID', 'Version', 'Rod', 'Enchantments', 'Mode', 'Control', 'Bar width %', 'Kp', 'Kd',
-    'Stopping', 'On fish %', 'Caught', 'Ended', 'Seconds'],
+    'Stopping', 'On fish %', 'Caught', 'Ended', 'Seconds', 'Notes landed', 'Notes caught'],
   Crashes: ['Received', 'Install ID', 'Nickname', 'Version', 'Type', 'Message', 'Where', 'Line', 'Method', 'Rod',
     'Special rod', 'Control', 'Windows', 'AHK', 'End of log'],
   Reports: ['Received', 'Install ID', 'Nickname', 'Version', 'Why', 'Method', 'Rod', 'Special rod', 'Log'],
@@ -150,7 +150,7 @@ function store(d) {
     num(f.kp) !== '' && f.kp >= 0.05 && f.kp <= 2 && num(f.kd) !== '' && f.kd >= 0 && f.kd <= 2
     && num(f.sd) !== '' && f.sd >= 0.2 && f.sd <= 10 && num(f.on) !== '' && f.on >= 0 && f.on <= 100)
     .map(f => [now, id, v, str(f.r, 40), str(f.e, 40), str(f.m, 24), str(f.c, 12), num(f.w), Number(f.kp), Number(f.kd),
-      Number(f.sd), Number(f.on), f.ok == 0 ? 0 : 1, str(f.why, 16), num(f.s)]));
+      Number(f.sd), Number(f.on), f.ok == 0 ? 0 : 1, str(f.why, 16), num(f.s), num(f.nl), num(f.nc)]));
 }
 
 // a player's log, sent with a problem (only when they ticked "also send the log")
@@ -271,7 +271,8 @@ function setup() {
   const ss = SpreadsheetApp.getActive();
   Object.keys(HEAD).forEach(n => {
     const sh = sheet(n);
-    sh.getRange(1, 1, 1, HEAD[n].length).setFontWeight('bold').setBackground('#1d3152').setFontColor('#ffffff');
+    sh.getRange(1, 1, 1, HEAD[n].length).setValues([HEAD[n]])   // new columns get their names too
+      .setFontWeight('bold').setBackground('#1d3152').setFontColor('#ffffff');
     sh.setTabColor('#475569');
   });
   fightFolder();   // makes the Drive folder now (and asks for Drive access once)
