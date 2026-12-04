@@ -3042,7 +3042,14 @@ if (BfTuneActive and FishX >= 0 and RunWidth > 8)
 	{
 	BfTrkN++
 	if (Abs(FishX - BarX) <= RunWidth / 2)
-		BfTrkIn++
+		BfTrkIn++, BfTrkOutRun := 0
+	else
+		{
+		; a slip: the fish out of the bar for 2 frames in a row (one alone can be a misread)
+		BfTrkOutRun++
+		if (BfTrkOutRun = 2)
+			BfTrkSlip++
+		}
 	}
 if (FishX >= 0 and RunWidth > 8)
 	{
@@ -10083,6 +10090,8 @@ BfCatchFinish() {
 		return
 		}
 	BfNoCatchRun := 0
+	if (pc.method = "Rod")
+		BfTelSendSlip()
 	; a clean read teaches BlueFisch the colour of that rarity on this screen
 	if (b.q = 0)
 		BfRarLearn(b.rar, b.col)
@@ -10126,6 +10135,7 @@ BfUncount(pc) {
 		and BfNoCatchRun < 5)
 		{
 		BfTelIssue("popup_missed")
+		BfTelSendSlip()
 		BfNoCatchRun := BfNoCatchRun + 1
 		BfLog("No catch pop-up read, but the fish was on the bar " . Round(BfLastOn) . "% of a " . Round(BfLastSecs) . " s fight - counted as caught")
 		return
@@ -10348,7 +10358,7 @@ BfDiagApply(lvl, save := false) {
 
 BfDiagText(lvl) {
 	if (lvl = 2)
-		return "Basic, plus the end of the log when something goes wrong and a picture of the minigame bar when a rod can't be played (to learn its colours)."
+		return "Basic, plus the end of the log when something goes wrong, recordings of caught fights where the fish slipped out, and a picture of the minigame bar when a rod can't be played (to learn its colours)."
 	if (lvl = 1)
 		return "Anonymous rod stats, lost-fight recordings and crash reports. No log, no pictures."
 	return "Nothing is sent."
@@ -10471,9 +10481,24 @@ BfTelSendFight() {
 	BfLog("Community stats: lost fight sent (" . BfTelFightN . " this session)")
 }
 
+; a caught fight where the fish slipped out of the bar (not a perfect catch): its recording, so
+;   where the steering lets go can be seen (diagnostic data Full only; at most 5 a session)
+BfTelSendSlip() {
+	global BfTelOn, BfTelLogOn, BfTelUrl, BfTelId, BfTelNick, BfVer, BfRecLastCsv, BfRodName, BfRodEnch, SpecialRod, ControlMode
+	global BfTelSlipN, BfLastOn
+	if (BfTelOn != 1 or BfTelLogOn != 1 or BfTelUrl = "" or BfRecLastCsv = "" or BfTelSlipN >= 5 or BfLastOn < 0 or BfLastOn >= 99.5)
+		return
+	BfTelSlipN := BfTelSlipN + 1
+	d := {kind: "fight", v: BfVer, id: BfTelId, nick: BfTelNick, rod: BfRodName, ench: BfRodEnch, mode: SpecialRod, control: ControlMode
+		, why: "caught, slipped " . Round(BfLastOn) . "%", csv: SubStr(BfRecLastCsv, 1, 100000)}
+	BfRecLastCsv := ""
+	BfTelPost(BfJson(d))
+	BfLog("Community stats: recording of a caught fight with slips sent (" . BfTelSlipN . " this session)")
+}
+
 BfTelStart() {
-	global BfTelSess, BfTelFightN, BfTelEarlyN, BfTelFirstSent, BfTelLogN
-	BfTelFightN := 0, BfTelFirstSent := false, BfTelLogN := 0
+	global BfTelSess, BfTelFightN, BfTelEarlyN, BfTelFirstSent, BfTelLogN, BfTelSlipN
+	BfTelFightN := 0, BfTelFirstSent := false, BfTelLogN := 0, BfTelSlipN := 0
 	BfTelSess := ""
 	Loop, 8
 		{
@@ -10824,10 +10849,12 @@ BfTuneNum(v, fallback, lo, hi) {
 ; fight start: pick this rod's values (or start it from a preset / the profile's), new rod => relearn colours
 BfTuneStart() {
 	global BfTuneOn, ControlMode, SpecialRod, Kp, Kd, StoppingDistanceMultiplier, DataDir
-	global BfTuneKeyNow, BfTuneActive, BfTrkN, BfTrkIn, BfProfKp, BfProfKd, BfProfSd, BfTuneLastKey
+	global BfTuneKeyNow, BfTuneActive, BfTrkN, BfTrkIn, BfTrkSlip, BfTrkOutRun, BfProfKp, BfProfKd, BfProfSd, BfTuneLastKey
 	global BfCalibDone, BfCalibTries, BfTuneUseCand, BfRodName, BfRodEnch, BfRodPresets, WhiteBarSize, FishBarLeft, FishBarRight
 	BfTrkN := 0
 	BfTrkIn := 0
+	BfTrkSlip := 0
+	BfTrkOutRun := 0
 	if (!BfTuneActive)
 		{
 		BfProfKp := Kp
@@ -10919,7 +10946,7 @@ BfTuneStart() {
 ;   try one value + step over 3 fights; keep it if it beats the average by half a point (step x1.25),
 ;   else try - step; if both lose, shrink that step (x0.6) and move on to the next value.
 BfTuneFinish(why) {
-	global BfTuneActive, BfTuneKeyNow, BfTrkN, BfTrkIn, DataDir, Kp, Kd, StoppingDistanceMultiplier
+	global BfTuneActive, BfTuneKeyNow, BfTrkN, BfTrkIn, BfTrkSlip, DataDir, Kp, Kd, StoppingDistanceMultiplier
 	global BfProfKp, BfProfKd, BfProfSd, SpecialRod, BfPnLand, BfPnCatch, BfWatch, BfPnMinProg
 	static names := ["Kp", "Kd", "Sd"], d0 := [0.05, 0.05, 0.3], dMin := [0.01, 0.01, 0.05], dMax := [0.2, 0.2, 1.0]
 	static lo := [0.15, 0.05, 1.0], hi := [1.2, 1.0, 6.0]
@@ -10929,7 +10956,10 @@ BfTuneFinish(why) {
 	Kp := BfProfKp, Kd := BfProfKd, StoppingDistanceMultiplier := BfProfSd
 	if (BfTrkN < 60 or why = "forcereset" or why = "stopped" or BfWatch)
 		return
-	score := BfTrkIn / BfTrkN
+	; time on the fish, less 4 points for each time it slipped out: a perfect catch (never out)
+	;   is what is aimed for, so one fight with a slip scores clearly below a clean one
+	onFish := BfTrkIn / BfTrkN
+	score := Max(0, onFish - 0.04 * BfTrkSlip)
 	; Pinions Aria: catching the notes is what counts (80 %), the rest is how much progress the
 	;   fight kept in hand (its lowest point, 30 % or more = full marks) - not time on the fish
 	if (SpecialRod = "Pinions Aria" and BfPnLand >= 1)
@@ -10939,6 +10969,15 @@ BfTuneFinish(why) {
 	IniRead, n, %f%, %key%, Fights, 0
 	IniRead, base, %f%, %key%, Score, 0
 	IniRead, cOn, %f%, %key%, CandOn, 0
+	; scores from before slips counted (2.4.3) aren't comparable: this fight starts the average again
+	IniRead, sv, %f%, %key%, ScoreV, 1
+	fresh := (sv < 2)
+	if (fresh)
+		{
+		cOn := 0
+		IniWrite, 0, %f%, %key%, CandOn
+		IniWrite, 2, %f%, %key%, ScoreV
+		}
 	IniRead, pi, %f%, %key%, TwP, 0
 	IniRead, ph, %f%, %key%, TwPh, 0
 	d := []
@@ -10977,8 +11016,8 @@ BfTuneFinish(why) {
 				IniRead, v, %f%, %key%, c%k%, 0
 				IniWrite, %v%, %f%, %key%, %k%
 				}
-			BfLog("Self-tune " . key . ": kept " . names[idx] . " " . (ph ? "-" : "+") . d[idx] . " (" . Round(base * 100) . "% -> " . Round(avg * 100) . "% on the fish)")
-			BfToast("Steering improved for this rod: " . Round(avg * 100) . "% on the fish", "ok", 4000)
+			BfLog("Self-tune " . key . ": kept " . names[idx] . " " . (ph ? "-" : "+") . d[idx] . " (score " . Round(base * 100) . " -> " . Round(avg * 100) . ")")
+			BfToast("Steering improved for this rod (score " . Round(avg * 100) . ")", "ok", 4000)
 			; a winning 3-fight average is a little lucky: meet it half-way (tested in simulation)
 			base := (base + avg) / 2
 			d[idx] := Min(dMax[idx], d[idx] * 1.25)
@@ -10986,7 +11025,7 @@ BfTuneFinish(why) {
 			}
 		else if (ph = 0)
 			{
-			BfLog("Self-tune " . key . ": " . names[idx] . " +" . d[idx] . " did not help (" . Round(avg * 100) . "% vs " . Round(base * 100) . "%) - trying it lower")
+			BfLog("Self-tune " . key . ": " . names[idx] . " +" . d[idx] . " did not help (score " . Round(avg * 100) . " vs " . Round(base * 100) . ") - trying it lower")
 			ph := 1
 			}
 		else
@@ -10999,9 +11038,9 @@ BfTuneFinish(why) {
 		}
 	else
 		{
-		base := (n <= 1) ? score : base * 0.7 + score * 0.3
+		base := (n <= 1 or fresh) ? score : base * 0.7 + score * 0.3
 		IniWrite, % Round(base, 3), %f%, %key%, Score
-		BfLog("Self-tune " . key . ": fight scored " . Round(score * 100) . "% on the fish (average " . Round(base * 100) . "%)")
+		BfLog("Self-tune " . key . ": fight scored " . Round(score * 100) . " (" . Round(onFish * 100) . "% on the fish, " . BfTrkSlip . " slip" . (BfTrkSlip = 1 ? "" : "s") . "; average " . Round(base * 100) . ")")
 		}
 	; settled: every step at its smallest; a clear drop later starts the search again
 	settled := true
@@ -25016,7 +25055,7 @@ Gui, Font, s9 c%ColorText%, Segoe UI
 stChk := BfTuneOn ? "Checked" : ""
 Gui, Add, CheckBox, x%CX% y966 w420 h20 c%ColorText% vBfTuneOn %stChk% gSessionSettingChanged HwndhC, Self-tune each rod: steering (Precision / Lines) and Perfect cast
 GeneralCtrls.Push(hC)
-IconTips[hC] := "Each rod (read from your hotbar) gets its own`nKp, Kd and Stopping Distance and Perfect cast timing, saved in Documents\BlueFisch\Tuning.ini.`nEach fight is scored by how long the fish stays in the bar;`nsmall changes are kept only when they do better.`nTray menu > Reset learned tuning starts over."
+IconTips[hC] := "Each rod (read from your hotbar) gets its own`nKp, Kd and Stopping Distance and Perfect cast timing, saved in Documents\BlueFisch\Tuning.ini.`nEach fight is scored by how long the fish stays in the bar, less 4 points`nfor every time it slips out (a perfect catch never lets it out);`nsmall changes are kept only when they do better.`nTray menu > Reset learned tuning starts over."
 ocChk := BfOcrOn ? "Checked" : ""
 Gui, Add, CheckBox, x%CX% y990 w420 h20 c%ColorText% vBfOcrOn %ocChk% gSessionSettingChanged HwndhC, Read catch pop-ups (fish, rarity, mutation, weight)
 GeneralCtrls.Push(hC)
@@ -25039,7 +25078,7 @@ dgCh := (BfDiag < 0) ? 1 : BfDiag + 1
 Gui, Add, DropDownList, x%IX% y1084 w%IW% h100 vBfDiagChoice AltSubmit Choose%dgCh% %tlDis% gBfTelChanged HwndhBfDiagDdl, Off|Basic|Full
 GeneralCtrls.Push(hBfDiagDdl)
 ThemedCtrls.Push(hBfDiagDdl)
-IconTips[hBfDiagDdl] := "Basic: twice in the first few minutes, then every 10 minutes and when you stop, a small report:`nversion, minutes, catches, per rod how fights went, counted problems, fish names missing`nfrom the list, screen size and the main settings, and per fight the bar width and steering values`n(for community tuning). A lost fight also sends its recording (at most 5 a session); a crash sends`nthe error and the log's end.`n`nFull: Basic, plus with a problem (F12, a stuck reset, a rod it can't read, a lost fight, an appraiser`nstop) the last 150 lines of the log, with name tags and other players' names taken out (at most 8`na session), and when a rod's minigame is up but can't be played, a picture of just the minigame`nstrip for the vision AI to learn its colours (at most one per rod a run).`n`nNo Roblox name, files or chat. A random ID stands in for you."
+IconTips[hBfDiagDdl] := "Basic: twice in the first few minutes, then every 10 minutes and when you stop, a small report:`nversion, minutes, catches, per rod how fights went, counted problems, fish names missing`nfrom the list, screen size and the main settings, and per fight the bar width and steering values`n(for community tuning). A lost fight also sends its recording (at most 5 a session); a crash sends`nthe error and the log's end.`n`nFull: Basic, plus with a problem (F12, a stuck reset, a rod it can't read, a lost fight, an appraiser`nstop) the last 150 lines of the log, with name tags and other players' names taken out (at most 8`na session), and when a rod's minigame is up but can't be played, a picture of just the minigame`nstrip for the vision AI to learn its colours (at most one per rod a run), and the recording of a caught`nfight where the fish slipped out of the bar (at most 5 a session).`n`nNo Roblox name, files or chat. A random ID stands in for you."
 Gui, Font, s8 Norm c%ColorMuted%, Segoe UI
 Gui, Add, Text, x%CX% y1112 w%TXW% h30 HwndhBfDiagTxt, % BfDiagText(BfDiag)
 GeneralCtrls.Push(hBfDiagTxt)
@@ -27442,6 +27481,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.4.3", ["Self-tune now aims for perfect catches: each time the fish slips out of the bar costs a fight 4 points, so settings that keep it in the whole fight win over ones that are only in most of the time. Learned rods start their average again with the new score", "Diagnostic data Full also sends the recording of a caught fight where the fish slipped out (at most 5 a session), so where the steering lets go can be found"]])
 VersionNotes.Push(["BlueFisch 2.4.2", ["General > Help improve BlueFisch is now one setting, like Windows: Send diagnostic data Off / Basic / Full. Basic is the anonymous rod stats, lost-fight recordings and crash reports; Full adds the log when something goes wrong and minigame pictures for rods it can't play. Your old ticks carry over to the nearest level", "The first-time question now offers Full, Basic or Off"]])
 VersionNotes.Push(["BlueFisch 2.4.1", ["New test option in General: Smart steering. Every fight now teaches BlueFisch how the rod in hand moves (how fast its bar speeds up while held, slows when let go, and its top speed), kept per rod in Tuning.ini, whether the option is on or not", "With it ticked, normal rods and Halibut Harpoon are steered by looking half a second ahead: many ways of holding and letting go are played forward, with the presses still on their way counted, and the one that keeps the fish nearest the middle of the bar is used. Until a rod has been learned (a fight or two), the usual steering plays it"]])
 VersionNotes.Push(["BlueFisch 2.4.0", ["New opt-in in General > Help improve BlueFisch: when a rod's minigame is on screen but BlueFisch can't play it, a picture of just the minigame strip goes to the stats sheet; a vision AI there works out the bar and fish colours, BlueFisch checks them against the picture and keeps them for that rod (rodcolors.ini), and they are shared with everyone through the community file"]])
