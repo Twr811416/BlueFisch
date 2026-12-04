@@ -177,7 +177,7 @@ function store(d) {
       Number(f.sd), Number(f.on), f.ok == 0 ? 0 : 1, str(f.why, 16), num(f.s), num(f.nl), num(f.nc)]));
 }
 
-// a player's log, sent with a problem (only when they ticked "also send the log")
+// a player's log, sent with a problem (only with diagnostic data set to Full)
 function storeLog(d) {
   add('Reports', [[new Date(), d.id, str(d.nick, 24), str(d.v, 16), str(d.why, 24), str(d.method, 10), str(d.rod, 40),
     str(d.special, 24), logText(d.log)]]);
@@ -494,7 +494,7 @@ function buildDashboard(db, calc) {
   db.setRowHeight(1, 14);
   db.getRange('B2:N2').merge().setValue('BlueFisch  ·  Community stats').setFontSize(20).setFontWeight('bold').setFontColor('#ffffff');
   db.setRowHeight(2, 46);
-  db.getRange('B3:N3').merge().setValue('Live totals from players who switched on "Send anonymised rod data". Raw rows are in the tabs at the bottom.').setFontColor(MUTED);
+  db.getRange('B3:N3').merge().setValue('Live totals from players who set "Send diagnostic data" to Basic or Full. Raw rows are in the tabs at the bottom.').setFontColor(MUTED);
   db.setRowHeight(4, 18);
 
   // stat cards
