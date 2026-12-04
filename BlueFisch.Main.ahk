@@ -2540,9 +2540,16 @@ if (!FoundBar and !LineSeen and SpecialRod != "Remembrance" and SpecialRod != "M
 ; Thalassar's Ruin: the bar can be hidden by an effect while the track is still up. Sweep the bar
 ;   (toward where the fish was first, then back and forth every 0.6 s) until it is seen again;
 ;   the fight only counts as over when the track has gone, or after 8 s of sweeping.
+;   Normal rods: only when the bar AND the fish line have been gone for 0.3 s - a bar that
+;   flickers out for a frame is steered by the fish line and the arrow as always (sweeping on
+;   every flicker lost the fish on rods like Duskwire)
 if (FoundBar)
-	ThalSweepT := 0
-else if (!BfWatch and ((BfThal or BfNate) ? ThalTrackOK : (SpecialRod = "None" and UiEdgeOn and TrackEdgesVisible()))
+	ThalSweepT := 0, BarGoneT := 0
+else if (!BarGoneT)
+	BarGoneT := A_TickCount
+if (!FoundBar and !BfWatch
+	and ((BfThal or BfNate) ? ThalTrackOK
+		: (SpecialRod = "None" and !LineSeen and A_TickCount - BarGoneT >= 300 and UiEdgeOn and TrackEdgesVisible()))
 	and (!ThalSweepT or A_TickCount - ThalSweepT < 8000))
 	{
 	if (!ThalSweepT)
@@ -23181,7 +23188,7 @@ FindColorCenter(targetBGR, tol) {
 GetFishPos() {
 	global FishBarColorTolerance, LastFishX, CaptureW, CaptureH, FishBarLeft, FishColor, BarScanRow
 	global RelLock, SpecialRod, PinFishX, ControlMode, LineFishX, NoiseFishX, CastFishX, RemTargetX, MiguFishX, HaliFishX
-	global TryFishX, BfThal, BfRandom, BfNate
+	global TryFishX, BfThal, BfRandom, BfNate, FishMissN
 	if (SpecialRod = "Castbound")
 		{
 		CastboundScan()
@@ -23261,14 +23268,14 @@ GetFishPos() {
 		fx := ColorListCenterX(fList, tol, row, lx - 55, lx + 55)
 		if (fx >= 0)
 			{
-			LastFishX := fx
+			LastFishX := fx, FishMissN := 0
 			return fx
 			}
 		}
 	fx := ColorListCenterX(fList, tol, row, 0, CaptureW - 1)
 	if (fx >= 0)
 		{
-		LastFishX := fx
+		LastFishX := fx, FishMissN := 0
 		return fx
 		}
 	Loop, 3
@@ -23277,21 +23284,23 @@ GetFishPos() {
 		fx := ColorListCenterX(fList, tol, y2, 0, CaptureW - 1)
 		if (fx >= 0)
 			{
-			LastFishX := fx
+			LastFishX := fx, FishMissN := 0
 			return fx
 			}
 		}
 	fx := FindFishBand(0, CaptureW - 1, true)
 	if (fx >= 0)
 		{
-		LastFishX := fx
+		LastFishX := fx, FishMissN := 0
 		return fx
 		}
-	; normal rods: the fish icon above the track
-	if (SpecialRod = "None")
+	; normal rods: the fish icon above the track - only once the line has been missed 3 frames in a
+	;   row, and only near where the fish was (one missed frame keeps the last place, as before)
+	FishMissN := FishMissN + 1
+	if (SpecialRod = "None" and FishMissN >= 3)
 		{
 		fx := FishIconX()
-		if (fx >= 0)
+		if (fx >= 0 and (LastFishX < 0 or Abs(fx - LastFishX) <= CaptureW * 0.15))
 			{
 			LastFishX := fx
 			return fx
@@ -26985,6 +26994,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.3.8", ["Normal rods (Duskwire and others) keep track again: a bar that drops out for a frame is steered by the fish line and the arrow as before - the bar sweep (2.0.19) only starts once the bar and the fish line have both been gone for 0.3 s, and the fish-icon fallback only after the line is missed 3 frames in a row and near where the fish was"]])
 VersionNotes.Push(["BlueFisch 2.3.7", ["Tryhard Rod: its see-through fish line is found over light backgrounds too (it is lighter over sand than the one dark red it was looked for by)"]])
 VersionNotes.Push(["BlueFisch 2.3.6", ["Thalassar's Ruin over a light background (sand): its see-through track takes the colour of what is behind it, so the track colour is now read from each row instead of assumed dark; the bar is what is redder than the track, so the darker end of the track is not taken for it"]])
 VersionNotes.Push(["BlueFisch 2.3.5", ["Pinions Aria: the self-tune judges a fight 80 % on notes caught and 20 % on the progress it kept in hand (its lowest point) - time on the fish no longer counts; the log shows the lowest progress, Watch & Learn shows your notes caught first"]])
