@@ -2715,7 +2715,13 @@ else if (NoteAt >= 0)
 		NoteW2 := 0
 	if (NoteW2 > 100)
 		NoteW2 := 100
-	if (FishX >= 0)
+	; Halibut: the blue circle is only followed as far as the fish stays well inside the bar (60 %
+	;   of the way to its edge). Followed all the way, the bar ran to the circle at the end of the
+	;   track and left the fish behind - the recordings showed the fish out of the bar for a second
+	;   at the start of the fight and fights lost that way; a perfect catch needs the fish in.
+	if (SpecialRod = "Halibut Harpoon" and FishX >= 0 and RunWidth > 8)
+		FishX := Max(FishX - RunWidth * 0.3, Min(FishX + RunWidth * 0.3, NoteAt))
+	else if (FishX >= 0)
 		FishX := ((NoteAt * NoteW2) + (FishX * (100 - NoteW2))) / 100
 	else if (SpecialRod != "Noiseform")
 		FishX := NoteAt
@@ -27573,6 +27579,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.4.5", ["Halibut Harpoon: the bar no longer runs off to the blue circle and leaves the fish behind. The recordings showed it chasing a circle to the end of the track at the start of the fight, the fish out of the bar for about a second, then the bar swinging all the way back - and fights lost that way. The circle is now only followed as far as the fish stays well inside the bar"]])
 VersionNotes.Push(["BlueFisch 2.4.4", ["Update button: General > Check for updates (and Update BlueFisch in the tray menu) installs a new version straight away - BlueFisch closes, updates and opens again by itself. When an update is found on its own, the button turns into Update now"]])
 VersionNotes.Push(["BlueFisch 2.4.3", ["Self-tune now aims for perfect catches: each time the fish slips out of the bar costs a fight 4 points, so settings that keep it in the whole fight win over ones that are only in most of the time. Learned rods start their average again with the new score", "Diagnostic data Full also sends the recording of a caught fight where the fish slipped out (at most 5 a session), so where the steering lets go can be found"]])
 VersionNotes.Push(["BlueFisch 2.4.2", ["General > Help improve BlueFisch is now one setting, like Windows: Send diagnostic data Off / Basic / Full. Basic is the anonymous rod stats, lost-fight recordings and crash reports; Full adds the log when something goes wrong and minigame pictures for rods it can't play. Your old ticks carry over to the nearest level", "The first-time question now offers Full, Basic or Off"]])
