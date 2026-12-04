@@ -217,8 +217,9 @@ function storeLesson(d) {
 /**
  * A picture of a minigame BlueFisch could not play: saved in a 'BlueFisch shots' Drive folder with a
  * row on the Shots tab; then, when a Gemini API key is set (script property 'geminiKey', free from
- * aistudio.google.com; model in 'geminiModel', default gemini-2.5-flash), the picture is described
- * by it and the colours go back to BlueFisch, which checks them against the picture before using
+ * aistudio.google.com), the picture is described by the newest Flash model the key can use (picked
+ * by geminiPickModel; 'geminiModel' set by hand overrides it), and
+ * the colours go back to BlueFisch, which checks them against the picture before using
  * them, and onto the Rod colours tab, which the community file shares.
  */
 function handleShot(d) {
@@ -262,19 +263,27 @@ function askVision(png, d) {
   const props = PropertiesService.getScriptProperties();
   const keyV = props.getProperty('geminiKey');
   if (!keyV) return null;
-  const model = props.getProperty('geminiModel') || 'gemini-2.5-flash';
+  const fixed = props.getProperty('geminiModel');
+  let model = fixed || props.getProperty('geminiAuto') || geminiPickModel(keyV);
   const prompt = 'This is a crop of the fishing minigame of the Roblox game Fisch. The horizontal track runs across the '
     + 'image between pixel rows ' + d.trackTop + ' and ' + d.trackBottom + ' (from the top). On the track is the player\'s BAR '
     + '(a wider block, often with arrows on it) and the FISH marker (a thin vertical line across the track, sometimes with a '
     + 'small fish icon above it, or a fish icon on the track). Give the exact colours of the bar\'s fill, of the fish marker '
     + 'where it crosses the track, and of the empty track. Answer only with JSON: {"found": true|false, "track_rgb": [r,g,b], '
     + '"bar_rgb": [[r,g,b], ... up to 3 shades], "fish_rgb": [[r,g,b], ... up to 3 shades]}. found is false if there is no minigame.';
-  const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model)
+  const ask = m => UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m)
     + ':generateContent?key=' + encodeURIComponent(keyV), {
     method: 'post', contentType: 'application/json', muteHttpExceptions: true,
     payload: JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: 'image/png', data: png } }] }],
       generationConfig: { response_mime_type: 'application/json', temperature: 0 } })
   });
+  let res = ask(model);
+  // Google retires models: when the picked one has gone, pick again once
+  if (res.getResponseCode() === 404 && !fixed) {
+    props.deleteProperty('geminiAuto');
+    model = geminiPickModel(keyV);
+    res = ask(model);
+  }
   if (res.getResponseCode() !== 200) throw new Error('vision ' + res.getResponseCode() + ' ' + res.getContentText().slice(0, 150));
   const body = JSON.parse(res.getContentText());
   const txt = (((body.candidates || [])[0] || {}).content || {}).parts;
@@ -283,7 +292,25 @@ function askVision(png, d) {
   const bar = (j.bar_rgb || []).map(hex).filter(Boolean).slice(0, 3);
   const fish = (j.fish_rgb || []).map(hex).filter(Boolean).slice(0, 3);
   if (!bar.length || !fish.length) return null;
-  return { bar: bar, fish: fish, track: hex(j.track_rgb) };
+  return { bar: bar, fish: fish, track: hex(j.track_rgb), model: model };
+}
+
+// the newest Flash model this key can use for pictures (Google keeps a 'gemini-flash-latest' name
+//   pointing at it; otherwise the highest-numbered stable Flash), remembered in 'geminiAuto'
+function geminiPickModel(keyV) {
+  const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000&key='
+    + encodeURIComponent(keyV), { muteHttpExceptions: true });
+  if (res.getResponseCode() !== 200) throw new Error('model list ' + res.getResponseCode() + ' ' + res.getContentText().slice(0, 150));
+  const names = (JSON.parse(res.getContentText()).models || [])
+    .filter(m => (m.supportedGenerationMethods || []).indexOf('generateContent') >= 0)
+    .map(m => String(m.name || '').replace(/^models\//, ''))
+    .filter(n => /^gemini-/.test(n) && /flash/.test(n) && !/(image|tts|audio|live|embed|thinking|8b)/.test(n));
+  const ver = n => Number((n.match(/^gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
+  const rank = n => [n === 'gemini-flash-latest' ? 1 : 0, /(preview|exp)/.test(n) ? 0 : 1, /lite/.test(n) ? 0 : 1, ver(n), /\d{3}$/.test(n) ? 0 : 1];
+  names.sort((a, b) => { const x = rank(a), y = rank(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return y[i] - x[i]; return 0; });
+  if (!names.length) throw new Error('no Gemini Flash model is available to this key');
+  PropertiesService.getScriptProperties().setProperty('geminiAuto', names[0]);
+  return names[0];
 }
 
 /**
@@ -305,9 +332,9 @@ function testVision() {
   let out;
   try {
     const c = askVision(png, { trackTop: top, trackBottom: bot });
-    out = c ? 'Gemini works.\n\nIt read: bar ' + c.bar.join(', ') + '   fish ' + c.fish.join(', ') + '   track ' + c.track
+    out = c ? 'Gemini works (model ' + c.model + ').\n\nIt read: bar ' + c.bar.join(', ') + '   fish ' + c.fish.join(', ') + '   track ' + c.track
       + '\n(the test picture is bar 0xB02728, fish 0xFEDF41, track 0x464646)'
-      : 'Gemini answered but found no minigame in the test picture - try again, or set geminiModel to another model.';
+      : 'Gemini answered but found no minigame in the test picture - run it again.';
   } catch (e) { out = 'Gemini did not work: ' + String(e).slice(0, 300); }
   msg(out);
 }

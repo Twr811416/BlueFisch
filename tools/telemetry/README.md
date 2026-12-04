@@ -91,13 +91,13 @@ on the **Shots** tab. To have the colours worked out automatically:
 
 1. Get a free API key at <https://aistudio.google.com/apikey>.
 2. **Apps Script > Project Settings > Script properties > Add script property**: `geminiKey` = the key.
-   (Optional: `geminiModel`, default `gemini-2.5-flash`.)
+   The script picks the newest Flash model the key can use by itself, and picks again when Google
+   retires one. (Optional: `geminiModel` forces a model by name.)
 
 To check the key works: in the Apps Script editor pick **testVision** in the function list and press
 **Run**. It draws a made-up minigame strip (red bar, yellow fish line, grey track), asks Gemini about it
 and shows what came back (also under **Executions**). "Gemini works" with colours close to the ones
-it lists means it's set up; otherwise it shows Gemini's error (a wrong key, or a model name that
-doesn't exist). Nothing is written to the sheet.
+it lists means it's set up; otherwise it shows Gemini's error (for example a wrong key). Nothing is written to the sheet.
 
 Each picture is then described by Gemini; the bar and fish colours go back to the player's BlueFisch,
 which checks them against the picture before using them, and onto the **Rod colours** tab, which the
