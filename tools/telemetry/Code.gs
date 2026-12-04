@@ -36,6 +36,9 @@ const HEAD = {
     'Stopping', 'On fish %', 'Caught', 'Ended', 'Seconds', 'Notes landed', 'Notes caught'],
   Crashes: ['Received', 'Install ID', 'Nickname', 'Version', 'Type', 'Message', 'Where', 'Line', 'Method', 'Rod',
     'Special rod', 'Control', 'Windows', 'AHK', 'End of log'],
+  Shots: ['Received', 'Install ID', 'Nickname', 'Version', 'Why', 'Rod', 'Enchantments', 'Special rod', 'Picture',
+    'Vision answer', 'File ID'],
+  'Rod colours': ['Updated', 'Rod', 'Bar colours', 'Bar tolerance', 'Fish colours', 'Fish tolerance', 'Track colour', 'From'],
   Lessons: ['Received', 'Install ID', 'Nickname', 'Version', 'Rod', 'Enchantments', 'Mode', 'Control', 'On fish %',
     'Notes landed', 'Notes caught', 'Recording'],
   Reports: ['Received', 'Install ID', 'Nickname', 'Version', 'Why', 'Method', 'Rod', 'Special rod', 'Log'],
@@ -43,19 +46,22 @@ const HEAD = {
     'Players', 'Best fights: on fish %', 'All fights: on fish %', 'Updated']
 };
 const MAX_FIGHT_BYTES = 150000;   // a lost fight's recording, sent as text
+const MAX_SHOT_BYTES = 2000000;   // a picture of the minigame strip (PNG, base64)
 
 function doPost(e) {
   try {
     const raw = (e && e.postData && e.postData.contents) || '';
-    if (!raw || raw.length > MAX_FIGHT_BYTES) return reply('rejected');
+    if (!raw || raw.length > MAX_SHOT_BYTES) return reply('rejected');
     const d = JSON.parse(raw);
-    if (d && d.kind !== 'fight' && d.kind !== 'log' && d.kind !== 'lesson' && raw.length > MAX_BYTES) return reply('rejected');
+    const big = d && (d.kind === 'fight' || d.kind === 'log' || d.kind === 'lesson');
+    if (d && d.kind !== 'shot' && raw.length > (big ? MAX_FIGHT_BYTES : MAX_BYTES)) return reply('rejected');
     if (!d || !/^[0-9a-f]{16}$/.test(d.id || '')) return reply('rejected');
     const cache = CacheService.getScriptCache();
     const key = 'n' + d.id;
     const n = Number(cache.get(key) || 0);
     if (n >= MAX_PER_10_MIN) return reply('slow down');
     cache.put(key, String(n + 1), 600);
+    if (d.kind === 'shot') return reply(handleShot(d));
     const lock = LockService.getScriptLock();
     lock.waitLock(15000);
     try {
@@ -75,6 +81,11 @@ function doGet(e) {
   const q = (e && e.parameter) || {};
   if (q.q === 'tune') return reply(tuneText());
   if (q.q === 'dump') return reply(dump(q));
+  if (q.q === 'shot') {
+    const key = PropertiesService.getScriptProperties().getProperty('readKey');
+    if (!key || String(q.key || '') !== key || !/^[\w-]{10,}$/.test(String(q.id || ''))) return reply('no');
+    try { return reply(Utilities.base64Encode(DriveApp.getFileById(q.id).getBlob().getBytes())); } catch (e) { return reply('none'); }
+  }
   return reply('BlueFisch community stats receiver is running.');
 }
 
@@ -88,6 +99,16 @@ function tuneText() {
   if (sh && sh.getLastRow() > 1) {
     sh.getRange(2, 1, sh.getLastRow() - 1, 10).getValues().forEach(r => {
       out += r.map(v => String(v).replace(/[|\r\n]/g, ' ')).join('|') + '\n';
+    });
+  }
+  const rc = SpreadsheetApp.getActive().getSheetByName('Rod colours');
+  if (rc && rc.getLastRow() > 1) {
+    const seen = {};
+    rc.getRange(2, 1, rc.getLastRow() - 1, 6).getValues().reverse().forEach(r => {
+      const rod = String(r[1]); if (!rod || seen[rod]) return; seen[rod] = 1;
+      const b = String(r[2]).split(',')[0], f = String(r[4]).split(',')[0];
+      if (/^0x[0-9A-F]{6}$/i.test(b) && /^0x[0-9A-F]{6}$/i.test(f))
+        out += ['C', rod.replace(/[|\r\n]/g, ' '), b, Number(r[3]) || 14, f, Number(r[5]) || 14].join('|') + '\n';
     });
   }
   if (out.length < 90000) cache.put('tuneText', out, 600);
@@ -193,6 +214,78 @@ function storeLesson(d) {
     str(d.control, 12), num(d.on), num(d.nl), num(d.nc), csv]]);
 }
 
+/**
+ * A picture of a minigame BlueFisch could not play: saved in a 'BlueFisch shots' Drive folder with a
+ * row on the Shots tab; then, when a Gemini API key is set (script property 'geminiKey', free from
+ * aistudio.google.com; model in 'geminiModel', default gemini-2.5-flash), the picture is described
+ * by it and the colours go back to BlueFisch, which checks them against the picture before using
+ * them, and onto the Rod colours tab, which the community file shares.
+ */
+function handleShot(d) {
+  const png = String(d.png || '');
+  if (!/^[A-Za-z0-9+\/=]+$/.test(png) || png.length < 200) return 'bad picture';
+  const blob = Utilities.newBlob(Utilities.base64Decode(png), 'image/png',
+    Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd_HH-mm-ss') + '_'
+    + String(d.rod || 'rod').replace(/[^A-Za-z0-9' -]/g, '').slice(0, 30) + '_' + d.id.slice(0, 6) + '.png');
+  const file = shotFolder().createFile(blob);
+  let answer = '', colors = null;
+  try { colors = askVision(png, d); answer = colors ? JSON.stringify(colors).slice(0, 400) : 'no key / no answer'; }
+  catch (e) { answer = 'error: ' + String(e).slice(0, 200); }
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    add('Shots', [[new Date(), d.id, str(d.nick, 24), str(d.v, 16), str(d.why, 24), str(d.rod, 40), str(d.ench, 40),
+      str(d.special, 24), file.getUrl(), str(answer, 400), file.getId()]]);
+    if (colors && d.rod)
+      add('Rod colours', [[new Date(), str(d.rod, 40), colors.bar.join(','), 14, colors.fish.join(','), 14, colors.track || '', 'vision']]);
+  } finally { lock.releaseLock(); }
+  if (!colors) return 'stored';
+  CacheService.getScriptCache().remove('tuneText');
+  return 'colors\tbar=' + colors.bar.join(',') + '\tfish=' + colors.fish.join(',') + '\ttrack=' + (colors.track || '');
+}
+
+function shotFolder() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('shotFolder');
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) {} }
+  const f = DriveApp.createFolder('BlueFisch shots');
+  props.setProperty('shotFolder', f.getId());
+  return f;
+}
+
+function hex(c) {
+  if (!Array.isArray(c) || c.length < 3) return '';
+  return '0x' + c.slice(0, 3).map(v => ('0' + Math.max(0, Math.min(255, Math.round(Number(v) || 0))).toString(16)).slice(-2)).join('').toUpperCase();
+}
+
+function askVision(png, d) {
+  const props = PropertiesService.getScriptProperties();
+  const keyV = props.getProperty('geminiKey');
+  if (!keyV) return null;
+  const model = props.getProperty('geminiModel') || 'gemini-2.5-flash';
+  const prompt = 'This is a crop of the fishing minigame of the Roblox game Fisch. The horizontal track runs across the '
+    + 'image between pixel rows ' + d.trackTop + ' and ' + d.trackBottom + ' (from the top). On the track is the player\'s BAR '
+    + '(a wider block, often with arrows on it) and the FISH marker (a thin vertical line across the track, sometimes with a '
+    + 'small fish icon above it, or a fish icon on the track). Give the exact colours of the bar\'s fill, of the fish marker '
+    + 'where it crosses the track, and of the empty track. Answer only with JSON: {"found": true|false, "track_rgb": [r,g,b], '
+    + '"bar_rgb": [[r,g,b], ... up to 3 shades], "fish_rgb": [[r,g,b], ... up to 3 shades]}. found is false if there is no minigame.';
+  const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model)
+    + ':generateContent?key=' + encodeURIComponent(keyV), {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    payload: JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: 'image/png', data: png } }] }],
+      generationConfig: { response_mime_type: 'application/json', temperature: 0 } })
+  });
+  if (res.getResponseCode() !== 200) throw new Error('vision ' + res.getResponseCode() + ' ' + res.getContentText().slice(0, 150));
+  const body = JSON.parse(res.getContentText());
+  const txt = (((body.candidates || [])[0] || {}).content || {}).parts;
+  const j = JSON.parse(((txt || [])[0] || {}).text || '{}');
+  if (!j.found) return null;
+  const bar = (j.bar_rgb || []).map(hex).filter(Boolean).slice(0, 3);
+  const fish = (j.fish_rgb || []).map(hex).filter(Boolean).slice(0, 3);
+  if (!bar.length || !fish.length) return null;
+  return { bar: bar, fish: fish, track: hex(j.track_rgb) };
+}
+
 function storeCrash(d) {
   add('Crashes', [[new Date(), d.id, str(d.nick, 24), str(d.v, 16), str(d.type, 20), str(d.msg, 300), str(d.what, 60),
     num(d.line), str(d.method, 10), str(d.rod, 40), str(d.special, 24), str(d.control, 12), str(d.os, 16), str(d.ahk, 12),
@@ -287,6 +380,7 @@ function setup() {
     sh.setTabColor('#475569');
   });
   fightFolder();   // makes the Drive folder now (and asks for Drive access once)
+  shotFolder();
   // the key for read access (?q=dump), shown on the Access tab - only you can open this sheet
   const props = PropertiesService.getScriptProperties();
   if (!props.getProperty('readKey')) props.setProperty('readKey', Utilities.getUuid().replace(/-/g, ''));

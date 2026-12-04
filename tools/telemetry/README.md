@@ -82,3 +82,18 @@ and Random Rod's rerolls change the bar too.
 
 Without the key it answers `no`. To change the key: **Project Settings > Script properties**,
 delete `readKey`, run **setup** again.
+
+## Rod colours from pictures (vision AI)
+
+Players who tick **Send a picture of the minigame bar when a rod isn't recognised** send a crop of just
+the minigame strip when BlueFisch can't play a rod. It lands in a **BlueFisch shots** Drive folder and
+on the **Shots** tab. To have the colours worked out automatically:
+
+1. Get a free API key at <https://aistudio.google.com/apikey>.
+2. **Apps Script > Project Settings > Script properties > Add script property**: `geminiKey` = the key.
+   (Optional: `geminiModel`, default `gemini-2.5-flash`.)
+
+Each picture is then described by Gemini; the bar and fish colours go back to the player's BlueFisch,
+which checks them against the picture before using them, and onto the **Rod colours** tab, which the
+community file shares with everyone. The key stays in the script; the app never sees it. With
+the read key, `…/exec?q=shot&key=KEY&id=FILEID` returns a picture (base64) for whoever fixes BlueFisch.

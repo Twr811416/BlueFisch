@@ -1934,6 +1934,7 @@ Tip(10, "Failsafe: " . NavigationFailsafeCount . "/" . NavigationShakeFailsafe)
 if (NavigationFailsafeCount >= NavigationShakeFailsafe)
 	{
 	settimer, NavigationShakeFailsafe, off
+	BfShotMaybe("shake ran out")
 	CastFailCount++
 	ForceReset := true
 	}
@@ -2063,6 +2064,8 @@ if (!MgFightMode)
 if (BarCalcFailsafeCounter >= BarCalcLimit)
 	{
 	settimer, BarCalculationFailsafe, off
+	if (!MgFightMode)
+		BfShotMaybe("bar not found")
 	CastFailCount++
 	ForceReEquip := true
 	ForceReset := true
@@ -5080,11 +5083,16 @@ BfOnError(ex) {
 ;   Line: type|rod|enchantments|control|bar %|Kp|Kd|Sd|fights|players
 
 BfCommLoad() {
-	global BfComm, DataDir
-	BfComm := {}
+	global BfComm, DataDir, BfCommCol
+	BfComm := {}, BfCommCol := {}
 	Loop, Read, %DataDir%\community-tune.txt
 		{
 		p := StrSplit(A_LoopReadLine, "|")
+		if (p[1] = "C" and p.MaxIndex() >= 6 and RegExMatch(p[3], "^0x[0-9A-Fa-f]{6}") and RegExMatch(p[5], "^0x[0-9A-Fa-f]{6}"))
+			{
+			BfCommCol["" . BfKey(p[2])] := {FishColor: p[5], FishBarColorTolerance: p[6] + 0, BarLeftColor: p[3], BarRightColor: p[3], BarColorTolerance: p[4] + 0}
+			continue
+			}
 		if (p.MaxIndex() < 10 or (p[1] != "R" and p[1] != "W"))
 			continue
 		kp := p[6] + 0, kd := p[7] + 0, sd := p[8] + 0
@@ -5944,6 +5952,214 @@ BfTelLog(why) {
 		, log: SubStr(BfScrub(BfReportHeader() . "`n" . BfTail(BfLogText(), 150)), -29999)}
 	BfTelPost(BfJson(d))
 	BfLog("Community stats: log sent (" . why . ")")
+}
+
+; ---- rod colours from a snapshot -------------------------------------------------------------------
+; When a rod's minigame is on screen but BlueFisch can't play it (the shake or the bar search runs
+;   out while the track's edges are visible), and the player ticked "send a picture of the minigame
+;   bar", a crop of just the minigame strip goes to the stats sheet. The sheet's script asks a vision
+;   AI for the bar, fish and track colours and answers with them. BlueFisch checks them against the
+;   same crop (the nearest real pixel colours, a bar 20+ px wide, a fish 3-40 px) and keeps them for
+;   that rod in rodcolors.ini; the sheet shares them with everyone. At most one try per rod a run.
+
+BfShotMaybe(why) {
+	global BfTelOn, BfShotOn, BfTelUrl, BfShotReq, BfShotDone, BfRodName, UiEdgeOn, RobloxHwnd
+	if (BfTelOn != 1 or BfShotOn != 1 or BfTelUrl = "" or IsObject(BfShotReq) or !RobloxHwnd)
+		return
+	if (!IsObject(BfShotDone))
+		BfShotDone := {}
+	k := "k" . BfKey(BfRodName != "" ? BfRodName : "unknown")
+	if (BfShotDone.HasKey(k) or BfShotDone.Count() >= 4)
+		return
+	CaptureStrip()
+	CaptureEdgeStrips()
+	if (!(UiEdgeOn and TrackEdgesVisible()))
+		return
+	BfShotDone[k] := 1
+	BfShotSend(why)
+}
+
+; the strip: the track with 80 px above (fish icons, the line) and 60 below
+BfShotGrab(ByRef w, ByRef h, ByRef trTop, ByRef trBot) {
+	static hDC := 0, hBM := 0, pBits := 0, bw := 0, bh := 0
+	global hCaptureScreenDC, RobloxHwnd, FishBarLeft, FishBarRight, FishBarTop, FishBarBottom
+	x0 := Round(FishBarLeft) - 40, y0 := Round(FishBarTop) - 80
+	w := Round(FishBarRight - FishBarLeft) + 80, h := Round(FishBarBottom - FishBarTop) + 140
+	trTop := 80, trBot := Round(FishBarBottom - FishBarTop) + 80
+	if (w < 40 or h < 40 or !hCaptureScreenDC)
+		return 0
+	if (bw != w or bh != h)
+		{
+		if (hBM)
+			DllCall("DeleteObject", "Ptr", hBM)
+		if (!hDC)
+			hDC := DllCall("CreateCompatibleDC", "Ptr", hCaptureScreenDC, "Ptr")
+		VarSetCapacity(bi, 40, 0)
+		NumPut(40, bi, 0, "UInt"), NumPut(w, bi, 4, "Int"), NumPut(-h, bi, 8, "Int")
+		NumPut(1, bi, 12, "UShort"), NumPut(32, bi, 14, "UShort")
+		hBM := DllCall("CreateDIBSection", "Ptr", hDC, "Ptr", &bi, "UInt", 0, "Ptr*", pBits, "Ptr", 0, "UInt", 0, "Ptr")
+		if (!hBM)
+			return 0
+		DllCall("SelectObject", "Ptr", hDC, "Ptr", hBM, "Ptr")
+		bw := w, bh := h
+		}
+	RobloxClientRect(RobloxHwnd, cwx, cwy)
+	DllCall("BitBlt", "Ptr", hDC, "Int", 0, "Int", 0, "Int", w, "Int", h, "Ptr", hCaptureScreenDC, "Int", cwx + x0, "Int", cwy + y0, "UInt", 0x00CC0020)
+	return pBits
+}
+
+BfB64File(path) {
+	f := FileOpen(path, "r")
+	if (!IsObject(f))
+		return ""
+	n := f.Length, VarSetCapacity(buf, n, 0), f.RawRead(buf, n), f.Close()
+	DllCall("crypt32\CryptBinaryToStringW", "Ptr", &buf, "UInt", n, "UInt", 0x40000001, "Ptr", 0, "UInt*", chars)
+	VarSetCapacity(out, chars * 2, 0)
+	DllCall("crypt32\CryptBinaryToStringW", "Ptr", &buf, "UInt", n, "UInt", 0x40000001, "Str", out, "UInt*", chars)
+	return out
+}
+
+BfShotSend(why) {
+	global BfTelUrl, BfTelId, BfTelNick, BfVer, BfRodName, BfRodEnch, SpecialRod, FishingMethod, DataDir
+	global BfShotReq, BfShotT, BfShotRod, BfShotW, BfShotH, BfShotTop, BfShotBot, BfShotBits, FishColor, BarLeftColor
+	p := BfShotGrab(w, h, trTop, trBot)
+	if (!p)
+		return
+	; keep a copy of the pixels for checking the answer
+	VarSetCapacity(BfShotBits, w * h * 4, 0)
+	DllCall("RtlMoveMemory", "Ptr", &BfShotBits, "Ptr", p, "UPtr", w * h * 4)
+	BfShotW := w, BfShotH := h, BfShotTop := trTop, BfShotBot := trBot, BfShotRod := BfRodName
+	dir := DataDir . "\Logs\Shots"
+	if !InStr(FileExist(dir), "D")
+		FileCreateDir, %dir%
+	FormatTime, st, , yyyy-MM-dd_HH-mm-ss
+	f := dir . "\" . st . "_" . RegExReplace(BfRodName != "" ? BfRodName : "rod", "[^\w' -]") . ".png"
+	if (!BfSavePng(p, w, h, f))
+		return
+	b64 := BfB64File(f)
+	if (b64 = "" or StrLen(b64) > 1800000)
+		return
+	d := {kind: "shot", v: BfVer, id: BfTelId, nick: BfTelNick, why: why, rod: BfRodName, ench: BfRodEnch, special: SpecialRod
+		, method: FishingMethod, w: w, h: h, trackTop: trTop, trackBottom: trBot, fishCol: FishColor, barCol: BarLeftColor, png: b64}
+	try
+		{
+		r := ComObjCreate("WinHttp.WinHttpRequest.5.1")
+		r.SetTimeouts(5000, 10000, 60000, 60000)
+		r.Open("POST", BfTelUrl, true)
+		r.SetRequestHeader("Content-Type", "text/plain; charset=utf-8")
+		r.Send(BfJson(d))
+		}
+	catch
+		return
+	BfShotReq := r, BfShotT := A_TickCount
+	BfLog("Snapshot of the " . (BfRodName != "" ? BfRodName : "unread rod") . " minigame sent (" . why . ") - asking for its colours")
+	SetTimer, BfShotCheck, 1000
+}
+
+BfShotCheck:
+BfShotOk := -1
+try
+	{
+	if (BfShotReq.WaitForResponse(0))
+		BfShotOk := (BfShotReq.Status = 200) ? 1 : 0
+	}
+catch
+	BfShotOk := 0
+if (BfShotOk = -1 and A_TickCount - BfShotT < 90000)
+	return
+SetTimer, BfShotCheck, Off
+BfShotTxt := ""
+if (BfShotOk = 1)
+	try BfShotTxt := BfShotReq.ResponseText
+BfShotReq := ""
+BfShotAnswer(BfShotTxt)
+return
+
+; "colors<TAB>bar=0x..,0x..<TAB>fish=0x..<TAB>track=0x.." -> checked against the crop, then kept
+BfShotAnswer(t) {
+	global BfShotRod, DataDir, BfRodName, BfRodApplied
+	if (SubStr(t, 1, 6) != "colors")
+		{
+		BfLog("Snapshot: no colours came back" . (t != "" ? " (" . SubStr(t, 1, 60) . ")" : ""))
+		return
+		}
+	v := {}
+	for i, part in StrSplit(t, "`t")
+		if (p := InStr(part, "="))
+			v[SubStr(part, 1, p - 1)] := SubStr(part, p + 1)
+	bar := BfShotRefine(v.bar, 20, 9999, bt)
+	fish := BfShotRefine(v.fish, 3, 40, ft)
+	if (bar = "" or fish = "")
+		{
+		BfLog("Snapshot: the colours that came back don't fit the picture (bar " . v.bar . ", fish " . v.fish . ") - not used")
+		return
+		}
+	k := BfKey(BfShotRod != "" ? BfShotRod : "unknown")
+	f := DataDir . "\rodcolors.ini"
+	IniWrite, %BfShotRod%, %f%, %k%, Name
+	IniWrite, %bar%, %f%, %k%, Bar
+	IniWrite, %bt%, %f%, %k%, BarTol
+	IniWrite, %fish%, %f%, %k%, Fish
+	IniWrite, %ft%, %f%, %k%, FishTol
+	BfLog("Snapshot: learned " . (BfShotRod != "" ? BfShotRod : "this rod") . "'s colours - bar " . bar . " (" . bt . "), fish " . fish . " (" . ft . ")")
+	BfToast("Learned " . (BfShotRod != "" ? BfShotRod : "this rod") . "'s minigame colours", "ok", 6000)
+	; the rod in hand: use them from the next cast
+	if (BfShotRod = BfRodName and BfRodApplied)
+		{
+		BfRodApplied := false
+		BfRodApply()
+		}
+}
+
+; the colour actually on the crop nearest a suggested one (its pixels' median), and a tolerance that
+;   covers their spread; "" when its pixels don't make runs of the right width on the track rows
+BfShotRefine(list, minW, maxW, ByRef tol) {
+	global BfShotBits, BfShotW, BfShotH, BfShotTop, BfShotBot
+	tol := 0
+	for i, c in StrSplit(list, ",")
+		{
+		c := Trim(c)
+		if !RegExMatch(c, "^0x[0-9A-Fa-f]{6}$")
+			continue
+		sr := (c >> 16) & 0xFF, sg := (c >> 8) & 0xFF, sb := c & 0xFF
+		; only pixels of stretches the right width count (a black fish line, not the black track)
+		rs := [], gs := [], bs := []
+		y := BfShotTop + 2
+		while (y <= BfShotBot - 2)
+			{
+			runS := -1, cr := [], cg := [], cb := []
+			Loop, % BfShotW + 1
+				{
+				x := A_Index - 1, hit := false
+				if (x < BfShotW)
+					{
+					px := NumGet(BfShotBits, (y * BfShotW + x) * 4, "UInt")
+					r := (px >> 16) & 0xFF, g := (px >> 8) & 0xFF, b := px & 0xFF
+					if (Abs(r - sr) + Abs(g - sg) + Abs(b - sb) <= 45)
+						hit := true, cr.Push(r), cg.Push(g), cb.Push(b)
+					}
+				if (hit and runS < 0)
+					runS := x
+				else if (!hit and runS >= 0)
+					{
+					if (x - runS >= minW and x - runS <= maxW)
+						for j, v in cr
+							rs.Push(v), gs.Push(cg[j]), bs.Push(cb[j])
+					runS := -1, cr := [], cg := [], cb := []
+					}
+				}
+			y += 3
+			}
+		if (rs.MaxIndex() < 6)
+			continue
+		mr := MedianOf(rs), mg := MedianOf(gs), mb := MedianOf(bs)
+		sp := 0
+		for j, r in rs
+			sp := Max(sp, Abs(r - mr), Abs(gs[j] - mg), Abs(bs[j] - mb))
+		tol := Max(8, Min(30, Round(sp * 0.6)))
+		return Format("0x{:02X}{:02X}{:02X}", mr, mg, mb)
+		}
+	return ""
 }
 
 BfTelCrash(type, msg, what, ln, logTail) {
@@ -8126,7 +8342,19 @@ BfIsRodPreset() {
 ;   yours). Nates Blade: a solid red bar (176,39,40) on a dark red track with a red glow, and a
 ;   yellow fish icon (253,224,63) instead of the grey line; its bar grows as you reel.
 BfRodColPreset(name) {
+	global DataDir, BfCommCol
 	k := BfKey(name)
+	; learned from a snapshot (this PC), then shared by others (community file)
+	IniRead, lb, %DataDir%\rodcolors.ini, %k%, Bar, %A_Space%
+	IniRead, lf, %DataDir%\rodcolors.ini, %k%, Fish, %A_Space%
+	if (lb != "" and lf != "")
+		{
+		IniRead, lbt, %DataDir%\rodcolors.ini, %k%, BarTol, 14
+		IniRead, lft, %DataDir%\rodcolors.ini, %k%, FishTol, 14
+		return {FishColor: lf, FishBarColorTolerance: lft, BarLeftColor: lb, BarRightColor: lb, BarColorTolerance: lbt}
+		}
+	if (IsObject(BfCommCol) and BfCommCol.HasKey(k))
+		return BfCommCol[k]
 	if (k = "natesblade")
 		return {FishColor: "0xFDE03F", FishBarColorTolerance: 30, BarLeftColor: "0xB02728", BarRightColor: "0xB02728", BarColorTolerance: 14}
 	return ""
@@ -9890,7 +10118,7 @@ BfReadable(c) {
 ;   No Roblox name, screenshots, files or chat; a random install ID stands in for the player.
 ;   The last report is kept in Documents\BlueFisch\Logs\telemetry-last.json to look at.
 BfTelInit() {
-	global BfTelUrl, BfTelOn, BfTelId, BfTelNick, SettingsFile, BfTelLogOn
+	global BfTelUrl, BfTelOn, BfTelId, BfTelNick, SettingsFile, BfTelLogOn, BfShotOn
 	BfTelUrl := ""
 	Loop, Read, %A_ScriptDir%\telemetry.txt
 		{
@@ -9917,6 +10145,7 @@ BfTelInit() {
 		}
 	IniRead, BfTelNick, %SettingsFile%, GUI, StatsNickname, %A_Space%
 	IniRead, BfTelLogOn, %SettingsFile%, GUI, ShareLog, 0
+	IniRead, BfShotOn, %SettingsFile%, GUI, ShareShots, 0
 	BfTelNick := BfTelCleanNick(BfTelNick)
 	BfTelReset()
 }
@@ -10279,6 +10508,9 @@ GuiControlGet, BfTelNickV, 1:, BfTelNickIn
 GuiControlGet, BfTelLogV, 1:, BfTelLogChk
 BfTelLogOn := BfTelLogV ? 1 : 0
 IniWrite, %BfTelLogOn%, %SettingsFile%, GUI, ShareLog
+GuiControlGet, BfShotV, 1:, BfShotChk
+BfShotOn := BfShotV ? 1 : 0
+IniWrite, %BfShotOn%, %SettingsFile%, GUI, ShareShots
 BfTelOn := BfTelChkV ? 1 : 0
 BfTelNick := BfTelCleanNick(BfTelNickV)
 IniWrite, %BfTelOn%, %SettingsFile%, GUI, ShareStats
@@ -24579,7 +24811,7 @@ Gui, Font, s8 Norm c%ColorMuted%, Segoe UI
 Gui, Add, Text, x%CX% y1014 w%TXW% h20 HwndhL, Catches are logged to Documents\BlueFisch\Logs\catches.csv
 GeneralCtrls.Push(hL)
 
-hC := AddPanel(CARDX, 1052, CARDW, 142)
+hC := AddPanel(CARDX, 1052, CARDW, 168)
 GeneralCtrls.Push(hC)
 Gui, Font, s8 Bold c%ColorMuted%, Segoe UI
 Gui, Add, Text, x%CX% y1062 w%TXW% h16 HwndhL, HELP IMPROVE BLUEFISCH
@@ -24606,6 +24838,10 @@ Gui, Font, s9 Norm c%ColorText%, Segoe UI
 tlLogChk := (BfTelLogOn = 1) ? "Checked" : ""
 Gui, Add, CheckBox, x%CX% y1166 w520 h20 c%ColorText% vBfTelLogChk %tlLogChk% %tlDis% gBfTelChanged HwndhBfTelLogChk, Also send the log when something goes wrong (to fix it faster)
 GeneralCtrls.Push(hBfTelLogChk)
+tlShotChk := (BfShotOn = 1) ? "Checked" : ""
+Gui, Add, CheckBox, x%CX% y1192 w560 h20 c%ColorText% vBfShotChk %tlShotChk% %tlDis% gBfTelChanged HwndhBfShotChk, Send a picture of the minigame bar when a rod isn't recognised (to learn its colours)
+GeneralCtrls.Push(hBfShotChk)
+IconTips[hBfShotChk] := "When a rod's minigame is on screen but BlueFisch can't play it, a picture of just the minigame`nstrip (no chat, names or anything else) goes to the stats sheet, where a vision AI works out the bar`nand fish colours. BlueFisch checks them and keeps them for that rod, and they are shared with everyone.`nAt most one per rod a run. Needs the first box."
 IconTips[hBfTelLogChk] := "With a problem - F12, a stuck reset, a rod it can't read, a lost fight, an appraiser stop -`nthe last 150 lines of BlueFisch's log go with the report, so the problem can be found without`nyou sending files. Name tags (@names) and other players' names in catch messages are taken out.`nAt most 8 a session. Needs the box above."
 Gui, Font, s9 Norm c%ColorMuted%, Segoe UI
 return
@@ -26994,6 +27230,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.4.0", ["New opt-in in General > Help improve BlueFisch: when a rod's minigame is on screen but BlueFisch can't play it, a picture of just the minigame strip goes to the stats sheet; a vision AI there works out the bar and fish colours, BlueFisch checks them against the picture and keeps them for that rod (rodcolors.ini), and they are shared with everyone through the community file"]])
 VersionNotes.Push(["BlueFisch 2.3.8", ["Normal rods (Duskwire and others) keep track again: a bar that drops out for a frame is steered by the fish line and the arrow as before - the bar sweep (2.0.19) only starts once the bar and the fish line have both been gone for 0.3 s, and the fish-icon fallback only after the line is missed 3 frames in a row and near where the fish was"]])
 VersionNotes.Push(["BlueFisch 2.3.7", ["Tryhard Rod: its see-through fish line is found over light backgrounds too (it is lighter over sand than the one dark red it was looked for by)"]])
 VersionNotes.Push(["BlueFisch 2.3.6", ["Thalassar's Ruin over a light background (sand): its see-through track takes the colour of what is behind it, so the track colour is now read from each row instead of assumed dark; the bar is what is redder than the track, so the darker end of the track is not taken for it"]])
