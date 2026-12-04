@@ -3094,7 +3094,7 @@ if (PrevSampleT > 0)
 		BarVel := VsA*rawBarVel + (1-VsA)*BarVel
 		FishVel := VsA*rawFishVel + (1-VsA)*FishVel
 		; every frame teaches Smart steering how this rod's bar moves (on or off)
-		BfPhysLearn(rawBarVel, dtP, PrecisionDown, RunWidth / 2, BarX)
+		BfPhysLearn(tNowP / QpcFreq, BarX, PrecisionDown, RunWidth / 2)
 		PrevBarX := BarX
 		PrevFishX := FishX
 		PrevSampleT := tNowP
@@ -3112,11 +3112,23 @@ RelVel := BarVel - FishVel
 
 SteadyTarget := (TargetIsNote and SpecialRod != "Halibut Harpoon")
 ; Smart steering: plays this rod with its learned movement when it is on and the rod is learned
-if (BfSmartOn and FishX >= 0 and RunWidth > 8 and !SteadyTarget
+if (BfSmartOn and !BfSmartOff and FishX >= 0 and RunWidth > 8 and !SteadyTarget
 	and (SpecialRod = "None" or SpecialRod = "Halibut Harpoon") and BfSmartReady())
 	{
-	WantDown := BfSmartDecide(BarX, BarVel, FishX, FishVel, RunWidth, PrecisionDown)
-	goto PrecisionApply
+	; the moment the fish slips out of the bar under it (2 frames), the usual steering takes this
+	;   fight over: a wrong idea of the rod must never cost more than that
+	BfSmartUsed := true
+	BfSmartOutN := (Abs(FishX - BarX) > RunWidth / 2) ? BfSmartOutN + 1 : 0
+	if (BfSmartOutN >= 2)
+		{
+		BfSmartOff := true
+		BfLog("Smart steering let the fish slip - the usual steering plays the rest of this fight")
+		}
+	else
+		{
+		WantDown := BfSmartDecide(BarX, BarVel, FishX, FishVel, RunWidth, PrecisionDown)
+		goto PrecisionApply
+		}
 	}
 
 if (SpecialRod = "Noiseform")
@@ -5990,69 +6002,109 @@ BfTelLog(why) {
 ;   fish nearest the middle of the bar, with a heavy cost on the fish leaving it. Until a rod has
 ;   been learned (about 4 s of each), the usual steering plays it.
 
-BfPhysLearn(v, dt, held, halfW, barX) {
-	global BfPhys, BfPhysPV, BfPhysHeld, BfPhysHeldT, BfPhysChg, FishBarLeft, FishBarRight
+BfPhysLearn(t, barX, held, halfW) {
+	global BfPhys, BfPhysHeld, BfPhysHeldT, BfPhysChg, BfPhysBuf, BfPhysFitT, FishBarLeft, FishBarRight
+	static win := 0.25, lat := 0.07
 	if (!IsObject(BfPhys))
 		return
-	; the button's effect shows a few frames late: learn only once it has been held (or let go) 70 ms
-	;   (the last few changes are kept for the look ahead too: presses still on their way)
+	; the button's last changes, for the look ahead (presses still on their way)
 	if (held != BfPhysHeld)
 		{
-		BfPhysHeld := held, BfPhysHeldT := A_TickCount
+		BfPhysHeld := held, BfPhysHeldT := t, BfPhysBuf := []
 		BfPhysChg.Push([A_TickCount, held])
 		if (BfPhysChg.Length() > 8)
 			BfPhysChg.RemoveAt(1)
 		}
-	; at a wall the bar stops, and a long gap or a lost bar says nothing: start again from the next frame
-	if (dt > 0.06 or halfW < 4 or barX - halfW <= FishBarLeft + 6 or barX + halfW >= FishBarRight - 6 or Abs(v) > 6000)
+	; at a wall the bar stops, and a long gap says nothing: start the stretch again
+	if (halfW < 4 or barX - halfW <= FishBarLeft + 6 or barX + halfW >= FishBarRight - 6
+		or (BfPhysBuf.Length() and t - BfPhysBuf[BfPhysBuf.Length()][1] > 0.1))
 		{
-		BfPhysPV := ""
+		BfPhysBuf := []
 		return
 		}
-	if (BfPhysPV != "" and A_TickCount - BfPhysHeldT >= 70)
+	; the press shows on the bar a little late
+	if (t - BfPhysHeldT < lat)
+		return
+	BfPhysBuf.Push([t, barX])
+	while (BfPhysBuf.Length() and BfPhysBuf[1][1] < t - win)
+		BfPhysBuf.RemoveAt(1)
+	n := BfPhysBuf.Length()
+	if (n < 5 or BfPhysBuf[n][1] - BfPhysBuf[1][1] < win * 0.8 or t - BfPhysFitT < win / 2)
+		return
+	; a smooth curve through the stretch (x = c0 + c1 u + c2 u^2): single frames jitter by a few
+	;   pixels, which made speeds from one frame to the next useless for this
+	tm := 0
+	for k, b in BfPhysBuf
+		tm += b[1]
+	tm /= n
+	s0 := 0.0, s1 := 0.0, s2 := 0.0, s3 := 0.0, s4 := 0.0, t0 := 0.0, t1 := 0.0, t2 := 0.0
+	for k, b in BfPhysBuf
 		{
-		a := (v - BfPhysPV) / dt
-		; speeding up while held, slowing down / falling back while let go (until top speed)
-		if (Abs(a) < 40000 and Abs(v) < BfPhys.vMax * 0.95)
-			{
-			if (held)
-				BfPhys.aUp := (BfPhys.nUp < 30) ? (BfPhys.aUp * BfPhys.nUp + a) / (BfPhys.nUp + 1) : BfPhys.aUp * 0.98 + a * 0.02, BfPhys.nUp++
-			else
-				BfPhys.aDn := (BfPhys.nDn < 30) ? (BfPhys.aDn * BfPhys.nDn - a) / (BfPhys.nDn + 1) : BfPhys.aDn * 0.98 - a * 0.02, BfPhys.nDn++
-			}
-		; top speed: the fastest it keeps reaching (eases down slowly so one bad frame doesn't stick)
-		if (Abs(v) > BfPhys.vMax)
-			BfPhys.vMax := BfPhys.vMax * 0.9 + Abs(v) * 0.1
-		else if (A_TickCount - BfPhysHeldT >= 400)
-			BfPhys.vMax := Max(40, BfPhys.vMax * 0.9995)
+		u := b[1] - tm, u2 := u * u
+		s0 += 1, s1 += u, s2 += u2, s3 += u2 * u, s4 += u2 * u2
+		t0 += b[2], t1 += b[2] * u, t2 += b[2] * u2
 		}
-	BfPhysPV := v
+	det := s0 * (s2 * s4 - s3 * s3) - s1 * (s1 * s4 - s3 * s2) + s2 * (s1 * s3 - s2 * s2)
+	if (Abs(det) < 1e-15)
+		return
+	c1 := (s0 * (t1 * s4 - s3 * t2) - t0 * (s1 * s4 - s3 * s2) + s2 * (s1 * t2 - t1 * s2)) / det
+	c2 := (s0 * (s2 * t2 - t1 * s3) - s1 * (s1 * t2 - t1 * s2) + t0 * (s1 * s3 - s2 * s2)) / det
+	BfPhysFitT := t
+	a := 2 * c2
+	vE := c1 + 2 * c2 * (t - tm), vS := c1 + 2 * c2 * (BfPhysBuf[1][1] - tm)
+	if (Abs(a) > 40000 or Abs(vE) > 8000)
+		return
+	; speeding up (held) / falling back (let go): only while clearly below top speed
+	if (BfPhys.vMax <= 0 or Max(Abs(vE), Abs(vS)) < 0.8 * BfPhys.vMax)
+		{
+		if (held)
+			BfPhys.aUp := (BfPhys.nUp < 60) ? (BfPhys.aUp * BfPhys.nUp + a) / (BfPhys.nUp + 1) : BfPhys.aUp * 0.97 + a * 0.03, BfPhys.nUp++
+		else
+			BfPhys.aDn := (BfPhys.nDn < 60) ? (BfPhys.aDn * BfPhys.nDn - a) / (BfPhys.nDn + 1) : BfPhys.aDn * 0.97 - a * 0.03, BfPhys.nDn++
+		}
+	; top speed: what it reaches, and settles at when held (or let go) a while
+	if (Abs(vE) > BfPhys.vMax)
+		BfPhys.vMax := (BfPhys.vMax > 0) ? BfPhys.vMax * 0.8 + Abs(vE) * 0.2 : Abs(vE)
+	else if (t - BfPhysHeldT > 0.45 and Abs(a) < 0.3 * Max(BfPhys.aUp, BfPhys.aDn, 1))
+		BfPhys.vMax := BfPhys.vMax * 0.95 + Abs(vE) * 0.05
 }
 
 ; at the start of a fight: the rod's model (or a fresh one). It is kept as a share of the bar's
 ;   width per second, so it holds at any window size. A rod that wasn't recognised isn't learned.
 BfPhysLoad() {
 	global BfPhys, BfPhysKey, DataDir, BfPhysPV, BfPhysHeldT, BfRodName, FishBarLeft, FishBarRight
-	global BfPhysChg
-	BfPhys := "", BfPhysKey := "", BfPhysPV := "", BfPhysHeldT := A_TickCount, BfPhysChg := []
+	global BfPhysChg, BfPhysBuf, BfPhysFitT, BfSmartOff, BfSmartUsed, BfSmartOutN
+	BfPhys := "", BfPhysKey := "", BfPhysPV := "", BfPhysHeldT := 0, BfPhysChg := [], BfPhysBuf := [], BfPhysFitT := 0
+	BfSmartOff := false, BfSmartUsed := false, BfSmartOutN := 0
 	span := FishBarRight - FishBarLeft
 	if (BfRodName = "" or span < 50)
 		return
-	BfPhysKey := "phys_" . BfKey(BfRodName)
+	BfPhysKey := "phys2_" . BfKey(BfRodName)
 	f := DataDir . "\Tuning.ini"
 	IniRead, u, %f%, %BfPhysKey%, aUp, 0
 	IniRead, d, %f%, %BfPhysKey%, aDn, 0
-	IniRead, m, %f%, %BfPhysKey%, vMax, 0.5
+	IniRead, m, %f%, %BfPhysKey%, vMax, 0
 	IniRead, nu, %f%, %BfPhysKey%, nUp, 0
 	IniRead, nd, %f%, %BfPhysKey%, nDn, 0
-	BfPhys := {aUp: u * span, aDn: d * span, vMax: Max(40, m * span), nUp: nu + 0, nDn: nd + 0, span: span}
+	IniRead, bad, %f%, %BfPhysKey%, Bad, 0
+	BfPhys := {aUp: u * span, aDn: d * span, vMax: m * span, nUp: nu + 0, nDn: nd + 0, bad: bad + 0, span: span}
 }
 
 ; at the end of a fight
 BfPhysSave() {
-	global BfPhys, BfPhysKey, DataDir
+	global BfPhys, BfPhysKey, DataDir, BfSmartOff, BfSmartUsed
 	if (!IsObject(BfPhys) or BfPhysKey = "")
 		return
+	; a rod Smart steering keeps letting slip (3 fights more than it plays cleanly) learns again
+	if (BfSmartUsed)
+		{
+		BfPhys.bad := BfSmartOff ? BfPhys.bad + 1 : Max(0, BfPhys.bad - 1)
+		if (BfPhys.bad >= 3)
+			{
+			BfLog("Smart steering: this rod kept slipping with it - learning the rod again")
+			BfPhys.aUp := 0, BfPhys.aDn := 0, BfPhys.vMax := 0, BfPhys.nUp := 0, BfPhys.nDn := 0, BfPhys.bad := 0
+			}
+		}
 	f := DataDir . "\Tuning.ini"
 	sp := BfPhys.span
 	IniWrite, % Round(BfPhys.aUp / sp, 4), %f%, %BfPhysKey%, aUp
@@ -6060,12 +6112,13 @@ BfPhysSave() {
 	IniWrite, % Round(BfPhys.vMax / sp, 4), %f%, %BfPhysKey%, vMax
 	IniWrite, % Min(BfPhys.nUp, 100000), %f%, %BfPhysKey%, nUp
 	IniWrite, % Min(BfPhys.nDn, 100000), %f%, %BfPhysKey%, nDn
+	IniWrite, % BfPhys.bad, %f%, %BfPhysKey%, Bad
 	BfPhys := ""
 }
 
 BfSmartReady() {
 	global BfPhys
-	return (IsObject(BfPhys) and BfPhys.nUp >= 240 and BfPhys.nDn >= 240 and BfPhys.aUp > 50 and BfPhys.aDn > 50 and BfPhys.vMax > 40)
+	return (IsObject(BfPhys) and BfPhys.nUp >= 40 and BfPhys.nDn >= 40 and BfPhys.aUp > 50 and BfPhys.aDn > 50 and BfPhys.vMax > 40)
 }
 
 ; hold (true) or let go (false) now. What was pressed in the last 50 ms hasn't reached the bar yet,
@@ -27579,6 +27632,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.4.6", ["Smart steering fix: it learned each rod from frame-to-frame speeds, and a few pixels of jitter in the bar reading made that badly wrong (in tests, a rod that speeds up and falls back equally came out as 93 vs 3277) - which made it slide the bar full left and full right. It now fits smooth curves over a quarter second, and learns every rod again from scratch", "Safety net: when the fish slips out of the bar while Smart steering drives, the usual steering plays the rest of that fight; a rod that keeps slipping with it is learned again"]])
 VersionNotes.Push(["BlueFisch 2.4.5", ["Halibut Harpoon: the bar no longer runs off to the blue circle and leaves the fish behind. The recordings showed it chasing a circle to the end of the track at the start of the fight, the fish out of the bar for about a second, then the bar swinging all the way back - and fights lost that way. The circle is now only followed as far as the fish stays well inside the bar"]])
 VersionNotes.Push(["BlueFisch 2.4.4", ["Update button: General > Check for updates (and Update BlueFisch in the tray menu) installs a new version straight away - BlueFisch closes, updates and opens again by itself. When an update is found on its own, the button turns into Update now"]])
 VersionNotes.Push(["BlueFisch 2.4.3", ["Self-tune now aims for perfect catches: each time the fish slips out of the bar costs a fight 4 points, so settings that keep it in the whole fight win over ones that are only in most of the time. Learned rods start their average again with the new score", "Diagnostic data Full also sends the recording of a caught fight where the fish slipped out (at most 5 a session), so where the steering lets go can be found"]])
