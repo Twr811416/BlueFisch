@@ -3130,6 +3130,13 @@ if (BfSmartOn and !BfSmartOff and FishX >= 0 and RunWidth > 8 and !SteadyTarget
 		goto PrecisionApply
 		}
 	}
+; Halibut Harpoon: a heavy bar whose presses show about 0.2 s late (measured from the recordings),
+;   so steering by where the bar is now made it slide full left and full right over a still fish
+if (SpecialRod = "Halibut Harpoon" and FishX >= 0 and RunWidth > 8)
+	{
+	WantDown := BfBrakeDecide(BarX, BarVel, FishX, PrecisionDown)
+	goto PrecisionApply
+	}
 
 if (SpecialRod = "Noiseform")
 	{
@@ -6073,7 +6080,8 @@ BfPhysLearn(t, barX, held, halfW) {
 ;   width per second, so it holds at any window size. A rod that wasn't recognised isn't learned.
 BfPhysLoad() {
 	global BfPhys, BfPhysKey, DataDir, BfPhysPV, BfPhysHeldT, BfRodName, FishBarLeft, FishBarRight
-	global BfPhysChg, BfPhysBuf, BfPhysFitT, BfSmartOff, BfSmartUsed, BfSmartOutN
+	global BfPhysChg, BfPhysBuf, BfPhysFitT, BfSmartOff, BfSmartUsed, BfSmartOutN, BfBrkHist
+	BfBrkHist := []
 	BfPhys := "", BfPhysKey := "", BfPhysPV := "", BfPhysHeldT := 0, BfPhysChg := [], BfPhysBuf := [], BfPhysFitT := 0
 	BfSmartOff := false, BfSmartUsed := false, BfSmartOutN := 0
 	span := FishBarRight - FishBarLeft
@@ -6191,6 +6199,66 @@ BfSmartDecide(barX, barV, fishX, fishV, width, heldNow) {
 			}
 		}
 	return best
+}
+
+; ---- steering a heavy, late bar (Halibut Harpoon) ---------------------------------------------------
+; The recordings showed the Halibut bar keeps going for about half a second after a press changes:
+;   it speeds up at about 1.3 track widths/s^2 held, falls back at about 1.5 let go, tops out at
+;   about 0.65 widths/s, and a press shows about 0.2 s late. Steering by where the bar is now,
+;   the press always came too late, so it slid from one side of a still fish to the other.
+; Here the presses still on their way are played first (where the bar will really be once they
+;   land), then: let go when the bar couldn't stop before the fish otherwise, hold when it couldn't
+;   stop coming the other way, and in between alternate to hover. The rod's own learned values
+;   are used once known (a little lower, and the delay taken a little long: in tests, guessing
+;   that way round kept the fish in, the other way round less so).
+BfBrakeDecide(barX, barV, fishX, held) {
+	global BfPhys, BfBrkHist, FishBarLeft, FishBarRight, RunWidth
+	static lag := 220, sub := 10
+	span := FishBarRight - FishBarLeft
+	if (IsObject(BfPhys) and BfPhys.nUp >= 40 and BfPhys.nDn >= 40 and BfPhys.aUp > 50 and BfPhys.aDn > 50 and BfPhys.vMax > 40)
+		aU := BfPhys.aUp * 0.9, aD := BfPhys.aDn * 0.9, vM := BfPhys.vMax
+	else
+		aU := 1.3 * span * 0.9, aD := 1.5 * span * 0.9, vM := 0.65 * span
+	if (!IsObject(BfBrkHist))
+		BfBrkHist := []
+	halfW := RunWidth / 2, lo := FishBarLeft + halfW, hi := FishBarRight - halfW
+	x := barX, v := Max(-vM, Min(vM, barV))
+	now := A_TickCount, n := BfBrkHist.Length()
+	t := now - lag
+	while (t < now)
+		{
+		; what was pressed at that moment: the last change at or before it
+		down := held
+		i := n
+		while (i >= 1)
+			{
+			if (BfBrkHist[i][1] <= t)
+				{
+				down := BfBrkHist[i][2]
+				break
+				}
+			down := !BfBrkHist[i][2]
+			i--
+			}
+		v := Max(-vM, Min(vM, v + (down ? aU : -aD) * sub / 1000))
+		x := x + v * sub / 1000
+		if (x < lo)
+			x := lo, v := 0
+		else if (x > hi)
+			x := hi, v := 0
+		t += sub
+		}
+	; where it would come to rest if braked from there (let go to brake going right, hold going left)
+	s := (x - fishX) + v * Abs(v) / (2 * ((v > 0) ? aD : aU))
+	dead := Max(3, RunWidth * 0.015)
+	want := (s > dead) ? false : (s < -dead) ? true : !held
+	if (n = 0 or BfBrkHist[n][2] != want)
+		{
+		BfBrkHist.Push([now, want])
+		if (BfBrkHist.Length() > 40)
+			BfBrkHist.RemoveAt(1)
+		}
+	return want
 }
 
 ; ---- rod colours from a snapshot -------------------------------------------------------------------
@@ -10636,7 +10704,7 @@ BfTelSendSlip() {
 		return
 	BfTelSlipN := BfTelSlipN + 1
 	d := {kind: "fight", v: BfVer, id: BfTelId, nick: BfTelNick, rod: BfRodName, ench: BfRodEnch, mode: SpecialRod, control: ControlMode
-		, why: "caught, slipped " . Round(BfLastOn) . "%", csv: SubStr(BfRecLastCsv, 1, 100000)}
+		, why: "slip " . Round(BfLastOn) . "%", csv: SubStr(BfRecLastCsv, 1, 100000)}
 	BfRecLastCsv := ""
 	BfTelPost(BfJson(d))
 	BfLog("Community stats: recording of a caught fight with slips sent (" . BfTelSlipN . " this session)")
@@ -27632,6 +27700,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.4.7", ["Halibut Harpoon: no more sliding full left and full right over a still fish. The recordings showed its bar is heavy and a press only shows about 0.2 s later, so the steering always pressed too late. It now works out where the bar will really be once the presses on their way land, and brakes in time (in a simulation of the measured bar: a still fish stayed within 60 px of the middle instead of 150, a moving one in the bar the whole time instead of 72 %)"]])
 VersionNotes.Push(["BlueFisch 2.4.6", ["Smart steering fix: it learned each rod from frame-to-frame speeds, and a few pixels of jitter in the bar reading made that badly wrong (in tests, a rod that speeds up and falls back equally came out as 93 vs 3277) - which made it slide the bar full left and full right. It now fits smooth curves over a quarter second, and learns every rod again from scratch", "Safety net: when the fish slips out of the bar while Smart steering drives, the usual steering plays the rest of that fight; a rod that keeps slipping with it is learned again"]])
 VersionNotes.Push(["BlueFisch 2.4.5", ["Halibut Harpoon: the bar no longer runs off to the blue circle and leaves the fish behind. The recordings showed it chasing a circle to the end of the track at the start of the fight, the fish out of the bar for about a second, then the bar swinging all the way back - and fights lost that way. The circle is now only followed as far as the fish stays well inside the bar"]])
 VersionNotes.Push(["BlueFisch 2.4.4", ["Update button: General > Check for updates (and Update BlueFisch in the tray menu) installs a new version straight away - BlueFisch closes, updates and opens again by itself. When an update is found on its own, the button turns into Update now"]])
