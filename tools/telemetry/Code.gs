@@ -286,6 +286,64 @@ function askVision(png, d) {
   return { bar: bar, fish: fish, track: hex(j.track_rgb) };
 }
 
+/**
+ * Run this from the editor (select testVision, press Run) to check the Gemini key: it draws a
+ * made-up minigame strip (grey track, red bar, yellow fish line), asks Gemini about it the same
+ * way a real picture is asked, and shows what came back. Nothing is written to the sheet.
+ */
+function testVision() {
+  const W = 400, H = 60, top = 20, bot = 40;
+  const px = (x, y) => {
+    if (y < top || y >= bot) return [30, 30, 30];        // background above / below the track
+    if (x >= 237 && x < 243) return [254, 223, 65];      // fish line
+    if (x >= 180 && x < 280) return [176, 39, 40];       // bar
+    return [70, 70, 70];                                   // empty track
+  };
+  const png = Utilities.base64Encode(makePng(W, H, px));
+  const keyV = PropertiesService.getScriptProperties().getProperty('geminiKey');
+  if (!keyV) { msg('No Gemini key yet: Project Settings > Script properties > add geminiKey.'); return; }
+  let out;
+  try {
+    const c = askVision(png, { trackTop: top, trackBottom: bot });
+    out = c ? 'Gemini works.\n\nIt read: bar ' + c.bar.join(', ') + '   fish ' + c.fish.join(', ') + '   track ' + c.track
+      + '\n(the test picture is bar 0xB02728, fish 0xFEDF41, track 0x464646)'
+      : 'Gemini answered but found no minigame in the test picture - try again, or set geminiModel to another model.';
+  } catch (e) { out = 'Gemini did not work: ' + String(e).slice(0, 300); }
+  msg(out);
+}
+
+function msg(t) {
+  Logger.log(t);
+  try { SpreadsheetApp.getUi().alert(t); } catch (e) {}
+}
+
+// a small PNG (RGB, no compression) from a pixel function, for testVision
+function makePng(w, h, px) {
+  const raw = [];
+  for (let y = 0; y < h; y++) { raw.push(0); for (let x = 0; x < w; x++) raw.push.apply(raw, px(x, y)); }
+  const z = [0x78, 0x01];
+  for (let i = 0; i < raw.length; i += 65535) {
+    const n = Math.min(65535, raw.length - i);
+    z.push(i + n >= raw.length ? 1 : 0, n & 255, n >> 8, ~n & 255, (~n >> 8) & 255);
+    for (let j = 0; j < n; j++) z.push(raw[i + j]);
+  }
+  let a = 1, b = 0;
+  for (let i = 0; i < raw.length; i++) { a = (a + raw[i]) % 65521; b = (b + a) % 65521; }
+  z.push(b >> 8, b & 255, a >> 8, a & 255);
+  const crcT = [];
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; crcT[n] = c >>> 0; }
+  const u32 = v => [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255];
+  const chunk = (type, data) => {
+    const td = type.split('').map(ch => ch.charCodeAt(0)).concat(data);
+    let c = 0xFFFFFFFF;
+    for (let i = 0; i < td.length; i++) c = crcT[(c ^ td[i]) & 255] ^ (c >>> 8);
+    return u32(data.length).concat(td, u32((c ^ 0xFFFFFFFF) >>> 0));
+  };
+  const bytes = [137, 80, 78, 71, 13, 10, 26, 10]
+    .concat(chunk('IHDR', u32(w).concat(u32(h), [8, 2, 0, 0, 0])), chunk('IDAT', z), chunk('IEND', []));
+  return bytes.map(v => (v > 127 ? v - 256 : v));
+}
+
 function storeCrash(d) {
   add('Crashes', [[new Date(), d.id, str(d.nick, 24), str(d.v, 16), str(d.type, 20), str(d.msg, 300), str(d.what, 60),
     num(d.line), str(d.method, 10), str(d.rod, 40), str(d.special, 24), str(d.control, 12), str(d.os, 16), str(d.ahk, 12),

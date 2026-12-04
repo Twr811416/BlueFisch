@@ -21,7 +21,7 @@ it ended, seconds. These go to the **Fights** tab and feed the community tuning 
 Plus crash reports: a script error, or a run that did not close normally, sends the error and the
 last 40-60 log lines to the **Crashes** tab.
 
-Plus, only for players who also tick **Also send the log when something goes wrong**: with F12, a
+Plus, only for players who set **Send diagnostic data** to **Full**: with F12, a
 stuck reset, a rod it can't read, a lost fight or an auto-appraiser stop, the last 150 log lines
 (name tags and other players' names in catch messages taken out; at most 8 a session) go to the
 **Reports** tab.
@@ -85,13 +85,19 @@ delete `readKey`, run **setup** again.
 
 ## Rod colours from pictures (vision AI)
 
-Players who tick **Send a picture of the minigame bar when a rod isn't recognised** send a crop of just
+Players who set **Send diagnostic data** to **Full** send a crop of just
 the minigame strip when BlueFisch can't play a rod. It lands in a **BlueFisch shots** Drive folder and
 on the **Shots** tab. To have the colours worked out automatically:
 
 1. Get a free API key at <https://aistudio.google.com/apikey>.
 2. **Apps Script > Project Settings > Script properties > Add script property**: `geminiKey` = the key.
    (Optional: `geminiModel`, default `gemini-2.5-flash`.)
+
+To check the key works: in the Apps Script editor pick **testVision** in the function list and press
+**Run**. It draws a made-up minigame strip (red bar, yellow fish line, grey track), asks Gemini about it
+and shows what came back (also under **Executions**). "Gemini works" with colours close to the ones
+it lists means it's set up; otherwise it shows Gemini's error (a wrong key, or a model name that
+doesn't exist). Nothing is written to the sheet.
 
 Each picture is then described by Gemini; the bar and fish colours go back to the player's BlueFisch,
 which checks them against the picture before using them, and onto the **Rod colours** tab, which the

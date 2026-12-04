@@ -10290,7 +10290,7 @@ BfReadable(c) {
 ;   No Roblox name, screenshots, files or chat; a random install ID stands in for the player.
 ;   The last report is kept in Documents\BlueFisch\Logs\telemetry-last.json to look at.
 BfTelInit() {
-	global BfTelUrl, BfTelOn, BfTelId, BfTelNick, SettingsFile, BfTelLogOn, BfShotOn
+	global BfTelUrl, BfTelOn, BfTelId, BfTelNick, SettingsFile, BfTelLogOn, BfShotOn, BfDiag
 	BfTelUrl := ""
 	Loop, Read, %A_ScriptDir%\telemetry.txt
 		{
@@ -10301,9 +10301,17 @@ BfTelInit() {
 			break
 			}
 		}
-	IniRead, BfTelOn, %SettingsFile%, GUI, ShareStats, -1
-	if BfTelOn not in -1,0,1
-		BfTelOn := -1
+	; one setting, like Windows' diagnostic data: -1 not asked yet, 0 off, 1 basic, 2 full
+	;   (from before 2.4.2: the three separate boxes become the nearest level)
+	IniRead, BfDiag, %SettingsFile%, GUI, Diagnostics, %A_Space%
+	if BfDiag not in -1,0,1,2
+		{
+		IniRead, so, %SettingsFile%, GUI, ShareStats, -1
+		IniRead, sl, %SettingsFile%, GUI, ShareLog, 0
+		IniRead, ss, %SettingsFile%, GUI, ShareShots, 0
+		BfDiag := (so = 1) ? ((sl = 1 or ss = 1) ? 2 : 1) : (so = 0) ? 0 : -1
+		}
+	BfDiagApply(BfDiag)
 	IniRead, BfTelId, %SettingsFile%, GUI, InstallId, %A_Space%
 	if (!RegExMatch(BfTelId, "^[a-f][0-9a-f]{15}$"))
 		{
@@ -10316,10 +10324,34 @@ BfTelInit() {
 		IniWrite, %BfTelId%, %SettingsFile%, GUI, InstallId
 		}
 	IniRead, BfTelNick, %SettingsFile%, GUI, StatsNickname, %A_Space%
-	IniRead, BfTelLogOn, %SettingsFile%, GUI, ShareLog, 0
-	IniRead, BfShotOn, %SettingsFile%, GUI, ShareShots, 0
 	BfTelNick := BfTelCleanNick(BfTelNick)
 	BfTelReset()
+}
+
+; the diagnostic data level -> what is sent (and kept in Settings)
+BfDiagApply(lvl, save := false) {
+	global BfDiag, BfTelOn, BfTelLogOn, BfShotOn, SettingsFile, hBfDiagTxt
+	BfDiag := lvl
+	BfTelOn := (lvl = -1) ? -1 : (lvl >= 1) ? 1 : 0
+	BfTelLogOn := (lvl = 2) ? 1 : 0
+	BfShotOn := (lvl = 2) ? 1 : 0
+	if (hBfDiagTxt)
+		GuiControl, 1:, %hBfDiagTxt%, % BfDiagText(lvl)
+	if (save)
+		{
+		IniWrite, %lvl%, %SettingsFile%, GUI, Diagnostics
+		IniWrite, %BfTelOn%, %SettingsFile%, GUI, ShareStats
+		IniWrite, %BfTelLogOn%, %SettingsFile%, GUI, ShareLog
+		IniWrite, %BfShotOn%, %SettingsFile%, GUI, ShareShots
+		}
+}
+
+BfDiagText(lvl) {
+	if (lvl = 2)
+		return "Basic, plus the end of the log when something goes wrong and a picture of the minigame bar when a rod can't be played (to learn its colours)."
+	if (lvl = 1)
+		return "Anonymous rod stats, lost-fight recordings and crash reports. No log, no pictures."
+	return "Nothing is sent."
 }
 
 BfTelCleanNick(n) {
@@ -10653,7 +10685,8 @@ if (!ReadThisAccepted or MacroRunning)
 	SetTimer, BfTelAsk, -60000
 	return
 	}
-MsgBox, 0x40024, BlueFisch - help improve the program, % "Help improve BlueFisch?`n`nWhile you fish, BlueFisch can send a small anonymous report twice in the first few minutes, then every 10 minutes and when you stop:`n`n"
+SetTimer, BfDiagBtns, 30
+MsgBox, 0x40023, BlueFisch - help improve the program, % "Send diagnostic data to help improve BlueFisch?`n`nBasic: while you fish, a small anonymous report twice in the first few minutes, then every 10 minutes and when you stop:`n`n"
 	. "•  version, minutes fished, catches per method`n"
 	. "•  per rod: name, enchantments, fights, time on the fish, how fights ended`n"
 	. "•  problems: stuck resets, pop-ups or rods it could not read, fish names missing from its list`n"
@@ -10661,31 +10694,37 @@ MsgBox, 0x40024, BlueFisch - help improve the program, % "Help improve BlueFisch
 	. "•  per fight: the rod, its bar width, the steering values used and how well they did (shared back as community tuning)`n"
 	. "•  if BlueFisch crashes: the error and the end of its log`n"
 	. "•  screen size, DPI, Windows version and the main settings`n`n"
-	. "No Roblox name, screenshots, files or chat. A random ID stands in for you; a nickname is optional.`n"
+	. "Full: all of that, plus the last 150 lines of BlueFisch's log when something goes wrong (names taken out) and a picture of just the minigame bar when a rod can't be played, so its colours can be learned.`n`n"
+	. "No Roblox name, files or chat. A random ID stands in for you; a nickname is optional.`n"
 	. "The last report is saved in Documents\BlueFisch\Logs\telemetry-last.json.`n`n"
 	. "You can change this any time in General > Help improve BlueFisch."
 IfMsgBox, Yes
-	BfTelOn := 1
+	BfDiagApply(2, true)
+else IfMsgBox, No
+	BfDiagApply(1, true)
 else
-	BfTelOn := 0
-IniWrite, %BfTelOn%, %SettingsFile%, GUI, ShareStats
-if (hBfTelChk)
-	GuiControl, 1:, %hBfTelChk%, % (BfTelOn = 1) ? 1 : 0
-BfLog("Community stats: " . (BfTelOn = 1 ? "on" : "off"))
+	BfDiagApply(0, true)
+if (hBfDiagDdl)
+	GuiControl, 1:Choose, %hBfDiagDdl%, % BfDiag + 1
+BfLog("Diagnostic data: " . ((BfDiag = 2) ? "Full" : (BfDiag = 1) ? "Basic" : "Off"))
+return
+
+; the question's buttons say Full / Basic / Off (Yes / No / Cancel underneath; closing it = Off)
+BfDiagBtns:
+IfWinNotExist, BlueFisch - help improve the program ahk_class #32770
+	return
+SetTimer, BfDiagBtns, Off
+ControlSetText, Button1, &Full
+ControlSetText, Button2, &Basic
+ControlSetText, Button3, &Off
 return
 
 BfTelChanged:
-GuiControlGet, BfTelChkV, 1:, BfTelChk
+GuiControlGet, BfDiagV, 1:, BfDiagChoice
 GuiControlGet, BfTelNickV, 1:, BfTelNickIn
-GuiControlGet, BfTelLogV, 1:, BfTelLogChk
-BfTelLogOn := BfTelLogV ? 1 : 0
-IniWrite, %BfTelLogOn%, %SettingsFile%, GUI, ShareLog
-GuiControlGet, BfShotV, 1:, BfShotChk
-BfShotOn := BfShotV ? 1 : 0
-IniWrite, %BfShotOn%, %SettingsFile%, GUI, ShareShots
-BfTelOn := BfTelChkV ? 1 : 0
+if (BfDiagV >= 1 and BfDiagV - 1 != BfDiag)
+	BfDiagApply(BfDiagV - 1, true)
 BfTelNick := BfTelCleanNick(BfTelNickV)
-IniWrite, %BfTelOn%, %SettingsFile%, GUI, ShareStats
 IniWrite, %BfTelNick%, %SettingsFile%, GUI, StatsNickname
 return
 
@@ -24993,32 +25032,29 @@ Gui, Font, s8 Bold c%ColorMuted%, Segoe UI
 Gui, Add, Text, x%CX% y1062 w%TXW% h16 HwndhL, HELP IMPROVE BLUEFISCH
 GeneralCtrls.Push(hL)
 Gui, Font, s9 Norm c%ColorText%, Segoe UI
-tlChk := (BfTelOn = 1) ? "Checked" : ""
 tlDis := (BfTelUrl = "") ? "Disabled" : ""
-Gui, Add, CheckBox, x%CX% y1084 w420 h20 c%ColorText% vBfTelChk %tlChk% %tlDis% gBfTelChanged HwndhBfTelChk, % "Send anonymised rod data to improve the program" . (BfTelUrl = "" ? "  (coming soon)" : "")
-GeneralCtrls.Push(hBfTelChk)
-IconTips[hBfTelChk] := "Twice in the first few minutes, then every 10 minutes and when you stop, a small report:`nversion, minutes, catches, per rod how fights went, counted problems,`nfish names missing from the list, screen size and the main settings,`nand per fight the bar width and steering values (for community tuning).`nA lost fight also sends its recording (at most 5 a session); a crash sends the error and the log's end.`n`nNo Roblox name, screenshots, files or chat. A random ID stands in for you."
-Gui, Font, s9 Norm c%ColorMuted%, Segoe UI
-Gui, Add, Text, x%CX% y1110 w%LW% h20 HwndhL, Nickname (optional):
+Gui, Add, Text, x%CX% y1086 w%LW% h20 HwndhL, % "Send diagnostic data:" . (BfTelUrl = "" ? "  (coming soon)" : "")
 GeneralCtrls.Push(hL)
-Gui, Add, Edit, x%IX% y1110 w%IW% h20 vBfTelNickIn gBfTelChanged Limit24 HwndhC, %BfTelNick%
+dgCh := (BfDiag < 0) ? 1 : BfDiag + 1
+Gui, Add, DropDownList, x%IX% y1084 w%IW% h100 vBfDiagChoice AltSubmit Choose%dgCh% %tlDis% gBfTelChanged HwndhBfDiagDdl, Off|Basic|Full
+GeneralCtrls.Push(hBfDiagDdl)
+ThemedCtrls.Push(hBfDiagDdl)
+IconTips[hBfDiagDdl] := "Basic: twice in the first few minutes, then every 10 minutes and when you stop, a small report:`nversion, minutes, catches, per rod how fights went, counted problems, fish names missing`nfrom the list, screen size and the main settings, and per fight the bar width and steering values`n(for community tuning). A lost fight also sends its recording (at most 5 a session); a crash sends`nthe error and the log's end.`n`nFull: Basic, plus with a problem (F12, a stuck reset, a rod it can't read, a lost fight, an appraiser`nstop) the last 150 lines of the log, with name tags and other players' names taken out (at most 8`na session), and when a rod's minigame is up but can't be played, a picture of just the minigame`nstrip for the vision AI to learn its colours (at most one per rod a run).`n`nNo Roblox name, files or chat. A random ID stands in for you."
+Gui, Font, s8 Norm c%ColorMuted%, Segoe UI
+Gui, Add, Text, x%CX% y1112 w%TXW% h30 HwndhBfDiagTxt, % BfDiagText(BfDiag)
+GeneralCtrls.Push(hBfDiagTxt)
+Gui, Font, s9 Norm c%ColorMuted%, Segoe UI
+Gui, Add, Text, x%CX% y1150 w%LW% h20 HwndhL, Nickname (optional):
+GeneralCtrls.Push(hL)
+Gui, Add, Edit, x%IX% y1150 w%IW% h20 vBfTelNickIn gBfTelChanged Limit24 HwndhC, %BfTelNick%
 GeneralCtrls.Push(hC)
 ThemedCtrls.Push(hC)
 IconTips[hC] := "Shown with your data so the developer can tell it is you.`nLeave empty to stay anonymous."
 Gui, Font, s9 Bold c%ColorAccent%, Segoe UI
-Gui, Add, Text, x%CX% y1136 w170 h24 Center +0x100 +0x200 gBfTelShow HwndhC, 🔍  What gets sent
+Gui, Add, Text, x%CX% y1180 w170 h24 Center +0x100 +0x200 gBfTelShow HwndhC, 🔍  What gets sent
 GeneralCtrls.Push(hC)
 SpecialBrushes[hC] := {brush: hBrushBorder, text: ColorAccentBGR}
 RoundCtrl(hC, 170, 24, 7)
-Gui, Font, s9 Norm c%ColorText%, Segoe UI
-tlLogChk := (BfTelLogOn = 1) ? "Checked" : ""
-Gui, Add, CheckBox, x%CX% y1166 w520 h20 c%ColorText% vBfTelLogChk %tlLogChk% %tlDis% gBfTelChanged HwndhBfTelLogChk, Also send the log when something goes wrong (to fix it faster)
-GeneralCtrls.Push(hBfTelLogChk)
-tlShotChk := (BfShotOn = 1) ? "Checked" : ""
-Gui, Add, CheckBox, x%CX% y1192 w560 h20 c%ColorText% vBfShotChk %tlShotChk% %tlDis% gBfTelChanged HwndhBfShotChk, Send a picture of the minigame bar when a rod isn't recognised (to learn its colours)
-GeneralCtrls.Push(hBfShotChk)
-IconTips[hBfShotChk] := "When a rod's minigame is on screen but BlueFisch can't play it, a picture of just the minigame`nstrip (no chat, names or anything else) goes to the stats sheet, where a vision AI works out the bar`nand fish colours. BlueFisch checks them and keeps them for that rod, and they are shared with everyone.`nAt most one per rod a run. Needs the first box."
-IconTips[hBfTelLogChk] := "With a problem - F12, a stuck reset, a rod it can't read, a lost fight, an appraiser stop -`nthe last 150 lines of BlueFisch's log go with the report, so the problem can be found without`nyou sending files. Name tags (@names) and other players' names in catch messages are taken out.`nAt most 8 a session. Needs the box above."
 Gui, Font, s9 Norm c%ColorMuted%, Segoe UI
 return
 
@@ -27406,6 +27442,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.4.2", ["General > Help improve BlueFisch is now one setting, like Windows: Send diagnostic data Off / Basic / Full. Basic is the anonymous rod stats, lost-fight recordings and crash reports; Full adds the log when something goes wrong and minigame pictures for rods it can't play. Your old ticks carry over to the nearest level", "The first-time question now offers Full, Basic or Off"]])
 VersionNotes.Push(["BlueFisch 2.4.1", ["New test option in General: Smart steering. Every fight now teaches BlueFisch how the rod in hand moves (how fast its bar speeds up while held, slows when let go, and its top speed), kept per rod in Tuning.ini, whether the option is on or not", "With it ticked, normal rods and Halibut Harpoon are steered by looking half a second ahead: many ways of holding and letting go are played forward, with the presses still on their way counted, and the one that keeps the fish nearest the middle of the bar is used. Until a rod has been learned (a fight or two), the usual steering plays it"]])
 VersionNotes.Push(["BlueFisch 2.4.0", ["New opt-in in General > Help improve BlueFisch: when a rod's minigame is on screen but BlueFisch can't play it, a picture of just the minigame strip goes to the stats sheet; a vision AI there works out the bar and fish colours, BlueFisch checks them against the picture and keeps them for that rod (rodcolors.ini), and they are shared with everyone through the community file"]])
 VersionNotes.Push(["BlueFisch 2.3.8", ["Normal rods (Duskwire and others) keep track again: a bar that drops out for a frame is steered by the fish line and the arrow as before - the bar sweep (2.0.19) only starts once the bar and the fish line have both been gone for 0.3 s, and the fish-icon fallback only after the line is missed 3 frames in a row and near where the fish was"]])
