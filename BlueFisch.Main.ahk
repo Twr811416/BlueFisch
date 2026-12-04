@@ -506,6 +506,7 @@ Menu, Tray, Default, Show BlueFisch
 Menu, Tray, Add, Open settings folder, OpenDataDir
 Menu, Tray, Add, Save problem report, BfMakeReport
 Menu, Tray, Add, Setup wizard, WizOpen
+Menu, Tray, Add, Update BlueFisch, BfUpdNow
 Menu, Tray, Add, Catch alerts, AlOpen
 Menu, Tray, Add, Reset learned tuning, BfTuneReset
 Menu, Tray, Add, Use community tuning for this rod, BfCommUseNow
@@ -6682,6 +6683,13 @@ BfThemeLoad(name) {
 
 ;----------------------------------------------------------------------------------------------------
 
+; what the General page's update button says (the in-game toasts don't show over this window)
+BfUpdBtnText(t) {
+	global hBfUpdBtn
+	if (hBfUpdBtn)
+		GuiControl, 1:, %hBfUpdBtn%, %t%
+}
+
 ; Which build is installed (written by the launcher), and whether GitHub has a newer one.
 BfVersionLoad() {
 	global BfVer, BfCommit, BfVerText
@@ -6718,7 +6726,15 @@ try
 if (!BfUpdDone)
 	{
 	if (BfUpdPolls > 30)
+		{
 		SetTimer, BfUpdPoll, Off
+		if (BfUpdManual)
+			{
+			BfUpdManual := false
+			BfUpdBtnText("⟳  Check again")
+			BfToast("Couldn't reach GitHub to check for updates - try again in a minute", "warn", 5000)
+			}
+		}
 	return
 	}
 SetTimer, BfUpdPoll, Off
@@ -6731,10 +6747,81 @@ try
 			{
 			BfUpdateReady := true
 			BfLog("Update available: " . SubStr(BfUpdSha, 1, 7))
-			BfToast("Update available - reopen BlueFisch to install it", "info", 7000)
+			BfUpdBtnText("⬇  Update now")
+			if (BfUpdManual)
+				{
+				BfUpdManual := false
+				gosub, BfUpdInstall
+				return
+				}
+			BfToast("Update available - General > Update now (or the tray menu) installs it", "info", 7000)
+			}
+		else if (BfUpdManual and RegExMatch(BfUpdSha, "^[0-9a-f]{40}$"))
+			{
+			BfUpdBtnText("✓  Up to date")
+			BfToast("BlueFisch is up to date (" . BfVerText . ")", "ok", 4000)
 			}
 		}
+	else if (BfUpdManual)
+		{
+		BfUpdBtnText("⟳  Check again")
+		BfToast("Couldn't reach GitHub to check for updates - try again in a minute", "warn", 5000)
+		}
 	}
+BfUpdManual := false
+return
+
+; the Update button / tray item: installs a known update, or checks now and installs what it finds
+BfUpdNow:
+if (BfCommit = "")
+	{
+	BfUpdBtnText("Open with BlueFisch.exe")
+	BfToast("Updates come through the launcher - start BlueFisch with BlueFisch.exe", "warn", 6000)
+	return
+	}
+if (BfUpdateReady)
+	{
+	gosub, BfUpdInstall
+	return
+	}
+if (BfUpdManual)
+	return
+BfUpdManual := true
+BfUpdBtnText("Checking...")
+gosub, BfUpdCheck
+; the check doesn't start during a rod fight
+if (MgInPlay)
+	{
+	BfUpdManual := false
+	BfUpdBtnText("⟳  Check for updates")
+	BfToast("Finish this fight first, then press Update again", "info", 4000)
+	}
+return
+
+; the launcher updates the files and opens BlueFisch again; this copy closes (cleanly, so the
+;   launcher doesn't treat it as a crash). Not in the middle of a rod fight.
+BfUpdInstall:
+if (MgInPlay)
+	{
+	BfToast("Finish this fight first, then press Update again", "info", 4000)
+	return
+	}
+BfUpdLauncher := A_ScriptDir . "\BlueFisch.ahk"
+if (!FileExist(BfUpdLauncher))
+	{
+	BfToast("The launcher (BlueFisch.ahk) is missing - download BlueFisch.zip again", "warn", 6000)
+	return
+	}
+BfLog("Updating: starting the launcher and closing")
+BfUpdBtnText("Updating...")
+Run, "%A_AhkPath%" "%BfUpdLauncher%", %A_ScriptDir%, UseErrorLevel
+if (ErrorLevel)
+	{
+	BfUpdBtnText("⬇  Update now")
+	BfToast("Couldn't start the launcher to update", "warn", 5000)
+	return
+	}
+gosub, DoExit
 return
 
 ;====================================================================================================;
@@ -25043,14 +25130,19 @@ Gui, Add, Edit, x%IX% y904 w%IW% h20 vBfStopCatches gSessionSettingChanged Hwndh
 GeneralCtrls.Push(hC)
 ThemedCtrls.Push(hC)
 Gui, Font, s9 Bold c%ColorAccent%, Segoe UI
-Gui, Add, Text, x%CX% y932 w170 h26 Center +0x100 +0x200 gWizOpen HwndhC, ✨  Setup wizard
+Gui, Add, Text, x%CX% y932 w166 h26 Center +0x100 +0x200 gWizOpen HwndhC, ✨  Setup wizard
 GeneralCtrls.Push(hC)
 SpecialBrushes[hC] := {brush: hBrushBorder, text: ColorAccentBGR}
-RoundCtrl(hC, 170, 26, 7)
-Gui, Add, Text, x384 y932 w170 h26 Center +0x100 +0x200 gAlOpen HwndhC, 🔔  Catch alerts
+RoundCtrl(hC, 166, 26, 7)
+Gui, Add, Text, x380 y932 w166 h26 Center +0x100 +0x200 gAlOpen HwndhC, 🔔  Catch alerts
 GeneralCtrls.Push(hC)
 SpecialBrushes[hC] := {brush: hBrushBorder, text: ColorAccentBGR}
-RoundCtrl(hC, 170, 26, 7)
+RoundCtrl(hC, 166, 26, 7)
+Gui, Add, Text, x556 y932 w166 h26 Center +0x100 +0x200 gBfUpdNow HwndhBfUpdBtn, % BfUpdateReady ? "⬇  Update now" : "⟳  Check for updates"
+GeneralCtrls.Push(hBfUpdBtn)
+SpecialBrushes[hBfUpdBtn] := {brush: hBrushBorder, text: ColorAccentBGR}
+RoundCtrl(hBfUpdBtn, 166, 26, 7)
+IconTips[hBfUpdBtn] := "Checks GitHub for a newer BlueFisch and installs it straight away:`nBlueFisch closes, the launcher updates the files and opens it again (a few seconds).`nYour settings and learned tuning stay as they are."
 Gui, Font, s9 c%ColorText%, Segoe UI
 stChk := BfTuneOn ? "Checked" : ""
 Gui, Add, CheckBox, x%CX% y966 w420 h20 c%ColorText% vBfTuneOn %stChk% gSessionSettingChanged HwndhC, Self-tune each rod: steering (Precision / Lines) and Perfect cast
@@ -27481,6 +27573,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.4.4", ["Update button: General > Check for updates (and Update BlueFisch in the tray menu) installs a new version straight away - BlueFisch closes, updates and opens again by itself. When an update is found on its own, the button turns into Update now"]])
 VersionNotes.Push(["BlueFisch 2.4.3", ["Self-tune now aims for perfect catches: each time the fish slips out of the bar costs a fight 4 points, so settings that keep it in the whole fight win over ones that are only in most of the time. Learned rods start their average again with the new score", "Diagnostic data Full also sends the recording of a caught fight where the fish slipped out (at most 5 a session), so where the steering lets go can be found"]])
 VersionNotes.Push(["BlueFisch 2.4.2", ["General > Help improve BlueFisch is now one setting, like Windows: Send diagnostic data Off / Basic / Full. Basic is the anonymous rod stats, lost-fight recordings and crash reports; Full adds the log when something goes wrong and minigame pictures for rods it can't play. Your old ticks carry over to the nearest level", "The first-time question now offers Full, Basic or Off"]])
 VersionNotes.Push(["BlueFisch 2.4.1", ["New test option in General: Smart steering. Every fight now teaches BlueFisch how the rod in hand moves (how fast its bar speeds up while held, slows when let go, and its top speed), kept per rod in Tuning.ini, whether the option is on or not", "With it ticked, normal rods and Halibut Harpoon are steered by looking half a second ahead: many ways of holding and letting go are played forward, with the presses still on their way counted, and the one that keeps the fish nearest the middle of the bar is used. Until a rod has been learned (a fight or two), the usual steering plays it"]])
