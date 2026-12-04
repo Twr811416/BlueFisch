@@ -2202,6 +2202,7 @@ if (!IsObject(BfPnSpares))
 BfRecStart()
 HudBel := "", BelSplit := 0
 BfTuneStart()
+BfPhysLoad()
 BarCalcFailsafeCounter := 0
 Tip(10, "")
 MgCastCharged := false
@@ -3078,6 +3079,8 @@ if (PrevSampleT > 0)
 			VsA := 0.6
 		BarVel := VsA*rawBarVel + (1-VsA)*BarVel
 		FishVel := VsA*rawFishVel + (1-VsA)*FishVel
+		; every frame teaches Smart steering how this rod's bar moves (on or off)
+		BfPhysLearn(rawBarVel, dtP, PrecisionDown, RunWidth / 2, BarX)
 		PrevBarX := BarX
 		PrevFishX := FishX
 		PrevSampleT := tNowP
@@ -3094,6 +3097,13 @@ PosError := BarX - FishX
 RelVel := BarVel - FishVel
 
 SteadyTarget := (TargetIsNote and SpecialRod != "Halibut Harpoon")
+; Smart steering: plays this rod with its learned movement when it is on and the rod is learned
+if (BfSmartOn and FishX >= 0 and RunWidth > 8 and !SteadyTarget
+	and (SpecialRod = "None" or SpecialRod = "Halibut Harpoon") and BfSmartReady())
+	{
+	WantDown := BfSmartDecide(BarX, BarVel, FishX, FishVel, RunWidth, PrecisionDown)
+	goto PrecisionApply
+	}
 
 if (SpecialRod = "Noiseform")
 	{
@@ -3393,6 +3403,7 @@ BfLastOn := (BfTelFN >= 40) ? BfTelFIn * 100 / BfTelFN : -1
 BfLastSecs := BfFightT ? (A_TickCount - BfFightT) / 1000 : 0
 BfLastWhy := MgOverWhy
 BfTuneFinish(MgOverWhy)
+BfPhysSave()
 BfTelFight(MgOverWhy, BfTelFN, BfTelFIn)
 BfTelFN := 0, BfTelFIn := 0
 BfTelCatch("Rod")
@@ -5952,6 +5963,167 @@ BfTelLog(why) {
 		, log: SubStr(BfScrub(BfReportHeader() . "`n" . BfTail(BfLogText(), 150)), -29999)}
 	BfTelPost(BfJson(d))
 	BfLog("Community stats: log sent (" . why . ")")
+}
+
+; ---- Smart steering: each rod's own physics, learned from every fight, and a look ahead -------------
+; While a bar is played, every frame adds to what is known about the rod in hand (kept per rod in
+;   Tuning.ini, [phys_<rod>]): how fast its bar speeds up while the button is held (aUp) and falls
+;   back while it is let go (aDn), and its top speed (vMax) - from the measured bar position, with
+;   the walls left out. It learns whether Smart steering is on or not, so it is ready when switched on.
+; Smart steering (General > Smart steering) then steers with it: every frame it plays the next half
+;   second forward for 22 ways of holding and letting go (hold for k frames then let go, or let go
+;   then hold) against where the fish is heading, and does the first step of the one that keeps the
+;   fish nearest the middle of the bar, with a heavy cost on the fish leaving it. Until a rod has
+;   been learned (about 4 s of each), the usual steering plays it.
+
+BfPhysLearn(v, dt, held, halfW, barX) {
+	global BfPhys, BfPhysPV, BfPhysHeld, BfPhysHeldT, BfPhysChg, FishBarLeft, FishBarRight
+	if (!IsObject(BfPhys))
+		return
+	; the button's effect shows a few frames late: learn only once it has been held (or let go) 70 ms
+	;   (the last few changes are kept for the look ahead too: presses still on their way)
+	if (held != BfPhysHeld)
+		{
+		BfPhysHeld := held, BfPhysHeldT := A_TickCount
+		BfPhysChg.Push([A_TickCount, held])
+		if (BfPhysChg.Length() > 8)
+			BfPhysChg.RemoveAt(1)
+		}
+	; at a wall the bar stops, and a long gap or a lost bar says nothing: start again from the next frame
+	if (dt > 0.06 or halfW < 4 or barX - halfW <= FishBarLeft + 6 or barX + halfW >= FishBarRight - 6 or Abs(v) > 6000)
+		{
+		BfPhysPV := ""
+		return
+		}
+	if (BfPhysPV != "" and A_TickCount - BfPhysHeldT >= 70)
+		{
+		a := (v - BfPhysPV) / dt
+		; speeding up while held, slowing down / falling back while let go (until top speed)
+		if (Abs(a) < 40000 and Abs(v) < BfPhys.vMax * 0.95)
+			{
+			if (held)
+				BfPhys.aUp := (BfPhys.nUp < 30) ? (BfPhys.aUp * BfPhys.nUp + a) / (BfPhys.nUp + 1) : BfPhys.aUp * 0.98 + a * 0.02, BfPhys.nUp++
+			else
+				BfPhys.aDn := (BfPhys.nDn < 30) ? (BfPhys.aDn * BfPhys.nDn - a) / (BfPhys.nDn + 1) : BfPhys.aDn * 0.98 - a * 0.02, BfPhys.nDn++
+			}
+		; top speed: the fastest it keeps reaching (eases down slowly so one bad frame doesn't stick)
+		if (Abs(v) > BfPhys.vMax)
+			BfPhys.vMax := BfPhys.vMax * 0.9 + Abs(v) * 0.1
+		else if (A_TickCount - BfPhysHeldT >= 400)
+			BfPhys.vMax := Max(40, BfPhys.vMax * 0.9995)
+		}
+	BfPhysPV := v
+}
+
+; at the start of a fight: the rod's model (or a fresh one). It is kept as a share of the bar's
+;   width per second, so it holds at any window size. A rod that wasn't recognised isn't learned.
+BfPhysLoad() {
+	global BfPhys, BfPhysKey, DataDir, BfPhysPV, BfPhysHeldT, BfRodName, FishBarLeft, FishBarRight
+	global BfPhysChg
+	BfPhys := "", BfPhysKey := "", BfPhysPV := "", BfPhysHeldT := A_TickCount, BfPhysChg := []
+	span := FishBarRight - FishBarLeft
+	if (BfRodName = "" or span < 50)
+		return
+	BfPhysKey := "phys_" . BfKey(BfRodName)
+	f := DataDir . "\Tuning.ini"
+	IniRead, u, %f%, %BfPhysKey%, aUp, 0
+	IniRead, d, %f%, %BfPhysKey%, aDn, 0
+	IniRead, m, %f%, %BfPhysKey%, vMax, 0.5
+	IniRead, nu, %f%, %BfPhysKey%, nUp, 0
+	IniRead, nd, %f%, %BfPhysKey%, nDn, 0
+	BfPhys := {aUp: u * span, aDn: d * span, vMax: Max(40, m * span), nUp: nu + 0, nDn: nd + 0, span: span}
+}
+
+; at the end of a fight
+BfPhysSave() {
+	global BfPhys, BfPhysKey, DataDir
+	if (!IsObject(BfPhys) or BfPhysKey = "")
+		return
+	f := DataDir . "\Tuning.ini"
+	sp := BfPhys.span
+	IniWrite, % Round(BfPhys.aUp / sp, 4), %f%, %BfPhysKey%, aUp
+	IniWrite, % Round(BfPhys.aDn / sp, 4), %f%, %BfPhysKey%, aDn
+	IniWrite, % Round(BfPhys.vMax / sp, 4), %f%, %BfPhysKey%, vMax
+	IniWrite, % Min(BfPhys.nUp, 100000), %f%, %BfPhysKey%, nUp
+	IniWrite, % Min(BfPhys.nDn, 100000), %f%, %BfPhysKey%, nDn
+	BfPhys := ""
+}
+
+BfSmartReady() {
+	global BfPhys
+	return (IsObject(BfPhys) and BfPhys.nUp >= 240 and BfPhys.nDn >= 240 and BfPhys.aUp > 50 and BfPhys.aDn > 50 and BfPhys.vMax > 40)
+}
+
+; hold (true) or let go (false) now. What was pressed in the last 50 ms hasn't reached the bar yet,
+;   so that is played first; then 26 plans over the next half second (hold for k steps and then let
+;   go, or let go and then hold, k = 1..13) against where the fish is heading, and the first step
+;   of the cheapest is done: the cost is how far the fish is from the bar's middle, and much more
+;   once it is past 70 % of the way to the bar's edge.
+BfSmartDecide(barX, barV, fishX, fishV, width, heldNow) {
+	global BfPhys, BfPhysChg, FishBarLeft, FishBarRight
+	static lat := 50, sub := 10, stp := 0.04, nStp := 13
+	halfW := width / 2
+	lo := FishBarLeft + halfW, hi := FishBarRight - halfW
+	aU := BfPhys.aUp, aD := BfPhys.aDn, vM := BfPhys.vMax
+	x := barX, v := Max(-vM, Min(vM, barV))
+	now := A_TickCount, n := BfPhysChg.Length()
+	t := now - lat
+	while (t < now)
+		{
+		; what was pressed at that moment: the last change at or before it
+		down := heldNow
+		i := n
+		while (i >= 1)
+			{
+			if (BfPhysChg[i][1] <= t)
+				{
+				down := BfPhysChg[i][2]
+				break
+				}
+			down := !BfPhysChg[i][2]
+			i--
+			}
+		v := Max(-vM, Min(vM, v + (down ? aU : -aD) * sub / 1000))
+		x := x + v * sub / 1000
+		if (x < lo)
+			x := lo, v := 0
+		else if (x > hi)
+			x := hi, v := 0
+		t += sub
+		}
+	fv := Max(-vM, Min(vM, fishV)) * 0.3
+	inner := halfW * 0.70
+	best := heldNow, bestC := -1
+	Loop, 2
+		{
+		holdFirst := (A_Index = 1)
+		k := 1
+		while (k <= nStp)
+			{
+			cx := x, cv := v, cost := 0
+			Loop, %nStp%
+				{
+				down := (A_Index <= k) ? holdFirst : !holdFirst
+				cv := cv + (down ? aU : -aD) * stp
+				cv := (cv > vM) ? vM : (cv < -vM) ? -vM : cv
+				cx := cx + cv * stp
+				if (cx < lo)
+					cx := lo, cv := 0
+				else if (cx > hi)
+					cx := hi, cv := 0
+				ft := lat / 1000 + A_Index * stp
+				fp := fishX + fv * ((ft < 0.15) ? ft : 0.15)
+				e := Abs(cx - fp)
+				cost += e * e
+				if (e > inner)
+					cost += (e - inner) * (e - inner) * 40
+				}
+			if (bestC < 0 or cost < bestC)
+				bestC := cost, best := holdFirst
+			k++
+			}
+		}
+	return best
 }
 
 ; ---- rod colours from a snapshot -------------------------------------------------------------------
@@ -11350,6 +11522,7 @@ KbBusy := false
 MacroPreview := false
 MgInPlay := false
 BfTuneFinish("stopped")
+BfPhysSave()
 BfRecEnd("stopped")
 BfRodUnapply()
 BfRuntimeRunning(false)
@@ -11523,6 +11696,8 @@ IniRead, BfAutoCalibOn, %SettingsFile%, GUI, AutoCalibrate, 1
 IniRead, BfTuneOn, %SettingsFile%, GUI, SelfTune, 1
 BfTuneOn := (BfTuneOn = 0) ? 0 : 1
 IniRead, BfOcrOn, %SettingsFile%, GUI, ReadCatchText, 1
+IniRead, BfSmartOn, %SettingsFile%, GUI, SmartSteer, 0
+BfSmartOn := (BfSmartOn = 1) ? 1 : 0
 BfOcrOn := (BfOcrOn = 0) ? 0 : 1
 ; BlueFisch closed in the middle of reading text last time: leave it off this time
 IniRead, BfOcrCrashed, %SettingsFile%, GUI, OcrInProgress, 0
@@ -24806,10 +24981,11 @@ IconTips[hC] := "Each rod (read from your hotbar) gets its own`nKp, Kd and Stopp
 ocChk := BfOcrOn ? "Checked" : ""
 Gui, Add, CheckBox, x%CX% y990 w420 h20 c%ColorText% vBfOcrOn %ocChk% gSessionSettingChanged HwndhC, Read catch pop-ups (fish, rarity, mutation, weight)
 GeneralCtrls.Push(hC)
-IconTips[hC] := "Uses Windows' built-in text recognition, on this PC only,`nonce after each catch, for the catch log and catches.csv."
-Gui, Font, s8 Norm c%ColorMuted%, Segoe UI
-Gui, Add, Text, x%CX% y1014 w%TXW% h20 HwndhL, Catches are logged to Documents\BlueFisch\Logs\catches.csv
-GeneralCtrls.Push(hL)
+IconTips[hC] := "Uses Windows' built-in text recognition, on this PC only,`nonce after each catch, for the catch log.`nCatches are logged to Documents\BlueFisch\Logs\catches.csv."
+ssChk := BfSmartOn ? "Checked" : ""
+Gui, Add, CheckBox, x%CX% y1014 w560 h20 c%ColorText% vBfSmartOn %ssChk% gSessionSettingChanged HwndhC, Smart steering: learns how each rod's bar moves and plans ahead (test)
+GeneralCtrls.Push(hC)
+IconTips[hC] := "Every fight teaches BlueFisch how the rod in hand moves: how fast its bar speeds up while held,`nslows down when let go, and its top speed (kept per rod in Tuning.ini, learned with this box off too).`nWith the box ticked it steers with that: each moment it plays the next half second forward for`nmany ways of holding and letting go, and picks the one that keeps the fish nearest the middle.`nNormal rods and Halibut Harpoon only, and only once the rod has been learned (a fight or two);`nuntil then, and for other rods, the usual steering plays."
 
 hC := AddPanel(CARDX, 1052, CARDW, 168)
 GeneralCtrls.Push(hC)
@@ -27230,6 +27406,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.4.1", ["New test option in General: Smart steering. Every fight now teaches BlueFisch how the rod in hand moves (how fast its bar speeds up while held, slows when let go, and its top speed), kept per rod in Tuning.ini, whether the option is on or not", "With it ticked, normal rods and Halibut Harpoon are steered by looking half a second ahead: many ways of holding and letting go are played forward, with the presses still on their way counted, and the one that keeps the fish nearest the middle of the bar is used. Until a rod has been learned (a fight or two), the usual steering plays it"]])
 VersionNotes.Push(["BlueFisch 2.4.0", ["New opt-in in General > Help improve BlueFisch: when a rod's minigame is on screen but BlueFisch can't play it, a picture of just the minigame strip goes to the stats sheet; a vision AI there works out the bar and fish colours, BlueFisch checks them against the picture and keeps them for that rod (rodcolors.ini), and they are shared with everyone through the community file"]])
 VersionNotes.Push(["BlueFisch 2.3.8", ["Normal rods (Duskwire and others) keep track again: a bar that drops out for a frame is steered by the fish line and the arrow as before - the bar sweep (2.0.19) only starts once the bar and the fish line have both been gone for 0.3 s, and the fish-icon fallback only after the line is missed 3 frames in a row and near where the fish was"]])
 VersionNotes.Push(["BlueFisch 2.3.7", ["Tryhard Rod: its see-through fish line is found over light backgrounds too (it is lighter over sand than the one dark red it was looked for by)"]])
@@ -29152,6 +29329,8 @@ IniWrite, %BfStopMin%, %SettingsFile%, GUI, StopAfterMinutes
 IniWrite, %BfStopCatches%, %SettingsFile%, GUI, StopAfterCatches
 GuiControlGet, BfTuneOn, 1:, BfTuneOn
 GuiControlGet, BfOcrOn, 1:, BfOcrOn
+GuiControlGet, BfSmartOn, 1:, BfSmartOn
+IniWrite, %BfSmartOn%, %SettingsFile%, GUI, SmartSteer
 IniWrite, %BfTuneOn%, %SettingsFile%, GUI, SelfTune
 gosub, CastLearnRefresh
 IniWrite, %BfOcrOn%, %SettingsFile%, GUI, ReadCatchText
