@@ -3109,6 +3109,8 @@ else
 
 PosError := BarX - FishX             
 RelVel := BarVel - FishVel
+if (SpecialRod = "Dreambreaker")
+	DreamInvCheck(BarX, BarVel, PrecisionDown, RunWidth / 2)
 
 SteadyTarget := (TargetIsNote and SpecialRod != "Halibut Harpoon")
 ; Smart steering: plays this rod with its learned movement when it is on and the rod is learned
@@ -3344,7 +3346,7 @@ if (SpecialRod = "Noiseform" and WantDown and !PrecisionDown and NoiseStaleN >= 
 	}
 else
 	NoiseStaleBlk := 0
-if (SpecialRod = "Dreambreaker")
+if (SpecialRod = "Dreambreaker" and DreamInv)
 	WantDown := !WantDown
 if (WantDown)
 	gosub, PrecisionHold
@@ -6081,7 +6083,9 @@ BfPhysLearn(t, barX, held, halfW) {
 BfPhysLoad() {
 	global BfPhys, BfPhysKey, DataDir, BfPhysPV, BfPhysHeldT, BfRodName, FishBarLeft, FishBarRight
 	global BfPhysChg, BfPhysBuf, BfPhysFitT, BfSmartOff, BfSmartUsed, BfSmartOutN, BfBrkHist
+	global DreamInv, DreamHist, DreamCheckT, DreamStreak, DreamT0
 	BfBrkHist := []
+	DreamInv := false, DreamHist := [], DreamCheckT := 0, DreamStreak := 0, DreamT0 := A_TickCount
 	BfPhys := "", BfPhysKey := "", BfPhysPV := "", BfPhysHeldT := 0, BfPhysChg := [], BfPhysBuf := [], BfPhysFitT := 0
 	BfSmartOff := false, BfSmartUsed := false, BfSmartOutN := 0
 	span := FishBarRight - FishBarLeft
@@ -6199,6 +6203,82 @@ BfSmartDecide(barX, barV, fishX, fishV, width, heldNow) {
 			}
 		}
 	return best
+}
+
+; ---- Dreambreaker: when are the controls the wrong way round? -----------------------------------
+; The wiki: after 40 % progress the screen's edges dim and the input is inverted. Rather than
+;   trust a number (or read the dimming), the bar itself is watched. Over the last 1.2 s, each
+;   frame's change in the bar's speed is set against what was pressed 0.08-0.3 s before it (a
+;   press shows late): held should speed it up to the right, let go to the left. A bar pinned
+;   against a wall counts too: pushing away from the wall and staying pinned means the other way
+;   round. When the frames clearly say "the other way round" (45 % of the weight against) at 3
+;   checks in a row (one every 0.1 s), the steering flips; the same the other way flips it back.
+;   Each fight starts the right way round. In tests on simulated bars (slow to fast, little to
+;   a lot of jitter, presses landing 0.08-0.25 s late) it never flipped wrongly and found a real
+;   flip in about 1.7 s.
+DreamInvCheck(barX, barV, down, halfW) {
+	global DreamInv, DreamHist, DreamCheckT, DreamStreak, DreamT0, FishBarLeft, FishBarRight
+	static win := 1200, uFrom := 300, uTo := 80, thr := 0.45, minN := 10, streakN := 3
+	now := A_TickCount
+	if (!IsObject(DreamHist))
+		DreamHist := []
+	DreamHist.Push([now, barX, barV, down ? 1 : -1])
+	while (DreamHist.Length() > 3 and DreamHist[1][1] < now - win - uFrom)
+		DreamHist.RemoveAt(1)
+	if (now - DreamCheckT < 100 or now - DreamT0 < 600)
+		return
+	DreamCheckT := now
+	span := FishBarRight - FishBarLeft
+	if (span <= 0)
+		return
+	lo := FishBarLeft + 6, hi := FishBarRight - 6, K := span * 0.5
+	num := 0.0, den := 0.0, cnt := 0
+	n := DreamHist.Length()
+	i := 3
+	while (i <= n)
+		{
+		h1 := DreamHist[i], h0 := DreamHist[i - 2]
+		i++
+		if (h1[1] < now - win or h1[1] = h0[1])
+			continue
+		; what was pressed shortly before this frame
+		uS := 0, uN := 0
+		for k, h in DreamHist
+			{
+			if (h[1] > h1[1] - uTo)
+				break
+			if (h[1] >= h1[1] - uFrom)
+				uS += h[4], uN++
+			}
+		if (!uN)
+			continue
+		u := uS / uN
+		atL := (h1[2] - halfW <= lo and h0[2] - halfW <= lo), atR := (h1[2] + halfW >= hi and h0[2] + halfW >= hi)
+		if (atL or atR)
+			{
+			if (Abs(u) < 0.7)
+				continue
+			away := atL ? (u > 0) : (u < 0)
+			num += away ? -K : K, den += K, cnt++
+			continue
+			}
+		if (h1[2] - halfW <= lo or h1[2] + halfW >= hi or h0[2] - halfW <= lo or h0[2] + halfW >= hi)
+			continue
+		a := (h1[3] - h0[3]) * 1000.0 / (h1[1] - h0[1])
+		num += u * a, den += Abs(u * a), cnt++
+		}
+	if (den <= 0 or cnt < minN)
+		return
+	c := num / den
+	DreamStreak := ((!DreamInv and c < -thr) or (DreamInv and c > thr)) ? DreamStreak + 1 : 0
+	if (DreamStreak >= streakN)
+		{
+		DreamStreak := 0
+		DreamInv := !DreamInv
+		; what was learned the old way round says nothing about the new one
+		DreamHist := [DreamHist[n]]
+		BfLog("Dreambreaker: the controls are " . (DreamInv ? "inverted now - steering flipped" : "back to normal"))
+		}
 }
 
 ; ---- steering a heavy, late bar (Halibut Harpoon) ---------------------------------------------------
@@ -27700,6 +27780,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.4.8", ["Dreambreaker: the controls are no longer inverted for the whole fight. The wiki says they flip after 40 % progress (when the screen's edges dim); BlueFisch flipped them from the start, so the first part of each fight was steered the wrong way. It now watches which way the bar answers the button (and whether it stays pinned to a wall it's being pushed away from) and inverts only once it really goes the other way, and back if it does. In tests on simulated bars it never flipped wrongly and noticed a real flip in about 1.7 s"]])
 VersionNotes.Push(["BlueFisch 2.4.7", ["Halibut Harpoon: no more sliding full left and full right over a still fish. The recordings showed its bar is heavy and a press only shows about 0.2 s later, so the steering always pressed too late. It now works out where the bar will really be once the presses on their way land, and brakes in time (in a simulation of the measured bar: a still fish stayed within 60 px of the middle instead of 150, a moving one in the bar the whole time instead of 72 %)"]])
 VersionNotes.Push(["BlueFisch 2.4.6", ["Smart steering fix: it learned each rod from frame-to-frame speeds, and a few pixels of jitter in the bar reading made that badly wrong (in tests, a rod that speeds up and falls back equally came out as 93 vs 3277) - which made it slide the bar full left and full right. It now fits smooth curves over a quarter second, and learns every rod again from scratch", "Safety net: when the fish slips out of the bar while Smart steering drives, the usual steering plays the rest of that fight; a rod that keeps slipping with it is learned again"]])
 VersionNotes.Push(["BlueFisch 2.4.5", ["Halibut Harpoon: the bar no longer runs off to the blue circle and leaves the fish behind. The recordings showed it chasing a circle to the end of the track at the start of the fight, the fish out of the bar for about a second, then the bar swinging all the way back - and fights lost that way. The circle is now only followed as far as the fish stays well inside the bar"]])
