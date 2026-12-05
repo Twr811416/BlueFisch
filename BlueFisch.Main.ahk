@@ -4445,9 +4445,11 @@ BfPnBarFix() {
 ;   none below 50 %, the full shift from 80 %.
 BfPnPark(fishX) {
 	global RunWidth, FishBarLeft, FishBarRight, PnProg, PnWhy
-	if (fishX < 0 or RunWidth <= 0 or PnProg < 0.5 or FishBarRight <= FishBarLeft)
+	; between notes the bar stays nearer the middle (from 30 % progress, fully from 50 %), so the
+	;   next note can be reached from where it is, whichever side it falls
+	if (fishX < 0 or RunWidth <= 0 or PnProg < 0.3 or FishBarRight <= FishBarLeft)
 		return fishX
-	w := Min(1, (PnProg - 0.5) / 0.3)
+	w := Min(1, (PnProg - 0.3) / 0.2)
 	room := RunWidth / 2 * 0.7
 	off := (FishBarLeft + FishBarRight) / 2 - fishX
 	off := Max(-room, Min(room, off))
@@ -21061,7 +21063,11 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 	; the margin learns: a note lost while the bar was going for it adds to it, caught ones take
 	;   a little off (BfPnNotes)
 	tNeed := tTurn + tMove + 0.10 + BfPnMarginGet()
-	if (tNeed > tti + 0.05)
+	; a perfect catch with Pinions is every note caught (the wiki), not the fish kept in the bar:
+	;   a note that's only reachable without the safety margin is still gone for while there's
+	;   progress in hand (30 %+, or progress unknown)
+	pnSpare := (PnProg < 0 or PnProg >= 0.30)
+	if (tNeed > tti + 0.05 and !(pnSpare and tNeed - BfPnMarginGet() <= tti + 0.05))
 		{
 		PnWhy := "skip: too far"
 		return fishX
@@ -21087,7 +21093,10 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 			return fishX
 			}
 		}
-	if (tti > tNeed + 0.04)
+	; leave for the note early enough to be under it a moment before it lands (0.35 s with 30 %+
+	;   progress in hand): a fast fish (a butterfly darting about) otherwise drags the bar away
+	;   while it waits, and the note can't be reached any more
+	if (tti > tNeed + (pnSpare ? 0.35 : 0.04))
 		{
 		PnWhy := "wait " . Round(tti - tNeed, 1) . "s"
 		return fishX
@@ -27780,6 +27789,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.4.9", ["Pinions Aria puts the notes first. A perfect catch with it is every note caught, not the fish kept in the bar: it no longer waits on the fish until the last moment before a note (a fast fish like the butterfly dragged the bar too far away), it is under the note a moment early, it still tries a note that's only just reachable, and between notes it keeps the bar nearer the middle - all while there's 30 %+ progress in hand"]])
 VersionNotes.Push(["BlueFisch 2.4.8", ["Dreambreaker: the controls are no longer inverted for the whole fight. The wiki says they flip after 40 % progress (when the screen's edges dim); BlueFisch flipped them from the start, so the first part of each fight was steered the wrong way. It now watches which way the bar answers the button (and whether it stays pinned to a wall it's being pushed away from) and inverts only once it really goes the other way, and back if it does. In tests on simulated bars it never flipped wrongly and noticed a real flip in about 1.7 s"]])
 VersionNotes.Push(["BlueFisch 2.4.7", ["Halibut Harpoon: no more sliding full left and full right over a still fish. The recordings showed its bar is heavy and a press only shows about 0.2 s later, so the steering always pressed too late. It now works out where the bar will really be once the presses on their way land, and brakes in time (in a simulation of the measured bar: a still fish stayed within 60 px of the middle instead of 150, a moving one in the bar the whole time instead of 72 %)"]])
 VersionNotes.Push(["BlueFisch 2.4.6", ["Smart steering fix: it learned each rod from frame-to-frame speeds, and a few pixels of jitter in the bar reading made that badly wrong (in tests, a rod that speeds up and falls back equally came out as 93 vs 3277) - which made it slide the bar full left and full right. It now fits smooth curves over a quarter second, and learns every rod again from scratch", "Safety net: when the fish slips out of the bar while Smart steering drives, the usual steering plays the rest of that fight; a rod that keeps slipping with it is learned again"]])
