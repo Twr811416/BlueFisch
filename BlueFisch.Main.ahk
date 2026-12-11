@@ -21093,10 +21093,11 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 			return fishX
 			}
 		}
-	; leave for the note early enough to be under it a moment before it lands (0.35 s with 30 %+
-	;   progress in hand): a fast fish (a butterfly darting about) otherwise drags the bar away
-	;   while it waits, and the note can't be reached any more
-	if (tti > tNeed + (pnSpare ? 0.35 : 0.04))
+	; with 30 %+ progress in hand the bar goes with the note as soon as it is seen (it stays on the
+	;   fish only while the fish keeps the note well inside the bar): the recordings showed notes
+	;   appearing already inside the bar, the bar "waiting" on the fish for a second, the fish
+	;   dragging it away and the late dash missing by 50-120 px
+	if (!pnSpare and tti > tNeed + 0.04)
 		{
 		PnWhy := "wait " . Round(tti - tNeed, 1) . "s"
 		return fishX
@@ -27789,6 +27790,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.4.10", ["Pinions Aria: with 30 %+ progress in hand the bar goes with a note the moment it appears instead of waiting on the fish (it still follows the fish while the fish keeps the note well inside the bar). Today's recordings: 9 of 12 missed notes were reached too late after waiting, several of them notes that had appeared already inside the bar"]])
 VersionNotes.Push(["BlueFisch 2.4.9", ["Pinions Aria puts the notes first. A perfect catch with it is every note caught, not the fish kept in the bar: it no longer waits on the fish until the last moment before a note (a fast fish like the butterfly dragged the bar too far away), it is under the note a moment early, it still tries a note that's only just reachable, and between notes it keeps the bar nearer the middle - all while there's 30 %+ progress in hand"]])
 VersionNotes.Push(["BlueFisch 2.4.8", ["Dreambreaker: the controls are no longer inverted for the whole fight. The wiki says they flip after 40 % progress (when the screen's edges dim); BlueFisch flipped them from the start, so the first part of each fight was steered the wrong way. It now watches which way the bar answers the button (and whether it stays pinned to a wall it's being pushed away from) and inverts only once it really goes the other way, and back if it does. In tests on simulated bars it never flipped wrongly and noticed a real flip in about 1.7 s"]])
 VersionNotes.Push(["BlueFisch 2.4.7", ["Halibut Harpoon: no more sliding full left and full right over a still fish. The recordings showed its bar is heavy and a press only shows about 0.2 s later, so the steering always pressed too late. It now works out where the bar will really be once the presses on their way land, and brakes in time (in a simulation of the measured bar: a still fish stayed within 60 px of the middle instead of 150, a moving one in the bar the whole time instead of 72 %)"]])
