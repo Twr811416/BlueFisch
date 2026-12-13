@@ -4352,6 +4352,13 @@ BfReportHeader() {
 	global BfMode, DuoRun, DuoIdx, DuoWins, DuoMaxWait
 	if (BfMode = "duo")
 		h .= "Two Accounts: " . (DuoRun ? "on - account " . DuoIdx . "'s turn, windows " . DuoWins[1] . " / " . DuoWins[2] . ", bite wait " . DuoMaxWait . " s" : "picked, not running on two windows") . "`r`n"
+	global BfFish
+	lf := ""
+	for i, e in BfFish
+		if (e.learned)
+			lf .= (lf != "" ? ", " : "") . e.n
+	if (lf != "")
+		h .= "Learned fish names: " . lf . "`r`n"
 	return h
 }
 
@@ -7450,6 +7457,18 @@ BfDataLoad() {
 				BfFishIdx["k" . BfFish[BfFish.MaxIndex()].k] := BfFish.MaxIndex()
 			}
 		}
+	; fish names learned from catch pop-ups (BfFishLearnCatch); fish.txt wins once it has them
+	IniRead, sec, %DataDir%\FishNames.ini, Learned
+	Loop, Parse, sec, `n, `r
+		{
+		q := InStr(A_LoopField, "=")
+		p := StrSplit(SubStr(A_LoopField, q + 1), "|")
+		k := BfKey(p[1])
+		if (!q or k = "" or BfFishIdx.HasKey("k" . k))
+			continue
+		BfFish.Push({n: Trim(p[1]), k: k, r: Trim(p[2]), bg: BfBigrams(k), learned: 1})
+		BfFishIdx["k" . k] := BfFish.MaxIndex()
+		}
 	; colours each rarity has been seen in on this screen (learned from clean reads)
 	BfRarSeen := {}
 	IniRead, sec, %DataDir%\RarityColours.ini, Seen
@@ -7630,8 +7649,9 @@ BfRarLearn(rarity, col) {
 
 ; Splits the words between "a" and "at" into mutation + fish, using the lists and the colour
 ;   split (first = index of the first word in the name's colour). Fixes misread letters.
-BfResolveCatch(parts, first, ByRef name, ByRef mutation, ByRef rarity, ByRef mutCol, col := -1, ByRef quality := "") {
+BfResolveCatch(parts, first, ByRef name, ByRef mutation, ByRef rarity, ByRef mutCol, col := -1, ByRef quality := "", ByRef rawFish := "", ByRef rawMut := "") {
 	global BfMuts, BfFish, BfMutIdx, BfFishIdx
+	rawFish := "", rawMut := ""
 	n := parts.MaxIndex()
 	haveFish := BfFish.MaxIndex() ? true : false
 	haveMut := BfMuts.MaxIndex() ? true : false
@@ -7711,7 +7731,43 @@ BfResolveCatch(parts, first, ByRef name, ByRef mutation, ByRef rarity, ByRef mut
 				mutation := mName
 				mutCol := mc
 				quality := fi ? fs : 1
+				rawFish := fishRaw, rawMut := mName
 				}
+			}
+		}
+	; the fish part as read, for learning names the lists lack (BfFishLearnCatch). The name is
+	;   drawn in its own colour, so when the colours were read it starts at the first word in
+	;   that colour - the lists can't be trusted to split a name they don't have ("Coal" is one
+	;   letter from the mutation Coral). Leading words that are exactly a mutation are dropped.
+	;   The words in front are its mutation (each snapped to the list, or kept as read).
+	if (first >= 1)
+		{
+		rawFish := "", pre := []
+		Loop, %n%
+			if (A_Index >= first)
+				rawFish .= (rawFish != "" ? " " : "") . parts[A_Index]
+			else
+				pre.Push(parts[A_Index])
+		}
+	w := StrSplit(Trim(rawFish), " ")
+	while (w.MaxIndex() > 1 and BfMutIdx.HasKey("k" . BfKey(w[1])))
+		{
+		if (first >= 1)
+			pre.Push(w[1])
+		else
+			rawMut .= (rawMut != "" ? " " : "") . BfMuts[BfMutIdx["k" . BfKey(w[1])]].n
+		w.RemoveAt(1)
+		}
+	rawFish := ""
+	for i, t in w
+		rawFish .= (rawFish != "" ? " " : "") . t
+	if (first >= 1)
+		{
+		rawMut := ""
+		for i, t in pre
+			{
+			mi := BfBestMatch(BfMuts, t, md, BfMutIdx)
+			rawMut .= (rawMut != "" ? " " : "") . (mi ? BfMuts[mi].n : Format("{:T}", t))
 			}
 		}
 	return (name != "")
@@ -10146,8 +10202,8 @@ BfOcr(x, y, w, h, ByRef words := "", ByRef px := "", mode := 0) {
 ;   The fish name is drawn in its rarity colour and a mutation in its own colour, so the words
 ;   between "a" and "at" are split by colour: the last word's colour is the name's.
 ;   Returns false when no catch line is found. col = the name's colour (0xRRGGBB) or -1.
-BfParseCatch(text, words, ByRef px, pw, ph, ByRef name, ByRef mutation, ByRef weight, ByRef col, ByRef rarity := "", ByRef mutCol := "", ByRef quality := "") {
-	name := "", mutation := "", weight := "", col := -1, rarity := "", mutCol := -1
+BfParseCatch(text, words, ByRef px, pw, ph, ByRef name, ByRef mutation, ByRef weight, ByRef col, ByRef rarity := "", ByRef mutCol := "", ByRef quality := "", ByRef raw := "", ByRef rawMut := "") {
+	name := "", mutation := "", weight := "", col := -1, rarity := "", mutCol := -1, raw := "", rawMut := ""
 	; Windows OCR often splits the sentence into several "lines" where the coloured name sits on
 	;   a busy background, so the sentence is rebuilt from word positions: every word at the
 	;   height of "caught" (or of "at 1.7kg"), left to right.
@@ -10255,7 +10311,7 @@ BfParseCatch(text, words, ByRef px, pw, ph, ByRef name, ByRef mutation, ByRef we
 	texts := []
 	for i, wd in parts
 		texts.Push(Trim(wd.t, "!.,:;""'"))
-	BfResolveCatch(texts, first, name, mutation, rarity, mutCol, col, quality)
+	BfResolveCatch(texts, first, name, mutation, rarity, mutCol, col, quality, raw, rawMut)
 	if (mutCol < 0 and mutation != "" and first > 1 and cols[1] >= 0)
 		mutCol := cols[1]
 	return (name != "")
@@ -10384,9 +10440,20 @@ BfOcrW := Round(BfOw * 0.6), BfOcrH := Round(BfOh * 0.2)
 BfOcrText := BfOcr(Round(BfOw * 0.2), Round(BfOh * 0.7), BfOcrW, BfOcrH, BfOcrWords, BfOcrPx, BfOcrMode)
 if (BfOcrText != "")
 	BfLog("OCR " . BfReadTry . (BfOcrMode ? " (grey)" : "") . ": " . SubStr(StrReplace(BfOcrText, "`n", " | "), 1, 160))
-BfName := "", BfMut := "", BfKg := "", BfCol := -1, BfRar := "", BfMutCol := -1, BfQ := 1
-if (BfParseCatch(BfOcrText, BfOcrWords, BfOcrPx, BfOcrW, BfOcrH, BfName, BfMut, BfKg, BfCol, BfRar, BfMutCol, BfQ))
+BfName := "", BfMut := "", BfKg := "", BfCol := -1, BfRar := "", BfMutCol := -1, BfQ := 1, BfRaw := "", BfRawMut := ""
+if (BfParseCatch(BfOcrText, BfOcrWords, BfOcrPx, BfOcrW, BfOcrH, BfName, BfMut, BfKg, BfCol, BfRar, BfMutCol, BfQ, BfRaw, BfRawMut))
 	{
+	; the name exactly as read, and through which filter (1 normal, 2 grey), for BfFishLearnCatch
+	if (BfRaw != "" and BfKey(BfRaw) != "")
+		{
+		if (!IsObject(BfReadRaw))
+			BfReadRaw := {}
+		BfRk := "k" . BfKey(BfRaw)
+		if (!BfReadRaw.HasKey(BfRk))
+			BfReadRaw[BfRk] := {disp: BfRaw, mut: BfRawMut, modes: 0, n: 0}
+		BfReadRaw[BfRk].modes := BfReadRaw[BfRk].modes | (BfOcrMode ? 2 : 1)
+		BfReadRaw[BfRk].n := BfReadRaw[BfRk].n + 1
+		}
 	BfR := {name: BfName, mut: BfMut, kg: BfKg, col: BfCol, rar: BfRar, mutCol: BfMutCol, q: BfQ}
 	if (!IsObject(BfReadBest) or BfQ < BfReadBest.q)
 		{
@@ -10416,14 +10483,71 @@ else
 	SetTimer, BfCatchRead, % (BfReadTry = 2) ? -450 : -30
 return
 
+; Fish names the list doesn't have yet (new event fish), learned from the catch pop-ups.
+;   A misread is noise: it almost never comes out letter for letter the same twice, least of
+;   all through both OCR filters (normal and grey). A real name does, catch after catch. Each
+;   catch adds evidence for the name it read: 1 when both filters read it exactly so, 0.5 when
+;   only one did. At 3 the name is learned - at 5 when it is within auto-correct reach of a
+;   listed fish (Coal Cod next to Coral Cod), which needs more proof - and from then on it is
+;   matched like a listed fish. Kept in Documents\BlueFisch\FishNames.ini.
+BfFishLearnCatch(raws, b) {
+	global BfFish, BfFishIdx, BfMutIdx, BfRarSeen, BfTiers, DataDir
+	if (!IsObject(raws) or !IsObject(b) or !BfFish.MaxIndex())
+		return
+	best := "", bestW := 0, bestN := 0
+	for rk, e in raws
+		{
+		w := (e.modes = 3) ? 1 : 0.5
+		if (w > bestW or (w = bestW and e.n > bestN))
+			best := e, bestW := w, bestN := e.n
+		}
+	if (!IsObject(best))
+		return
+	disp := Format("{:T}", RegExReplace(Trim(best.disp), "\s+", " "))
+	k := BfKey(disp)
+	; letters only (OCR noise brings digits and symbols), 1 to 4 words, not a listed fish or a mutation
+	if (StrLen(k) < 4 or !RegExMatch(disp, "^[A-Za-z][A-Za-z' -]*$") or StrSplit(disp, " ").MaxIndex() > 4)
+		return
+	if (BfFishIdx.HasKey("k" . k) or BfMutIdx.HasKey("k" . k))
+		return
+	near := BfBestMatch(BfFish, disp, d)
+	need := near ? 5 : 3
+	f := DataDir . "\FishNames.ini"
+	IniRead, v, %f%, Evidence, %k%, %A_Space%
+	p := StrSplit(Trim(v), "|")
+	; (a blank in AHK v1 sums leaves the result blank, so the first catch starts from 0 explicitly)
+	ev := Round((p[1] != "" ? p[1] : 0) + bestW, 1), nc := (p[2] != "" ? p[2] : 0) + 1
+	if (ev < need)
+		{
+		IniWrite, % ev . "|" . nc . "|" . disp, %f%, Evidence, %k%
+		BfLog("Fish name not in the list: " . disp . " - read the same way in " . nc . " catch" . (nc = 1 ? "" : "es") . " (" . ev . " of " . need . " to learn it" . (near ? ", close to " . BfFish[near].n : "") . ")")
+		return
+		}
+	; its rarity from the colour the name is drawn in, when that colour is a known rarity's
+	rar := "", rd := 51
+	if (b.col >= 0)
+		for i, t in BfTiers
+			if (BfRarSeen.HasKey(BfKey(t)) and BfColDist(BfRarSeen[BfKey(t)], b.col) < rd)
+				rd := BfColDist(BfRarSeen[BfKey(t)], b.col), rar := t
+	IniDelete, %f%, Evidence, %k%
+	IniWrite, % disp . "|" . rar, %f%, Learned, %k%
+	BfFish.Push({n: disp, k: k, r: rar, bg: BfBigrams(k), learned: 1})
+	BfFishIdx["k" . k] := BfFish.MaxIndex()
+	BfLog("Learned a new fish name: " . disp . (rar != "" ? " (" . rar . ")" : "") . " - read the same way in " . nc . " catches")
+	BfToast("Learned a new fish: " . disp, "ok", 5000)
+	; this catch is that fish (with the mutation read in front of it)
+	b.name := disp, b.rar := rar, b.q := 0, b.mut := best.mut
+}
+
 ; the catch card, toasts, alerts and the CSV row from the best read (or none)
 BfCatchFinish() {
-	global BfPendingCard, BfReadBest, BfReadTry, PnlTh, BfRarCol, BfRarSeen, BfFish, BfNoCatchRun
+	global BfPendingCard, BfReadBest, BfReadTry, PnlTh, BfRarCol, BfRarSeen, BfFish, BfNoCatchRun, BfReadRaw
 	if (!IsObject(BfPendingCard))
 		return
 	SetTimer, BfCatchRead, Off
 	pc := BfPendingCard, BfPendingCard := ""
 	b := BfReadBest, BfReadBest := ""
+	raws := BfReadRaw, BfReadRaw := ""
 	BfTelPopup(b)
 	if (!IsObject(b))
 		{
@@ -10440,6 +10564,7 @@ BfCatchFinish() {
 	BfNoCatchRun := 0
 	if (pc.method = "Rod")
 		BfTelSendSlip()
+	BfFishLearnCatch(raws, b)
 	; a clean read teaches BlueFisch the colour of that rarity on this screen
 	if (b.q = 0)
 		BfRarLearn(b.rar, b.col)
@@ -28118,6 +28243,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.6.5", ["Learns fish names the list doesn't have yet (new event fish) from the catch pop-ups. A misread is noise and almost never repeats letter for letter, least of all through both of the reader's filters; a real name does, catch after catch. When a name has been read the same way in about 3 catches (5 when it is one letter or so from a listed fish, like Coal Cod and Coral Cod), it is learned: a toast says so, and from then on it is logged by name and misreads of it are corrected to it", "The name is taken from where its colour starts on the pop-up, so a mutation in front of it is never made part of it (Shady Coal Cod was read as mutation Coral + fish Cod)", "Learned names are kept in Documents\BlueFisch\FishNames.ini and listed in F12 reports, so they can be added to the fish list for everyone"]])
 VersionNotes.Push(["BlueFisch 2.6.4", ["Fischmas 3 fish added to the fish list (23 so far: the 19 the guides have named, and Reindory, Iceball, Wreath Wahoo and Oarfishnament read off real catch pop-ups). They were logged as ""name not readable"" or as the wrong fish (Coal Cod as Coral Cod, Reindory as John Dory, St. Nautilus as Nautilus); the rest of the 47 will be added as they are named", "The download zip has BlueFisch.exe and the data files in it again (2.6.3's zip held only the script; updating through BlueFisch was not affected)"]])
 VersionNotes.Push(["BlueFisch 2.6.3", ["Rod colours from pictures now also covers a rod whose bar is found but then lost (its colours match other parts of its minigame - seen with the Fabulous Rod): the second lost bar in a row sends a picture to the vision AI, as when the bar isn't found at all (diagnostic data Full)"]])
 VersionNotes.Push(["BlueFisch 2.6.2", ["Two Accounts: the window whose turn it is is also put on top, not only given focus - otherwise the other window could take its clicks and be what the screen shows. Found by the new end-to-end test, which runs the real BlueFisch against two fake Roblox windows"]])
