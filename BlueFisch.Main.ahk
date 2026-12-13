@@ -527,6 +527,9 @@ for SwI, SwD in [[SwitchRodKey, "SwitchToRod"], [SwitchSpearKey, "SwitchToSpear"
 Hotkey, IfWinActive
 
 Menu, Tray, Tip, BlueFisch
+; the second account's copy has no tray icon either: one BlueFisch to see and use
+if (DuoSlot = 2)
+	Menu, Tray, NoIcon
 Menu, Tray, Add, Show BlueFisch, ShowGuiFromTray
 Menu, Tray, Default, Show BlueFisch
 Menu, Tray, Add, Open settings folder, OpenDataDir
@@ -558,10 +561,10 @@ SetTimer, BfLogFlush, 30000
 BfLog("BlueFisch started" . (A_Args.Length() ? " (" . A_Args[1] . ")" : ""))
 if (DuoSlot = 2)
 	{
-	; the second account's copy: no window, no keys of its own - the first copy starts and stops
-	;   it (DuoPoll)
-	Gui, 1:Hide
-	Menu, Tray, Tip, BlueFisch - second account
+	; the second account's copy: no window, no tray icon, no keys of its own - the first copy
+	;   starts and stops it (DuoPoll)
+	IniWrite, ready, %DuoIni%, duo, State2
+	BfLog("Two accounts: second account's copy ready")
 	SetTimer, DuoPoll, 400
 	return
 	}
@@ -10823,6 +10826,7 @@ if (DuoRun = 1 and !MacroRunning and DuoH2 and WinExist("ahk_id " . DuoH2) and A
 	{
 	DuoHwnd := DuoH2
 	BfLog("Two accounts: starting on window " . DuoH2)
+	IniWrite, fishing, %DuoIni%, duo, State2
 	gosub, ToggleMacro
 	}
 else if (DuoRun != 1 and MacroRunning)
@@ -10853,8 +10857,27 @@ if (DuoPid2 and ErrorLevel)
 Process, Exist, %DuoPid2%
 if (DuoPid2 and ErrorLevel)
 	return
+IniWrite, starting, %DuoIni%, duo, State2
 Run, "%A_AhkPath%" "%A_ScriptFullPath%" /duo2, %A_ScriptDir%, UseErrorLevel
+if (ErrorLevel)
+	{
+	BfLog("Two accounts: the second account's copy could not be started")
+	BfToast("Two Accounts: couldn't start the second BlueFisch", "warn", 6000)
+	return
+	}
 BfLog("Two accounts: second copy started")
+; it says when it is fishing; if it hasn't after 20 s, say so instead of fishing one account
+;   quietly
+SetTimer, DuoCheck2, -20000
+return
+
+DuoCheck2:
+IniRead, DuoRunNow, %DuoIni%, duo, Run, 0
+IniRead, DuoSt2, %DuoIni%, duo, State2, %A_Space%
+if (!MacroRunning or DuoRunNow != 1 or DuoSt2 = "fishing")
+	return
+BfLog("Two accounts: the second account hasn't started (state: " . DuoSt2 . ")")
+BfToast("Two Accounts: the second account hasn't started - press F12 so it can be looked at", "warn", 8000)
 return
 
 ; Start menu > Two Accounts on / off (BfModeSetL has stopped the macro already)
@@ -10874,6 +10897,7 @@ if (DuoTold != 1)
 DuoOn := true
 IniWrite, 1, %DuoIni%, duo, Mode
 BfLog("Two accounts: on")
+BfToast("Two Accounts - press Start ×2 (or " . StartStopKey . " in either Roblox window)", "info", 5000)
 return
 
 DuoModeOff:
@@ -25498,7 +25522,11 @@ DllCall("SetWindowPos", "Ptr", SbThumb, "Ptr", 0, "Int", 0, "Int", 0, "Int", 0, 
 GuiControl, 1:Hide, %SbTrack%
 GuiControl, 1:Hide, %SbThumb%
 
-Gui, Show, w%WINW% h%WINH%, BlueFisch
+; the second account's copy (Two Accounts) never shows a window of its own
+if (DuoSlot = 2)
+	Gui, Show, Hide w%WINW% h%WINH%, BlueFisch - second account
+else
+	Gui, Show, w%WINW% h%WINH%, BlueFisch
 ; update check disabled in BlueFisch - it would download the original DeepFish over this fork
 gosub, RepaintGui
 
@@ -28261,6 +28289,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.5.5", ["Two Accounts fixes: after the last update the mode came back as Fishing (pick Two Accounts once more; it's remembered from now on). The second BlueFisch never shows a window or tray icon of its own any more, and if it hasn't started fishing 20 s after Start, BlueFisch says so"]])
 VersionNotes.Push(["BlueFisch 2.5.4", ["Two Accounts: the second BlueFisch no longer opens with BlueFisch. It starts when you press Start (×2) and closes when you stop; the mode itself is still remembered"]])
 VersionNotes.Push(["BlueFisch 2.5.3", ["Two Accounts is now in the Start button's menu (next to Fishing, Auto Appraise and Watch & Learn) instead of the tray menu. Pick it, then Start (or F1) as usual; the button says Start ×2"]])
 VersionNotes.Push(["BlueFisch 2.5.2", ["Two accounts fix: the first account let go of its turn and took it straight back before the second could react, so the second never fished (0 catches in 1.4 minutes) until the first was stopped. It now waits until the second has really taken its turn. Stopping also tells the second account to stop before letting go, so it no longer grabs the screen for a moment while both stop"]])
