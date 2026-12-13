@@ -10695,12 +10695,17 @@ if (!WinExist("ahk_id " . DuoWins[DuoNxt]))
 send {lbutton up}
 send {rbutton up}
 DuoSwitching := true
+; to the front AND on top: focus alone isn't enough - the other window, still on top, would take
+;   the clicks and be what the screen shows (seen in the Wine test, where a focused window isn't
+;   raised by itself)
 WinActivate, % "ahk_id " . DuoWins[DuoNxt]
+WinSet, Top, , % "ahk_id " . DuoWins[DuoNxt]
 WinWaitActive, % "ahk_id " . DuoWins[DuoNxt], , 2
 if (ErrorLevel)
 	{
 	; Windows can refuse a switch now and then: once more
 	WinActivate, % "ahk_id " . DuoWins[DuoNxt]
+	WinSet, Top, , % "ahk_id " . DuoWins[DuoNxt]
 	WinWaitActive, % "ahk_id " . DuoWins[DuoNxt], , 2
 	}
 DuoIdx := DuoNxt, DuoCur := DuoWins[DuoNxt], RobloxHwnd := DuoCur
@@ -28099,6 +28104,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.6.2", ["Two Accounts: the window whose turn it is is also put on top, not only given focus - otherwise the other window could take its clicks and be what the screen shows. Found by the new end-to-end test, which runs the real BlueFisch against two fake Roblox windows"]])
 VersionNotes.Push(["BlueFisch 2.6.1", ["Two Accounts, checked through: each account keeps its own counts for re-equipping, the Keeper, the Aquarium and totems (they act in its own game); a catch pop-up still being read is settled on its own window before switching; an account whose rod wasn't read never borrows the other's rod and is read again on its next turn; a switch Windows refuses is tried once more; picking Spear or Harpoon mid-run stays on one window; F12 reports say which account had the turn"]])
 VersionNotes.Push(["BlueFisch 2.6.0", ["Two Accounts, rebuilt: one BlueFisch plays both Roblox windows. Pick Two Accounts in the Start button's menu, open Roblox twice (one account each, full screen) and press Start ×2: it catches a fish on one account (cast, bite, reel), switches to the other window and catches one there, and so on. If a bite doesn't come within 20 s it switches anyway. This replaces the two-copies version (2.5.x), which never got the second account fishing", "Each account keeps its own rod (read from its hotbar once) and gets the usual set-up (graphics, zoom, camera) the first time it is played"]])
 VersionNotes.Push(["BlueFisch 2.4.12", ["Test two Roblox windows can leave both windows as they are (for example both full screen) and only switch between them; it notes each window's size"]])

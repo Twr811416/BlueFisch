@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# BlueFisch end-to-end tester: the real BlueFisch.Main.ahk, run by the real AutoHotkey
+#   (BlueFisch.exe from BlueFisch.zip) under Wine, against fake Roblox windows (fakegame.ahk)
+#   on a virtual 1920x1080 screen. Needs: wine (64-bit), Xvfb, unzip, python3.
+#
+#   tools/wine-test/run.sh check            load-check BlueFisch.Main.ahk and BlueFisch.ahk
+#   tools/wine-test/run.sh duo [seconds]    Two Accounts: two fake Roblox windows, one BlueFisch
+#   tools/wine-test/run.sh solo [seconds]   one fake Roblox window, normal fishing
+#
+# Nothing is sent anywhere: the test settings switch diagnostic data off.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(cd "$HERE/../.." && pwd)"
+MODE="${1:-check}"
+SECS="${2:-90}"
+# Wine 9 here crashes at start (free(): invalid pointer) when TMPDIR is set
+unset TMPDIR
+export WINEPREFIX="${BF_WINEPREFIX:-$HOME/.bluefisch-wine}" WINEDEBUG=-all
+WINE=/usr/lib/wine/wine64
+[ -x "$WINE" ] || WINE=wine64
+WORK="${BF_WORK:-$(mktemp -d /tmp/bf-wine-XXXXXX)}"
+mkdir -p "$WORK/app" "$WORK/roblox" "$WORK/out"
+if [ ! -f "$WINEPREFIX/system.reg" ]; then
+	echo "setting up the Wine prefix (once)..."
+	"$WINE" wineboot -i >/dev/null 2>&1 || true
+fi
+unzip -o -q -j "$REPO/BlueFisch.zip" BlueFisch/BlueFisch.exe -d "$WORK/app"
+cp "$REPO"/BlueFisch.Main.ahk "$REPO"/BlueFisch.ahk "$REPO"/*.txt "$WORK/app/"
+# a debugging copy of BlueFisch.Main.ahk can stand in for the real one
+[ -n "${BF_MAIN:-}" ] && cp "$BF_MAIN" "$WORK/app/BlueFisch.Main.ahk"
+# Wine reads INI defaults slightly differently from Windows: even that out in the copy
+python3 "$HERE/winecompat.py" "$WORK/app/BlueFisch.Main.ahk" "$WORK/app/BlueFisch.Main.ahk"
+cp "$WORK/app/BlueFisch.exe" "$WORK/roblox/RobloxPlayerBeta.exe"
+cp "$HERE/fakegame.ahk" "$WORK/roblox/"
+AHK="$WORK/app/BlueFisch.exe"
+
+# load check (real AutoHotkey, nothing run): BlueFisch, the launcher, and the test's own scripts
+loadcheck() {
+	local rc=0 f out
+	for f in "$WORK/app/BlueFisch.Main.ahk" "$WORK/app/BlueFisch.ahk" "$WORK/roblox/fakegame.ahk" "$HERE/stop.ahk"; do
+		out=$(cd "$(dirname "$f")" && xvfb-run -a "$WINE" "$AHK" /ErrorStdOut /iLib NUL "$(basename "$f")" 2>&1 | grep -v 'X connection' || true)
+		if [ -z "$out" ]; then echo "ok    $(basename "$f") loads"; else echo "FAIL  $(basename "$f")"; echo "$out"; rc=1; fi
+	done
+	return $rc
+}
+if [ "$MODE" = "check" ]; then
+	loadcheck; exit $?
+fi
+loadcheck || { echo "not running the fishing test: a script doesn't load"; exit 1; }
+
+# a clean BlueFisch settings folder: rules read, wizard done, no diagnostics, no pop-up reading
+#   (Windows OCR isn't in Wine), start fishing by itself (the crash-resume path)
+WUSER="${USER:-$(id -un)}"
+DOCS="$WINEPREFIX/drive_c/users/$WUSER/Documents/BlueFisch"
+rm -rf "$DOCS"; mkdir -p "$DOCS"
+{
+	echo "[GUI]"; echo "ReadThisAccepted=1"; echo "Diagnostics=0"; echo "ShareStats=0"
+	echo "ReadCatchText=0"; echo "SelfTune=0"
+	[ "$MODE" = "duo" ] && { echo "TwoAccounts=1"; echo "TwoAccountsTold=1"; }
+	echo "[Meta]"; echo "WizardDone=1"
+} > "$DOCS/Settings.ini"
+printf '[Run]\nWasRunning=1\nClean=1\n' > "$DOCS/Runtime.ini"
+
+DISP=:77
+Xvfb $DISP -screen 0 1920x1080x24 >/dev/null 2>&1 &
+XPID=$!
+export DISPLAY=$DISP
+sleep 2
+cleanup() {
+	"$WINE" "$AHK" "$HERE/stop.ahk" >/dev/null 2>&1 || true
+	sleep 3
+	/usr/lib/wine/wineserver -k 2>/dev/null || wineserver -k 2>/dev/null || true
+	kill $XPID 2>/dev/null || true
+}
+trap cleanup EXIT
+GL="$WORK/out/games.log"; : > "$GL"
+W() { winepath -w "$1" 2>/dev/null || echo "Z:${1//\//\\}"; }
+# account A bites fast and needs 2 shakes; B bites slower and goes straight to the reel
+(cd "$WORK/roblox" && "$WINE" RobloxPlayerBeta.exe fakegame.ahk A "$(W "$GL")" 1500 2 >/dev/null 2>&1 &)
+sleep 3
+if [ "$MODE" = "duo" ]; then
+	(cd "$WORK/roblox" && "$WINE" RobloxPlayerBeta.exe fakegame.ahk B "$(W "$GL")" 3000 0 >/dev/null 2>&1 &)
+	sleep 3
+fi
+(cd "$WORK/app" && "$WINE" "$AHK" BlueFisch.Main.ahk /resume >/dev/null 2>&1 &)
+[ -n "${BF_PROBE:-}" ] && (cd "$(dirname "$BF_PROBE")" && "$WINE" "$AHK" "$(basename "$BF_PROBE")" >/dev/null 2>&1 &)
+echo "fishing for $SECS s..."
+sleep "$SECS"
+"$WINE" "$AHK" "$HERE/stop.ahk" >/dev/null 2>&1 || true
+sleep 4
+cp "$DOCS/Logs/last-session.log" "$WORK/out/bluefisch.log" 2>/dev/null || true
+python3 "$HERE/check.py" "$MODE" "$WORK/out"
