@@ -55,6 +55,21 @@ Already using BlueFisch? On its first start, BlueFisch copies the `Settings.ini`
 - To release a change, run `powershell -ExecutionPolicy Bypass -File tools\publish.ps1 -Version x.y.z`. Then push the changed files and `manifest.txt` together.
 - `BlueFisch.exe` in the zip is AutoHotkey v1.1.37.02 (`AutoHotkeyU64.exe`), renamed. AutoHotkey is GPL v2; see `AutoHotkey-license.txt` in the zip.
 
+## Two accounts on one PC
+
+Tray menu **Two accounts (two Roblox windows)**. Open Roblox twice (Fishstrap: turn on
+multi-instance), one account in each, both in Fisch at a fishing spot, full screen (F11). Click
+into the window of one account and press Start: this BlueFisch fishes that window and a second
+BlueFisch (started for you, tray tip "second account") fishes the other.
+
+Roblox ignores clicks and keys sent to a window in the background, so the two take turns with the
+real mouse and keyboard and switch windows themselves (about a quarter of a second each time).
+An account keeps the turn through a cast and a whole fight, and hands it over between catches or
+while it waits at SHAKE for a bite, so one account fishes while the other waits and the two
+minigames never overlap. Rod fishing only; the PC can't be used while it runs. The second account
+uses the same settings (copied each time it starts) and keeps its own log, tuning and stats ID in
+`Documents\BlueFisch\Account2`. **Test two Roblox windows** (tray) checks a PC first.
+
 ## Watch and learn
 
 Tray menu **Watch and learn (you play the fights)**: BlueFisch casts, shakes and reads catches as
