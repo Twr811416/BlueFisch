@@ -3448,6 +3448,20 @@ return
 ;====================================================================================================;
 
 BarMinigameOver:
+; a rod whose bar is found but then lost fight after fight has a look BlueFisch doesn't know (its
+;   colours match parts of the minigame that aren't the bar): the second time in a row, a
+;   picture goes to the vision AI to learn its colours (diagnostic data Full), as when the bar
+;   isn't found at all. (A normal catch ends as "uigone" when the track edges are read, and the
+;   picture is only taken while the track is still on screen.)
+if (MgOverWhy = "barlost" and FishingMethod = "Rod")
+	{
+	BfBarLostRun := (BfBarLostRod = BfRodName) ? BfBarLostRun + 1 : 1
+	BfBarLostRod := BfRodName
+	if (BfBarLostRun >= 2)
+		BfShotMaybe("bar lost")
+	}
+else if (MgOverWhy != "forcereset")
+	BfBarLostRun := 0
 NoFishAt := 0
 BarLiveL := -1
 BarLiveR := -1
@@ -28104,6 +28118,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.6.3", ["Rod colours from pictures now also covers a rod whose bar is found but then lost (its colours match other parts of its minigame - seen with the Fabulous Rod): the second lost bar in a row sends a picture to the vision AI, as when the bar isn't found at all (diagnostic data Full)"]])
 VersionNotes.Push(["BlueFisch 2.6.2", ["Two Accounts: the window whose turn it is is also put on top, not only given focus - otherwise the other window could take its clicks and be what the screen shows. Found by the new end-to-end test, which runs the real BlueFisch against two fake Roblox windows"]])
 VersionNotes.Push(["BlueFisch 2.6.1", ["Two Accounts, checked through: each account keeps its own counts for re-equipping, the Keeper, the Aquarium and totems (they act in its own game); a catch pop-up still being read is settled on its own window before switching; an account whose rod wasn't read never borrows the other's rod and is read again on its next turn; a switch Windows refuses is tried once more; picking Spear or Harpoon mid-run stays on one window; F12 reports say which account had the turn"]])
 VersionNotes.Push(["BlueFisch 2.6.0", ["Two Accounts, rebuilt: one BlueFisch plays both Roblox windows. Pick Two Accounts in the Start button's menu, open Roblox twice (one account each, full screen) and press Start ×2: it catches a fish on one account (cast, bite, reel), switches to the other window and catches one there, and so on. If a bite doesn't come within 20 s it switches anyway. This replaces the two-copies version (2.5.x), which never got the second account fishing", "Each account keeps its own rod (read from its hotbar once) and gets the usual set-up (graphics, zoom, camera) the first time it is played"]])
