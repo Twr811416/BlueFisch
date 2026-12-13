@@ -64,9 +64,9 @@ BlueFisch (started for you, tray tip "second account") fishes the other.
 
 Roblox ignores clicks and keys sent to a window in the background, so the two take turns with the
 real mouse and keyboard and switch windows themselves (about a quarter of a second each time).
-An account keeps the turn through a cast and a whole fight, and hands it over between catches or
-while it waits at SHAKE for a bite, so one account fishes while the other waits and the two
-minigames never overlap. Rod fishing only; the PC can't be used while it runs. The second account
+Each account keeps the turn for a whole catch (cast, bite, fight) and hands it over after the
+catch; only a bite that takes longer than 20 s (`Duo.ini` MaxWaitSec) lets the other account have
+a turn in between. The two minigames never overlap. Rod fishing only; the PC can't be used while it runs. The second account
 uses the same settings (copied each time it starts) and keeps its own log, tuning and stats ID in
 `Documents\BlueFisch\Account2`. **Test two Roblox windows** (tray) checks a PC first.
 

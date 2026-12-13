@@ -2023,11 +2023,10 @@ if (!MacroRunning)
 	goto Idle
 if (SwitchPending != "")
 	goto MethodSwitch
-; two accounts: while this one waits for its fish, the other gets its turn (the bite waits
-;   at SHAKE; the minigame only starts once it is shaken, so the two never overlap). Not in the
-;   first 4 s after the cast: a fast-biting rod can go straight into the minigame (seen in the
-;   two windows test), and that must not start while the other window is in front.
-if (DuoOn and DuoOtherWants() and A_TickCount - DuoCastT >= 4000 and A_TickCount - DuoHaveT >= 1500)
+; two accounts: an account keeps its turn for the whole catch - cast, bite, fight - and hands
+;   it over after the catch. Only a bite that keeps it waiting longer than the failsafe (Duo.ini
+;   MaxWaitSec, 20 s by default) lets the other account have a turn in between.
+if (DuoOn and DuoOtherWants() and A_TickCount - DuoCastT >= DuoMaxWait * 1000)
 	{
 	DuoFs := NavigationFailsafeCount
 	settimer, NavigationShakeFailsafe, off
@@ -10663,7 +10662,10 @@ return
 ;   second follows: it plays the Roblox window that was not in front when Start was pressed.
 DuoInit() {
 	global DuoLock, DuoEvt, DuoEvtOther, DuoSlot, DuoOn, DuoHave, DuoIni, DuoHwnd
+	global DuoMaxWait
 	DuoHave := false, DuoHwnd := 0
+	IniRead, DuoMaxWait, %DuoIni%, duo, MaxWaitSec, 20
+	DuoMaxWait := (DuoMaxWait + 0 >= 5) ? DuoMaxWait + 0 : 20
 	DuoLock := DllCall("CreateMutex", "Ptr", 0, "Int", 0, "Str", "Local\BlueFischDuoTurn", "Ptr")
 	e1 := DllCall("CreateEvent", "Ptr", 0, "Int", 1, "Int", 0, "Str", "Local\BlueFischDuoWant1", "Ptr")
 	e2 := DllCall("CreateEvent", "Ptr", 0, "Int", 1, "Int", 0, "Str", "Local\BlueFischDuoWant2", "Ptr")
@@ -10677,6 +10679,7 @@ DuoInit() {
 		{
 		IniRead, on, %DuoIni%, duo, On, 0
 		DuoOn := (on = 1)
+		IniWrite, %DuoMaxWait%, %DuoIni%, duo, MaxWaitSec
 		if (DuoOn)
 			Menu, Tray, Check, Two accounts (two Roblox windows)
 		}
@@ -28210,7 +28213,8 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
-VersionNotes.Push(["BlueFisch 2.5.0", ["Two accounts on one PC: tray menu > Two accounts (two Roblox windows). Open Roblox twice (one account each, full screen), click into one and press Start: BlueFisch fishes that one and a second BlueFisch the other. They take turns with the mouse and keyboard, switching windows by themselves: one account fishes while the other waits for its bite, and their minigames never overlap. Rod fishing only; the PC can't be used while it runs"]])
+VersionNotes.Push(["BlueFisch 2.5.1", ["Two accounts: each account now keeps its turn for the whole catch - cast, bite and fight - and hands over after the catch. Only a bite that takes longer than 20 s (failsafe; Duo.ini MaxWaitSec) lets the other account have a turn in between"]])
+VersionNotes.Push(["BlueFisch 2.5.0", ["Two accounts on one PC: tray menu > Two accounts (two Roblox windows). Open Roblox twice (one account each, full screen), click into one and press Start: BlueFisch fishes that one and a second BlueFisch the other. They take turns with the mouse and keyboard, switching windows by themselves: each account does a whole catch (cast, bite, fight) and then hands over to the other; only a bite that takes longer than 20 s lets the other account have a turn in between. Rod fishing only; the PC can't be used while it runs"]])
 VersionNotes.Push(["BlueFisch 2.4.12", ["Test two Roblox windows can leave both windows as they are (for example both full screen) and only switch between them; it notes each window's size"]])
 VersionNotes.Push(["BlueFisch 2.4.11", ["Tray menu > Test two Roblox windows: with two Roblox windows open (two accounts), puts them side by side, brings each to the front in turn, presses the rod key and casts, and saves pictures of both after every step - the first step towards fishing two accounts on one PC"]])
 VersionNotes.Push(["BlueFisch 2.4.10", ["Pinions Aria: with 30 %+ progress in hand the bar goes with a note the moment it appears instead of waiting on the fish (it still follows the fish while the fish keeps the note well inside the bar). Today's recordings: 9 of 12 missed notes were reached too late after waiting, several of them notes that had appeared already inside the bar"]])
