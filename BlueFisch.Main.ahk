@@ -1867,7 +1867,7 @@ if (!MacroRunning)
 ; two accounts: between catches (nothing pending in this window) is the fair point to hand the
 ;   turn over if the other account is waiting - a fast-biting rod would otherwise never let go
 if (DuoOn and DuoHave and DuoOtherWants())
-	DuoRelease()
+	DuoHandOver()
 if (DuoOn and !DuoHave and !DuoTake())
 	goto Idle
 
@@ -2030,7 +2030,7 @@ if (DuoOn and DuoOtherWants() and A_TickCount - DuoCastT >= DuoMaxWait * 1000)
 	{
 	DuoFs := NavigationFailsafeCount
 	settimer, NavigationShakeFailsafe, off
-	DuoRelease()
+	DuoHandOver()
 	DuoOk := DuoTake()
 	NavigationFailsafeCount := DuoFs
 	settimer, NavigationShakeFailsafe, 1000
@@ -10687,7 +10687,7 @@ DuoInit() {
 
 ; wait for the turn, then bring this account's window to the front. False if stopped meanwhile.
 DuoTake() {
-	global DuoLock, DuoEvt, DuoHave, DuoHaveT, MacroRunning, RobloxHwnd
+	global DuoLock, DuoEvt, DuoHave, DuoHaveT, MacroRunning, RobloxHwnd, DuoSlot, DuoIni
 	if (DuoHave)
 		return true
 	DllCall("SetEvent", "Ptr", DuoEvt)
@@ -10711,11 +10711,20 @@ DuoTake() {
 		}
 	DllCall("ResetEvent", "Ptr", DuoEvt)
 	DuoHave := true, DuoHaveT := A_TickCount
+	; the second account: only while the first still wants it running
+	if (DuoSlot = 2)
+		{
+		IniRead, run, %DuoIni%, duo, Run, 0
+		if (run != 1)
+			MacroRunning := false
+		}
 	if (!MacroRunning)
 		{
 		DuoRelease()
 		return false
 		}
+	if (shown)
+		BfLog("Two accounts: this account's turn")
 	if (RobloxHwnd and !WinActive("ahk_id " . RobloxHwnd))
 		{
 		WinActivate, ahk_id %RobloxHwnd%
@@ -10733,6 +10742,17 @@ DuoRelease() {
 	Send, {rbutton up}
 	DuoHave := false
 	DllCall("ReleaseMutex", "Ptr", DuoLock)
+}
+
+; let go of the turn and wait until the other account has really taken it (it clears its "want"
+;   as soon as it has) - letting go and asking again at once just took it straight back
+DuoHandOver() {
+	global MacroRunning
+	BfLog("Two accounts: turn to the other account")
+	DuoRelease()
+	t := A_TickCount
+	while (MacroRunning and DuoOtherWants() and A_TickCount - t < 3000)
+		Sleep, 20
 }
 
 DuoOtherWants() {
@@ -10795,14 +10815,18 @@ if (DuoOnNow != 1 or !DuoPid1 or !ErrorLevel)
 	SetTimer, DuoExit, -1500
 	return
 	}
-if (DuoRun = 1 and !MacroRunning and DuoH2 and WinExist("ahk_id " . DuoH2))
+if (DuoRun = 1 and !MacroRunning and DuoH2 and WinExist("ahk_id " . DuoH2) and A_TickCount - DuoStopT > 3000)
 	{
 	DuoHwnd := DuoH2
 	BfLog("Two accounts: starting on window " . DuoH2)
 	gosub, ToggleMacro
 	}
 else if (DuoRun != 1 and MacroRunning)
+	{
+	BfLog("Two accounts: stopping with the first account")
+	DuoStopT := A_TickCount
 	gosub, ToggleMacro
+	}
 return
 
 DuoExit:
@@ -12310,9 +12334,11 @@ Idle:
 
 send {lbutton up}
 send {rbutton up}
-DuoRelease()
+; the second account is told to stop before the turn is let go, so it doesn't take the screen
+;   for a moment while both are stopping
 if (DuoOn and DuoSlot = 1 and !MacroRunning)
 	IniWrite, 0, %DuoIni%, duo, Run
+DuoRelease()
 PrecisionDown := false
 AqBusy := false
 KbBusy := false
@@ -28213,6 +28239,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.5.2", ["Two accounts fix: the first account let go of its turn and took it straight back before the second could react, so the second never fished (0 catches in 1.4 minutes) until the first was stopped. It now waits until the second has really taken its turn. Stopping also tells the second account to stop before letting go, so it no longer grabs the screen for a moment while both stop"]])
 VersionNotes.Push(["BlueFisch 2.5.1", ["Two accounts: each account now keeps its turn for the whole catch - cast, bite and fight - and hands over after the catch. Only a bite that takes longer than 20 s (failsafe; Duo.ini MaxWaitSec) lets the other account have a turn in between"]])
 VersionNotes.Push(["BlueFisch 2.5.0", ["Two accounts on one PC: tray menu > Two accounts (two Roblox windows). Open Roblox twice (one account each, full screen), click into one and press Start: BlueFisch fishes that one and a second BlueFisch the other. They take turns with the mouse and keyboard, switching windows by themselves: each account does a whole catch (cast, bite, fight) and then hands over to the other; only a bite that takes longer than 20 s lets the other account have a turn in between. Rod fishing only; the PC can't be used while it runs"]])
 VersionNotes.Push(["BlueFisch 2.4.12", ["Test two Roblox windows can leave both windows as they are (for example both full screen) and only switch between them; it notes each window's size"]])
