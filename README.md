@@ -57,7 +57,7 @@ Already using BlueFisch? On its first start, BlueFisch copies the `Settings.ini`
 
 ## Two accounts on one PC
 
-Tray menu **Two accounts (two Roblox windows)**. Open Roblox twice (Fishstrap: turn on
+Start button menu (the arrow next to Start) **Two Accounts**. Open Roblox twice (Fishstrap: turn on
 multi-instance), one account in each, both in Fisch at a fishing spot, full screen (F11). Click
 into the window of one account and press Start: this BlueFisch fishes that window and a second
 BlueFisch (started for you, tray tip "second account") fishes the other.
@@ -68,7 +68,7 @@ Each account keeps the turn for a whole catch (cast, bite, fight) and hands it o
 catch; only a bite that takes longer than 20 s (`Duo.ini` MaxWaitSec) lets the other account have
 a turn in between. The two minigames never overlap. Rod fishing only; the PC can't be used while it runs. The second account
 uses the same settings (copied each time it starts) and keeps its own log, tuning and stats ID in
-`Documents\BlueFisch\Account2`. **Test two Roblox windows** (tray) checks a PC first.
+`Documents\BlueFisch\Account2`. **Test two Roblox windows** (tray menu) checks a PC first.
 
 ## Watch and learn
 

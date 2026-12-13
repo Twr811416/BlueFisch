@@ -540,7 +540,6 @@ Menu, Tray, Add, Auto appraise..., ApStart
 Menu, Tray, Add, Watch and learn (you play the fights), BfWatchToggle
 Menu, Tray, Add, Test background mode, BgTest
 Menu, Tray, Add, Test two Roblox windows, TwTest
-Menu, Tray, Add, Two accounts (two Roblox windows), DuoToggle
 Menu, Tray, Click, 1
 
 gosub, BuildGui
@@ -10661,7 +10660,7 @@ return
 ; The first copy (the one with the window) starts and stops the second through Duo.ini; the
 ;   second follows: it plays the Roblox window that was not in front when Start was pressed.
 DuoInit() {
-	global DuoLock, DuoEvt, DuoEvtOther, DuoSlot, DuoOn, DuoHave, DuoIni, DuoHwnd
+	global DuoLock, DuoEvt, DuoEvtOther, DuoSlot, DuoOn, DuoHave, DuoIni, DuoHwnd, BfMode
 	global DuoMaxWait
 	DuoHave := false, DuoHwnd := 0
 	IniRead, DuoMaxWait, %DuoIni%, duo, MaxWaitSec, 20
@@ -10681,7 +10680,10 @@ DuoInit() {
 		DuoOn := (on = 1)
 		IniWrite, %DuoMaxWait%, %DuoIni%, duo, MaxWaitSec
 		if (DuoOn)
-			Menu, Tray, Check, Two accounts (two Roblox windows)
+			{
+			BfMode := "duo"
+			BfModeLabel()
+			}
 		}
 }
 
@@ -10848,34 +10850,29 @@ Run, "%A_AhkPath%" "%A_ScriptFullPath%" /duo2, %A_ScriptDir%, UseErrorLevel
 BfLog("Two accounts: second copy started")
 return
 
-; tray: two accounts on / off
-DuoToggle:
+; Start menu > Two Accounts on / off (BfModeSetL has stopped the macro already)
+DuoModeOn:
 if (DuoSlot != 1)
 	return
-if (MacroRunning)
+IniRead, DuoTold, %DuoIni%, duo, Told, 0
+if (DuoTold != 1)
 	{
-	MsgBox, 0x40030, BlueFisch, Stop the macro first (F1), then switch two accounts on or off.
-	return
+	MsgBox, 0x40040, BlueFisch - Two Accounts, % "Fish two Roblox accounts on this PC at the same time.`n`n"
+		. "1. Open Roblox twice (Fishstrap: turn on multi-instance), one account in each, both in Fisch at a fishing spot, full screen (F11).`n"
+		. "2. Click into either Roblox window and press " . StartStopKey . " (or Start here). That window is fished by this BlueFisch, the other by a second BlueFisch that runs in the background.`n`n"
+		. "Each account does a whole catch (cast, bite, reel), then the screen switches to the other. A bite that takes longer than 20 s lets the other account go in between.`n`n"
+		. "The PC can't be used while it runs. Rod fishing only. Both accounts use these settings."
+	IniWrite, 1, %DuoIni%, duo, Told
 	}
-if (!DuoOn)
-	{
-	MsgBox, 0x40021, BlueFisch - two accounts, % "Fish two Roblox accounts on this PC at the same time.`n`n"
-		. "1. Open Roblox twice (Fishstrap: turn on multi-instance), one account in each, both in Fisch at a fishing spot, full screen (F11) in each.`n"
-		. "2. Click into the window of the account you want this BlueFisch to play, then press " . StartStopKey . " as usual. The other window is fished by a second BlueFisch (it runs in the background, tray tip 'second account').`n`n"
-		. "BlueFisch switches between the two windows by itself, so the PC can't be used while it runs. Both accounts use these settings; the second keeps its own log and tuning in Documents\BlueFisch\Account2.`n`n"
-		. "Rod fishing only. Turn on?"
-	IfMsgBox, Cancel
-		return
-	DuoOn := true
-	Menu, Tray, Check, Two accounts (two Roblox windows)
-	BfLog("Two accounts: on")
-	gosub, DuoLaunch
-	return
-	}
+DuoOn := true
+BfLog("Two accounts: on")
+gosub, DuoLaunch
+return
+
+DuoModeOff:
 DuoOn := false
 IniWrite, 0, %DuoIni%, duo, On
 IniWrite, 0, %DuoIni%, duo, Run
-Menu, Tray, Uncheck, Two accounts (two Roblox windows)
 BfLog("Two accounts: off")
 return
 
@@ -21689,12 +21686,18 @@ Menu, BfModes, DeleteAll
 Menu, BfModes, Add, 🎣  Fishing  (Rod / Spear / Harpoon), BfModeFish
 Menu, BfModes, Add, 🔎  Auto Appraise, ApStart
 Menu, BfModes, Add, 👁  Watch && Learn, WlCardShow
-Menu, BfModes, Check, % (BfMode = "appraise") ? "🔎  Auto Appraise" : (BfMode = "learn") ? "👁  Watch && Learn" : "🎣  Fishing  (Rod / Spear / Harpoon)"
+Menu, BfModes, Add, 👥  Two Accounts  (two Roblox windows), BfModeDuo
+Menu, BfModes, Check, % (BfMode = "appraise") ? "🔎  Auto Appraise" : (BfMode = "learn") ? "👁  Watch && Learn" : (BfMode = "duo") ? "👥  Two Accounts  (two Roblox windows)" : "🎣  Fishing  (Rod / Spear / Harpoon)"
 Menu, BfModes, Show
 return
 
 BfModeFish:
 BfModeNew := ""
+gosub, BfModeSetL
+return
+
+BfModeDuo:
+BfModeNew := "duo"
 gosub, BfModeSetL
 return
 
@@ -21709,13 +21712,19 @@ if (MacroRunning)
 	gosub, ToggleMacro
 BfWatch := false
 Menu, Tray, Uncheck, Watch and learn (you play the fights)
+BfModeOld := BfMode
 BfMode := BfModeNew
-if (BfMode = "")
+if (BfMode = "" or BfMode = "duo")
 	McHide()
 else
 	McShow(BfMode)
+; Two Accounts: fishing, played on two Roblox windows by two copies of BlueFisch
+if (BfMode = "duo")
+	gosub, DuoModeOn
+else if (BfModeOld = "duo")
+	gosub, DuoModeOff
 BfModeLabel()
-BfModeName := (BfMode = "appraise") ? "Auto Appraise" : (BfMode = "learn") ? "Watch & Learn" : "Fishing"
+BfModeName := (BfMode = "appraise") ? "Auto Appraise" : (BfMode = "learn") ? "Watch & Learn" : (BfMode = "duo") ? "Two Accounts" : "Fishing"
 BfLog("Mode: " . BfModeName)
 BfToast(BfModeName . " mode - " . StartStopKey . " starts it", "info", 4000)
 return
@@ -21727,6 +21736,8 @@ BfModeLabel() {
 		t := ApRunning ? "⏹ Stop" : "▶ Appraise"
 	else if (BfMode = "learn")
 		t := (BfWatch and MacroRunning) ? "⏹ Stop" : "▶ Watch"
+	else if (BfMode = "duo")
+		t := MacroRunning ? "⏹ Stop" : "▶ Start ×2"
 	else
 		t := MacroRunning ? "⏹ Stop" : "▶ Start"
 	GuiControl, 1:, StartStopDisplay, %t%
@@ -28239,6 +28250,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.5.3", ["Two Accounts is now in the Start button's menu (next to Fishing, Auto Appraise and Watch & Learn) instead of the tray menu. Pick it, then Start (or F1) as usual; the button says Start ×2"]])
 VersionNotes.Push(["BlueFisch 2.5.2", ["Two accounts fix: the first account let go of its turn and took it straight back before the second could react, so the second never fished (0 catches in 1.4 minutes) until the first was stopped. It now waits until the second has really taken its turn. Stopping also tells the second account to stop before letting go, so it no longer grabs the screen for a moment while both stop"]])
 VersionNotes.Push(["BlueFisch 2.5.1", ["Two accounts: each account now keeps its turn for the whole catch - cast, bite and fight - and hands over after the catch. Only a bite that takes longer than 20 s (failsafe; Duo.ini MaxWaitSec) lets the other account have a turn in between"]])
 VersionNotes.Push(["BlueFisch 2.5.0", ["Two accounts on one PC: tray menu > Two accounts (two Roblox windows). Open Roblox twice (one account each, full screen), click into one and press Start: BlueFisch fishes that one and a second BlueFisch the other. They take turns with the mouse and keyboard, switching windows by themselves: each account does a whole catch (cast, bite, fight) and then hands over to the other; only a bite that takes longer than 20 s lets the other account have a turn in between. Rod fishing only; the PC can't be used while it runs"]])
