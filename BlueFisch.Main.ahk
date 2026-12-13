@@ -575,10 +575,8 @@ if (A_Args[1] != "/resume")
 IniRead, WizDone, %SettingsFile%, Meta, WizardDone, 0
 if (ReadThisAccepted and WizDone != 1 and A_Args[1] != "/resume")
 	SetTimer, WizOpen, -1500
-; two accounts was on: start the second account's copy again
-IniRead, DuoWasOn, %DuoIni%, duo, On, 0
-if (DuoWasOn = 1)
-	SetTimer, DuoLaunch, -2500
+; a second account's copy left over from before (BlueFisch closed while it ran): it goes too
+IniWrite, 0, %DuoIni%, duo, On
 
 return
 
@@ -1741,7 +1739,10 @@ if GetKeyState("Shift")
 	send {shift up}
 
 if (DuoOn and DuoSlot = 1)
+	{
+	gosub, DuoLaunch
 	DuoBindStart()
+	}
 gosub, ResolveRoblox
 if (!RobloxHwnd)
 	{
@@ -10676,7 +10677,8 @@ DuoInit() {
 		}
 	else
 		{
-		IniRead, on, %DuoIni%, duo, On, 0
+		; the mode is remembered; the second copy only runs while Two Accounts is fishing
+		IniRead, on, %DuoIni%, duo, Mode, 0
 		DuoOn := (on = 1)
 		IniWrite, %DuoMaxWait%, %DuoIni%, duo, MaxWaitSec
 		if (DuoOn)
@@ -10835,7 +10837,8 @@ DuoExit:
 gosub, DoExit
 return
 
-; the first copy: start the second account's copy (Duo.ini says which copy is which)
+; the first copy at Start: start the second account's copy (Duo.ini says which copy is which);
+;   it closes again when fishing stops
 DuoLaunch:
 if (DuoSlot != 1)
 	return
@@ -10843,6 +10846,10 @@ IniWrite, 1, %DuoIni%, duo, On
 IniWrite, % DllCall("GetCurrentProcessId"), %DuoIni%, duo, Pid1
 IniWrite, 0, %DuoIni%, duo, Run
 IniRead, DuoPid2, %DuoIni%, duo, Pid2, 0
+Process, Exist, %DuoPid2%
+; a second copy still closing from the last stop: let it finish (one still fishing is kept)
+if (DuoPid2 and ErrorLevel)
+	Process, WaitClose, %DuoPid2%, 3
 Process, Exist, %DuoPid2%
 if (DuoPid2 and ErrorLevel)
 	return
@@ -10865,12 +10872,13 @@ if (DuoTold != 1)
 	IniWrite, 1, %DuoIni%, duo, Told
 	}
 DuoOn := true
+IniWrite, 1, %DuoIni%, duo, Mode
 BfLog("Two accounts: on")
-gosub, DuoLaunch
 return
 
 DuoModeOff:
 DuoOn := false
+IniWrite, 0, %DuoIni%, duo, Mode
 IniWrite, 0, %DuoIni%, duo, On
 IniWrite, 0, %DuoIni%, duo, Run
 BfLog("Two accounts: off")
@@ -12331,10 +12339,13 @@ Idle:
 
 send {lbutton up}
 send {rbutton up}
-; the second account is told to stop before the turn is let go, so it doesn't take the screen
-;   for a moment while both are stopping
+; the second account is told to stop (and close) before the turn is let go, so it doesn't take
+;   the screen for a moment while both are stopping
 if (DuoOn and DuoSlot = 1 and !MacroRunning)
+	{
 	IniWrite, 0, %DuoIni%, duo, Run
+	IniWrite, 0, %DuoIni%, duo, On
+	}
 DuoRelease()
 PrecisionDown := false
 AqBusy := false
@@ -28250,6 +28261,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.5.4", ["Two Accounts: the second BlueFisch no longer opens with BlueFisch. It starts when you press Start (×2) and closes when you stop; the mode itself is still remembered"]])
 VersionNotes.Push(["BlueFisch 2.5.3", ["Two Accounts is now in the Start button's menu (next to Fishing, Auto Appraise and Watch & Learn) instead of the tray menu. Pick it, then Start (or F1) as usual; the button says Start ×2"]])
 VersionNotes.Push(["BlueFisch 2.5.2", ["Two accounts fix: the first account let go of its turn and took it straight back before the second could react, so the second never fished (0 catches in 1.4 minutes) until the first was stopped. It now waits until the second has really taken its turn. Stopping also tells the second account to stop before letting go, so it no longer grabs the screen for a moment while both stop"]])
 VersionNotes.Push(["BlueFisch 2.5.1", ["Two accounts: each account now keeps its turn for the whole catch - cast, bite and fight - and hands over after the catch. Only a bite that takes longer than 20 s (failsafe; Duo.ini MaxWaitSec) lets the other account have a turn in between"]])

@@ -60,7 +60,8 @@ Already using BlueFisch? On its first start, BlueFisch copies the `Settings.ini`
 Start button menu (the arrow next to Start) **Two Accounts**. Open Roblox twice (Fishstrap: turn on
 multi-instance), one account in each, both in Fisch at a fishing spot, full screen (F11). Click
 into the window of one account and press Start: this BlueFisch fishes that window and a second
-BlueFisch (started for you, tray tip "second account") fishes the other.
+BlueFisch (started when you press Start and closed when you stop, tray tip "second account")
+fishes the other.
 
 Roblox ignores clicks and keys sent to a window in the background, so the two take turns with the
 real mouse and keyboard and switch windows themselves (about a quarter of a second each time).
