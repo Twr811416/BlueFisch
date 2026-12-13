@@ -38,9 +38,7 @@
 ;
 ;====================================================================================================;
 
-; one copy per account: the copy for a second Roblox window (two accounts) runs next to this one,
-;   so the usual "one at a time" is done by hand below (DuoCloseOld), per copy
-#SingleInstance Off
+#SingleInstance Force
 #MaxThreadsPerHotkey 2
 #InstallKeybdHook
 
@@ -77,29 +75,8 @@ if (DataDir != A_ScriptDir and !FileExist(DataDir . "\Settings.ini") and FileExi
 	if InStr(FileExist(A_ScriptDir . "\Profiles"), "D")
 		FileCopyDir, %A_ScriptDir%\Profiles, %DataDir%\Profiles, 1
 	}
-; Two accounts: the copy for the second Roblox window starts with /duo2 and keeps its own folder
-;   (Documents\BlueFisch\Account2: log, tuning, recordings, its own stats ID). Its settings are
-;   this PC's settings, copied in fresh each time it starts.
-DuoSlot := (A_Args[1] = "/duo2") ? 2 : 1
-DuoBase := DataDir
-DuoIni := DuoBase . "\Duo.ini"
-if (DuoSlot = 2)
-	{
-	DataDir := DuoBase . "\Account2"
-	if !InStr(FileExist(DataDir), "D")
-		FileCreateDir, %DataDir%
-	IniRead, DuoOwnId, %DataDir%\Settings.ini, GUI, InstallId, %A_Space%
-	FileCopy, %DuoBase%\Settings.ini, %DataDir%\Settings.ini, 1
-	if InStr(FileExist(DuoBase . "\Profiles"), "D")
-		FileCopyDir, %DuoBase%\Profiles, %DataDir%\Profiles, 1
-	if (DuoOwnId != "" and DuoOwnId != "ERROR")
-		IniWrite, %DuoOwnId%, %DataDir%\Settings.ini, GUI, InstallId
-	else
-		IniDelete, %DataDir%\Settings.ini, GUI, InstallId
-	}
 ProfilesDir := DataDir . "\Profiles"
 SettingsFile := DataDir . "\Settings.ini"
-DuoCloseOld()
 DefaultProfileFile := ProfilesDir . "\Default.ini"
 
 ProfileFields := []
@@ -497,15 +474,12 @@ settimer, HotkeyWatch, 500
 
 GroupAdd, BfRoblox, ahk_exe RobloxPlayerBeta.exe
 GroupAdd, BfRoblox, Roblox ahk_exe Windows10Universal.exe
-if (DuoSlot = 1)
-	{
-	BfHotkey(StartStopKey, "HotkeyToggle", "Off")
-	BfHotkey(ReloadKey, "HotkeyReload", "Off")
-	BfHotkey(ExitKey, "HotkeyExit", "Off")
-	Hotkey, $F9, FreezePickHotkey, On
-	}
+BfHotkey(StartStopKey, "HotkeyToggle", "Off")
+BfHotkey(ReloadKey, "HotkeyReload", "Off")
+BfHotkey(ExitKey, "HotkeyExit", "Off")
 ForceReEquip := false
 RodEquippedOnce := false
+Hotkey, $F9, FreezePickHotkey, On
 SwitchPending := ""
 IniRead, SwitchRodKey, %SettingsFile%, Hotkeys, SwitchRod, F5
 IniRead, SwitchSpearKey, %SettingsFile%, Hotkeys, SwitchSpear, F6
@@ -521,15 +495,12 @@ Hotkey, ~NumpadEnter, ChatClosed, On UseErrorLevel
 Hotkey, ~Esc, ChatClosed, On UseErrorLevel
 for SwI, SwD in [[SwitchRodKey, "SwitchToRod"], [SwitchSpearKey, "SwitchToSpear"], [SwitchHarpoonKey, "SwitchToHarpoon"], [PanelToggleKey, "PanelToggle"], [ReportKey, "BfMakeReport"]]
 	{
-	if (SwD[1] != "" and SwD[1] != "ERROR" and DuoSlot = 1)
+	if (SwD[1] != "" and SwD[1] != "ERROR")
 		Hotkey, % "$" . SwD[1], % SwD[2], On UseErrorLevel
 	}
 Hotkey, IfWinActive
 
 Menu, Tray, Tip, BlueFisch
-; the second account's copy has no tray icon either: one BlueFisch to see and use
-if (DuoSlot = 2)
-	Menu, Tray, NoIcon
 Menu, Tray, Add, Show BlueFisch, ShowGuiFromTray
 Menu, Tray, Default, Show BlueFisch
 Menu, Tray, Add, Open settings folder, OpenDataDir
@@ -546,7 +517,13 @@ Menu, Tray, Add, Test two Roblox windows, TwTest
 Menu, Tray, Click, 1
 
 gosub, BuildGui
-DuoInit()
+; Two Accounts was the mode last time
+IniRead, DuoWasMode, %SettingsFile%, GUI, TwoAccounts, 0
+if (DuoWasMode = 1)
+	{
+	BfMode := "duo"
+	BfModeLabel()
+	}
 
 BfRuntimeStart()
 if (BfCrashPrev != "")
@@ -558,18 +535,9 @@ if (BfCrashPrev != "")
 OnExit("BfOnExit")
 OnError("BfOnError")
 SetTimer, BfLogFlush, 30000
-BfLog("BlueFisch started" . (A_Args.Length() ? " (" . A_Args[1] . ")" : ""))
-if (DuoSlot = 2)
-	{
-	; the second account's copy: no window, no tray icon, no keys of its own - the first copy
-	;   starts and stops it (DuoPoll)
-	IniWrite, ready, %DuoIni%, duo, State2
-	BfLog("Two accounts: second account's copy ready")
-	SetTimer, DuoPoll, 400
-	return
-	}
 SetTimer, BfUpdCheck, 1200000
 SetTimer, BfUpdFirst, -60000
+BfLog("BlueFisch started" . (A_Args.Length() ? " (" . A_Args[1] . ")" : ""))
 if (A_Args[1] = "/resume")
 	SetTimer, BfAutoResume, -5000
 ; graphics left low by an earlier session go back once Roblox is in front (not when resuming)
@@ -578,8 +546,6 @@ if (A_Args[1] != "/resume")
 IniRead, WizDone, %SettingsFile%, Meta, WizardDone, 0
 if (ReadThisAccepted and WizDone != 1 and A_Args[1] != "/resume")
 	SetTimer, WizOpen, -1500
-; a second account's copy left over from before (BlueFisch closed while it ran): it goes too
-IniWrite, 0, %DuoIni%, duo, On
 
 return
 
@@ -1245,10 +1211,10 @@ PnlText(g, txt, x, y, w, h, px, argb, bold := 0, align := 0, measure := false) {
 ;====================================================================================================;
 
 ResolveRoblox:
-; two accounts: each copy keeps to its own window
-if (DuoOn and DuoHwnd and WinExist("ahk_id " . DuoHwnd))
+; Two Accounts: the window whose turn it is
+if (DuoRun and DuoCur and WinExist("ahk_id " . DuoCur))
 	{
-	RobloxHwnd := DuoHwnd
+	RobloxHwnd := DuoCur
 	return
 	}
 RobloxHwnd := 0
@@ -1415,10 +1381,7 @@ return
 ; go and the macro waits - no clicks or keys are sent anywhere else, and focus is not taken
 ; back. Click back into Roblox and it carries on.
 FocusGuard:
-if (!MacroRunning or !RobloxHwnd or FocusWaiting or (WinActive("ahk_id " . RobloxHwnd) and !BfTyping()))
-	return
-; two accounts: not this account's turn - the other window is meant to be in front
-if (DuoOn and !DuoHave)
+if (!MacroRunning or !RobloxHwnd or FocusWaiting or DuoSwitching or (WinActive("ahk_id " . RobloxHwnd) and !BfTyping()))
 	return
 FocusWaiting := true
 send {lbutton up}
@@ -1664,7 +1627,7 @@ Tip(7, "Ready - press " . StartStopKey . " in Roblox to start")
 return
 
 HotkeyWatch:
-if (FreezeActive or DuoSlot = 2)
+if (FreezeActive)
 	return
 ; the keys only work inside Roblox, so they can stay armed while this window is open
 gosub, ArmHotkeys
@@ -1741,11 +1704,7 @@ send {rbutton up}
 if GetKeyState("Shift")
 	send {shift up}
 
-if (DuoOn and DuoSlot = 1)
-	{
-	gosub, DuoLaunch
-	DuoBindStart()
-	}
+DuoStart()
 gosub, ResolveRoblox
 if (!RobloxHwnd)
 	{
@@ -1753,8 +1712,6 @@ if (!RobloxHwnd)
 	msgbox, 4144, BlueFisch, Could not find the Roblox game window. Make sure Roblox is running, then try again.
 	return
 	}
-if (DuoOn and !DuoHave and !DuoTake())
-	goto Idle
 WinActivate, ahk_id %RobloxHwnd%
 WinWaitActive, ahk_id %RobloxHwnd%, , 2
 WinMaximize, ahk_id %RobloxHwnd%
@@ -1779,99 +1736,16 @@ Tip(13, "")
 Tip(14, "")
 Tip(16, "")
 
-Tip(7, "Current Task: AutoLowerGraphics")
-Tip(9, "F10 Count: 0/20")
-f10counter := 0
-if (AutoLowerGraphics == true and FishingMethod = "Rod")
-	{
-	BfGfxRemember()
-	send {shift}
-	Tip(8, "Action: Press Shift")
-	sleep %AutoGraphicsDelay%
-	send {shift down}
-	Tip(8, "Action: Hold Shift")
-	sleep %AutoGraphicsDelay%
-	loop, 20
-		{
-		f10counter++
-		Tip(9, "F10 Count: " . f10counter . "/20")
-		send {f10}
-		Tip(8, "Action: Press F10")
-		sleep %AutoGraphicsDelay%
-		}
-	send {shift up}
-	Tip(8, "Action: Release Shift")
-	sleep %AutoGraphicsDelay%
-	}
-
-Tip(7, "Current Task: AutoZoomInCamera")
-Tip(9, "Scroll In: 0/20")
-Tip(10, "Scroll Out: 0/1")
-scrollcounter := 0
-if (AutoZoomInCamera == true and CastMode != "Perfect" and FishingMethod = "Rod")
-	{
-	sleep %AutoZoomDelay%
-	loop, 20
-		{
-		scrollcounter++
-		Tip(9, "Scroll In: " . scrollcounter . "/20")
-		send {wheelup}
-		Tip(8, "Action: Scroll In")
-		sleep %AutoZoomDelay%
-		}
-	send {wheeldown}
-	Tip(10, "Scroll Out: 1/1")
-	Tip(8, "Action: Scroll Out")
-	ZoomSettleDelay := AutoZoomDelay*5
-	sleep %ZoomSettleDelay%
-	}
-	
-Tip(10, "")
-
-Tip(7, "Current Task: AutoEnableCameraMode")
-Tip(9, "Right Count: 0/10")
-rightcounter := 0
-CamModeOn := (AutoEnableCameraMode and FishingMethod = "Rod" and !(TotemAuto or AquariumAuto or KeeperAuto))
-if (CamModeOn == true)
-	{
-	PixelSearch, , , CameraCheckLeft, CameraCheckTop, CameraCheckRight, CameraCheckBottom, 0xFFFFFF, 0, Fast
-	if (ErrorLevel == 0)
-		{
-		CamBagKey := (BagSlotKey != "") ? BagSlotKey : "2"
-		CamRodKey := (RodSlotKey != "") ? RodSlotKey : "1"
-		sleep %AutoCameraDelay%
-		send {%CamBagKey%}
-		Tip(8, "Action: Press " . CamBagKey)
-		sleep %AutoCameraDelay%
-		send {%CamRodKey%}
-		Tip(8, "Action: Press " . CamRodKey)
-		sleep %AutoCameraDelay%
-		send {%NavigationKey%}
-		Tip(8, "Action: Press " . NavigationKey)
-		sleep %AutoCameraDelay%
-		loop, 10
-			{
-			rightcounter++
-			Tip(9, "Right Count: " . rightcounter . "/10")
-			send {right}
-			Tip(8, "Action: Press Right")
-			sleep %AutoCameraDelay%
-			}
-		send {enter}
-		Tip(8, "Action: Press Enter")
-		sleep %AutoCameraDelay%
-		}
-	}
+gosub, WindowSetup
 
 RestartMacro:
 
 if (!MacroRunning)
 	goto Idle
-; two accounts: between catches (nothing pending in this window) is the fair point to hand the
-;   turn over if the other account is waiting - a fast-biting rod would otherwise never let go
-if (DuoOn and DuoHave and DuoOtherWants())
-	DuoHandOver()
-if (DuoOn and !DuoHave and !DuoTake())
+; Two Accounts: a catch (or a failsafe reset) is done - the other account's turn
+if (DuoRun)
+	gosub, DuoNext
+if (!MacroRunning)
 	goto Idle
 
 send {lbutton up}
@@ -2026,19 +1900,13 @@ if (!MacroRunning)
 	goto Idle
 if (SwitchPending != "")
 	goto MethodSwitch
-; two accounts: an account keeps its turn for the whole catch - cast, bite, fight - and hands
-;   it over after the catch. Only a bite that keeps it waiting longer than the failsafe (Duo.ini
-;   MaxWaitSec, 20 s by default) lets the other account have a turn in between.
-if (DuoOn and DuoOtherWants() and A_TickCount - DuoCastT >= DuoMaxWait * 1000)
+; Two Accounts failsafe: no bite for too long - give up this cast and go to the other account
+if (DuoRun and A_TickCount - DuoCastT > DuoMaxWait * 1000)
 	{
-	DuoFs := NavigationFailsafeCount
 	settimer, NavigationShakeFailsafe, off
-	DuoHandOver()
-	DuoOk := DuoTake()
-	NavigationFailsafeCount := DuoFs
-	settimer, NavigationShakeFailsafe, 1000
-	if (!DuoOk)
-		goto Idle
+	BfLog("Two Accounts: no bite in " . DuoMaxWait . " s - to the other account")
+	Tip(10, "")
+	goto RestartMacro
 	}
 if (ForceReset == true)
 	{
@@ -2083,6 +1951,94 @@ else
 	}
 
 ;====================================================================================================;
+
+; what is done once in a Roblox window before fishing in it: graphics down, zoom, camera mode
+;   (at Start, and with Two Accounts the first time each window gets its turn)
+WindowSetup:
+Tip(7, "Current Task: AutoLowerGraphics")
+Tip(9, "F10 Count: 0/20")
+f10counter := 0
+if (AutoLowerGraphics == true and FishingMethod = "Rod")
+	{
+	BfGfxRemember()
+	send {shift}
+	Tip(8, "Action: Press Shift")
+	sleep %AutoGraphicsDelay%
+	send {shift down}
+	Tip(8, "Action: Hold Shift")
+	sleep %AutoGraphicsDelay%
+	loop, 20
+		{
+		f10counter++
+		Tip(9, "F10 Count: " . f10counter . "/20")
+		send {f10}
+		Tip(8, "Action: Press F10")
+		sleep %AutoGraphicsDelay%
+		}
+	send {shift up}
+	Tip(8, "Action: Release Shift")
+	sleep %AutoGraphicsDelay%
+	}
+
+Tip(7, "Current Task: AutoZoomInCamera")
+Tip(9, "Scroll In: 0/20")
+Tip(10, "Scroll Out: 0/1")
+scrollcounter := 0
+if (AutoZoomInCamera == true and CastMode != "Perfect" and FishingMethod = "Rod")
+	{
+	sleep %AutoZoomDelay%
+	loop, 20
+		{
+		scrollcounter++
+		Tip(9, "Scroll In: " . scrollcounter . "/20")
+		send {wheelup}
+		Tip(8, "Action: Scroll In")
+		sleep %AutoZoomDelay%
+		}
+	send {wheeldown}
+	Tip(10, "Scroll Out: 1/1")
+	Tip(8, "Action: Scroll Out")
+	ZoomSettleDelay := AutoZoomDelay*5
+	sleep %ZoomSettleDelay%
+	}
+	
+Tip(10, "")
+
+Tip(7, "Current Task: AutoEnableCameraMode")
+Tip(9, "Right Count: 0/10")
+rightcounter := 0
+CamModeOn := (AutoEnableCameraMode and FishingMethod = "Rod" and !(TotemAuto or AquariumAuto or KeeperAuto))
+if (CamModeOn == true)
+	{
+	PixelSearch, , , CameraCheckLeft, CameraCheckTop, CameraCheckRight, CameraCheckBottom, 0xFFFFFF, 0, Fast
+	if (ErrorLevel == 0)
+		{
+		CamBagKey := (BagSlotKey != "") ? BagSlotKey : "2"
+		CamRodKey := (RodSlotKey != "") ? RodSlotKey : "1"
+		sleep %AutoCameraDelay%
+		send {%CamBagKey%}
+		Tip(8, "Action: Press " . CamBagKey)
+		sleep %AutoCameraDelay%
+		send {%CamRodKey%}
+		Tip(8, "Action: Press " . CamRodKey)
+		sleep %AutoCameraDelay%
+		send {%NavigationKey%}
+		Tip(8, "Action: Press " . NavigationKey)
+		sleep %AutoCameraDelay%
+		loop, 10
+			{
+			rightcounter++
+			Tip(9, "Right Count: " . rightcounter . "/10")
+			send {right}
+			Tip(8, "Action: Press Right")
+			sleep %AutoCameraDelay%
+			}
+		send {enter}
+		Tip(8, "Action: Press Enter")
+		sleep %AutoCameraDelay%
+		}
+	}
+return
 
 CastChargeCheck:
 if (MgCastCharged or WindowHeight < 100)
@@ -5023,7 +4979,7 @@ BfSaveScreenshot(path) {
 ; within a minute; the same step for longer than WatchdogSec means something is stuck.
 BfWatchdog:
 BfCheckLimits()
-if (!MacroRunning or MacroPaused or FishingMethod != "Rod" or AqBusy or KbBusy or (DuoOn and !DuoHave))
+if (!MacroRunning or MacroPaused or FishingMethod != "Rod" or AqBusy or KbBusy)
 	{
 	BfWatchT := A_TickCount
 	return
@@ -10652,124 +10608,23 @@ Run, explore "%BgDir%"
 MsgBox, 0x40040, BlueFisch - background test, % "Done.`n`n" . BgTxt . "`nNow look at Roblox: is the rod in your hand, and was a cast made (and after which step, if you saw it)? Send the folder that just opened and your answer."
 return
 
-; ---- Two accounts (two Roblox windows) ----------------------------------------------------------
-; Roblox ignores input sent to a window that isn't in front (Test background mode), so two
-;   accounts on one PC take turns with the real mouse and keyboard, as every multi-account tool
-;   does. Each account has its own BlueFisch copy (the second runs with /duo2), tied to its own
-;   window. Only one copy has "the turn" at a time (a shared lock): it brings its window to the
-;   front (about 0.25 s, Test two Roblox windows) and plays. It keeps the turn through casting
-;   and a whole fight, and hands it over while it waits at SHAKE for its fish if the other copy
-;   is waiting - so one account's wait for a bite is the other's fishing time, and the two
-;   minigames never overlap. A copy only looks at its window while it is in front.
-; The first copy (the one with the window) starts and stops the second through Duo.ini; the
-;   second follows: it plays the Roblox window that was not in front when Start was pressed.
-DuoInit() {
-	global DuoLock, DuoEvt, DuoEvtOther, DuoSlot, DuoOn, DuoHave, DuoIni, DuoHwnd, BfMode
-	global DuoMaxWait
-	DuoHave := false, DuoHwnd := 0
-	IniRead, DuoMaxWait, %DuoIni%, duo, MaxWaitSec, 20
-	DuoMaxWait := (DuoMaxWait + 0 >= 5) ? DuoMaxWait + 0 : 20
-	DuoLock := DllCall("CreateMutex", "Ptr", 0, "Int", 0, "Str", "Local\BlueFischDuoTurn", "Ptr")
-	e1 := DllCall("CreateEvent", "Ptr", 0, "Int", 1, "Int", 0, "Str", "Local\BlueFischDuoWant1", "Ptr")
-	e2 := DllCall("CreateEvent", "Ptr", 0, "Int", 1, "Int", 0, "Str", "Local\BlueFischDuoWant2", "Ptr")
-	DuoEvt := (DuoSlot = 1) ? e1 : e2, DuoEvtOther := (DuoSlot = 1) ? e2 : e1
-	if (DuoSlot = 2)
-		{
-		DuoOn := true
-		IniWrite, % DllCall("GetCurrentProcessId"), %DuoIni%, duo, Pid2
-		}
-	else
-		{
-		; the mode is remembered; the second copy only runs while Two Accounts is fishing
-		IniRead, on, %DuoIni%, duo, Mode, 0
-		DuoOn := (on = 1)
-		IniWrite, %DuoMaxWait%, %DuoIni%, duo, MaxWaitSec
-		if (DuoOn)
-			{
-			BfMode := "duo"
-			BfModeLabel()
-			}
-		}
-}
-
-; wait for the turn, then bring this account's window to the front. False if stopped meanwhile.
-DuoTake() {
-	global DuoLock, DuoEvt, DuoHave, DuoHaveT, MacroRunning, RobloxHwnd, DuoSlot, DuoIni
-	if (DuoHave)
-		return true
-	DllCall("SetEvent", "Ptr", DuoEvt)
-	shown := false
-	Loop
-		{
-		r := DllCall("WaitForSingleObject", "Ptr", DuoLock, "UInt", 0, "UInt")
-		if (r = 0 or r = 0x80)
-			break
-		if (!MacroRunning)
-			{
-			DllCall("ResetEvent", "Ptr", DuoEvt)
-			return false
-			}
-		if (!shown)
-			{
-			Tip(8, "Two accounts: the other account's turn")
-			shown := true
-			}
-		Sleep, 50
-		}
-	DllCall("ResetEvent", "Ptr", DuoEvt)
-	DuoHave := true, DuoHaveT := A_TickCount
-	; the second account: only while the first still wants it running
-	if (DuoSlot = 2)
-		{
-		IniRead, run, %DuoIni%, duo, Run, 0
-		if (run != 1)
-			MacroRunning := false
-		}
-	if (!MacroRunning)
-		{
-		DuoRelease()
-		return false
-		}
-	if (shown)
-		BfLog("Two accounts: this account's turn")
-	if (RobloxHwnd and !WinActive("ahk_id " . RobloxHwnd))
-		{
-		WinActivate, ahk_id %RobloxHwnd%
-		WinWaitActive, ahk_id %RobloxHwnd%, , 2
-		Sleep, 250
-		}
-	return true
-}
-
-DuoRelease() {
-	global DuoLock, DuoHave
-	if (!DuoHave)
+; ---- Two Accounts: one BlueFisch, two Roblox windows ---------------------------------------------
+; Roblox ignores input sent to a window that isn't in front (Test background mode), so the two
+;   accounts are played one at a time: a whole catch on one (cast, bite, reel - the catch pop-up
+;   read too), then BlueFisch brings the other window to the front (about 0.25 s, Test two Roblox
+;   windows) and does a catch there. A bite that hasn't come within DuoMaxWait seconds gives up
+;   that cast and switches anyway. Each account keeps its own rod (read once from its hotbar)
+;   and gets the window set-up (graphics, zoom, camera) the first time it is played.
+DuoStart() {
+	global BfMode, FishingMethod, DuoRun, DuoWins, DuoIdx, DuoCur, DuoFirst, DuoSeen, DuoRods, DuoMaxWait, SettingsFile
+	DuoRun := false, DuoCur := 0
+	if (BfMode != "duo")
 		return
-	Send, {lbutton up}
-	Send, {rbutton up}
-	DuoHave := false
-	DllCall("ReleaseMutex", "Ptr", DuoLock)
-}
-
-; let go of the turn and wait until the other account has really taken it (it clears its "want"
-;   as soon as it has) - letting go and asking again at once just took it straight back
-DuoHandOver() {
-	global MacroRunning
-	BfLog("Two accounts: turn to the other account")
-	DuoRelease()
-	t := A_TickCount
-	while (MacroRunning and DuoOtherWants() and A_TickCount - t < 3000)
-		Sleep, 20
-}
-
-DuoOtherWants() {
-	global DuoEvtOther
-	return (DllCall("WaitForSingleObject", "Ptr", DuoEvtOther, "UInt", 0, "UInt") = 0)
-}
-
-; the first copy at Start: its window is the Roblox window in front, the second copy's the other
-DuoBindStart() {
-	global DuoIni, DuoHwnd, FishingMethod
+	if (FishingMethod != "Rod")
+		{
+		BfToast("Two Accounts is for rod fishing - fishing this window only", "warn", 6000)
+		return
+		}
 	WinGet, lst, List, ahk_exe RobloxPlayerBeta.exe
 	wins := []
 	Loop, %lst%
@@ -10780,157 +10635,92 @@ DuoBindStart() {
 		if (NumGet(rc, 8, "Int") >= 300 and NumGet(rc, 12, "Int") >= 200)
 			wins.Push(h)
 		}
-	; spear and harpoon play one account (the turn-taking is for rod fishing)
-	if (FishingMethod != "Rod")
-		wins := []
-	act := WinExist("A")
-	own := 0
-	for i, h in wins
-		if (h = act)
-			own := h
-	if (!own and wins.Length())
-		own := wins[1]
-	other := 0
-	for i, h in wins
-		if (h != own and !other)
-			other := h
-	DuoHwnd := own
-	IniWrite, %own%, %DuoIni%, duo, Hwnd1
-	IniWrite, %other%, %DuoIni%, duo, Hwnd2
-	IniWrite, % (other ? 1 : 0), %DuoIni%, duo, Run
-	if (!other)
+	if (wins.Length() < 2)
 		{
-		BfLog("Two accounts: only one Roblox window open - fishing this one")
-		BfToast("Two accounts: only one Roblox window is open - fishing this one", "warn", 6000)
-		}
-	else
-		BfLog("Two accounts: this account's window " . own . ", the other account's " . other)
-}
-
-; the second copy: follow the first (start, stop, close with it)
-DuoPoll:
-IniRead, DuoRun, %DuoIni%, duo, Run, 0
-IniRead, DuoH2, %DuoIni%, duo, Hwnd2, 0
-IniRead, DuoPid1, %DuoIni%, duo, Pid1, 0
-IniRead, DuoOnNow, %DuoIni%, duo, On, 0
-Process, Exist, %DuoPid1%
-if (DuoOnNow != 1 or !DuoPid1 or !ErrorLevel)
-	{
-	; two accounts switched off, or the first copy has closed: this one closes too
-	MacroRunning := false
-	SetTimer, DuoPoll, Off
-	SetTimer, DuoExit, -1500
-	return
-	}
-if (DuoRun = 1 and !MacroRunning and DuoH2 and WinExist("ahk_id " . DuoH2) and A_TickCount - DuoStopT > 3000)
-	{
-	DuoHwnd := DuoH2
-	BfLog("Two accounts: starting on window " . DuoH2)
-	IniWrite, fishing, %DuoIni%, duo, State2
-	gosub, ToggleMacro
-	}
-else if (DuoRun != 1 and MacroRunning)
-	{
-	BfLog("Two accounts: stopping with the first account")
-	DuoStopT := A_TickCount
-	gosub, ToggleMacro
-	}
-return
-
-DuoExit:
-gosub, DoExit
-return
-
-; the first copy at Start: start the second account's copy (Duo.ini says which copy is which);
-;   it closes again when fishing stops
-DuoLaunch:
-if (DuoSlot != 1)
-	return
-IniWrite, 1, %DuoIni%, duo, On
-IniWrite, % DllCall("GetCurrentProcessId"), %DuoIni%, duo, Pid1
-IniWrite, 0, %DuoIni%, duo, Run
-IniRead, DuoPid2, %DuoIni%, duo, Pid2, 0
-Process, Exist, %DuoPid2%
-; a second copy still closing from the last stop: let it finish (one still fishing is kept)
-if (DuoPid2 and ErrorLevel)
-	Process, WaitClose, %DuoPid2%, 3
-Process, Exist, %DuoPid2%
-if (DuoPid2 and ErrorLevel)
-	return
-IniWrite, starting, %DuoIni%, duo, State2
-Run, "%A_AhkPath%" "%A_ScriptFullPath%" /duo2, %A_ScriptDir%, UseErrorLevel
-if (ErrorLevel)
-	{
-	BfLog("Two accounts: the second account's copy could not be started")
-	BfToast("Two Accounts: couldn't start the second BlueFisch", "warn", 6000)
-	return
-	}
-BfLog("Two accounts: second copy started")
-; it says when it is fishing; if it hasn't after 20 s, say so instead of fishing one account
-;   quietly
-SetTimer, DuoCheck2, -20000
-return
-
-DuoCheck2:
-IniRead, DuoRunNow, %DuoIni%, duo, Run, 0
-IniRead, DuoSt2, %DuoIni%, duo, State2, %A_Space%
-if (!MacroRunning or DuoRunNow != 1 or DuoSt2 = "fishing")
-	return
-BfLog("Two accounts: the second account hasn't started (state: " . DuoSt2 . ")")
-BfToast("Two Accounts: the second account hasn't started - press F12 so it can be looked at", "warn", 8000)
-return
-
-; Start menu > Two Accounts on / off (BfModeSetL has stopped the macro already)
-DuoModeOn:
-if (DuoSlot != 1)
-	return
-IniRead, DuoTold, %DuoIni%, duo, Told, 0
-if (DuoTold != 1)
-	{
-	MsgBox, 0x40040, BlueFisch - Two Accounts, % "Fish two Roblox accounts on this PC at the same time.`n`n"
-		. "1. Open Roblox twice (Fishstrap: turn on multi-instance), one account in each, both in Fisch at a fishing spot, full screen (F11).`n"
-		. "2. Click into either Roblox window and press " . StartStopKey . " (or Start here). That window is fished by this BlueFisch, the other by a second BlueFisch that runs in the background.`n`n"
-		. "Each account does a whole catch (cast, bite, reel), then the screen switches to the other. A bite that takes longer than 20 s lets the other account go in between.`n`n"
-		. "The PC can't be used while it runs. Rod fishing only. Both accounts use these settings."
-	IniWrite, 1, %DuoIni%, duo, Told
-	}
-DuoOn := true
-IniWrite, 1, %DuoIni%, duo, Mode
-BfLog("Two accounts: on")
-BfToast("Two Accounts - press Start ×2 (or " . StartStopKey . " in either Roblox window)", "info", 5000)
-return
-
-DuoModeOff:
-DuoOn := false
-IniWrite, 0, %DuoIni%, duo, Mode
-IniWrite, 0, %DuoIni%, duo, On
-IniWrite, 0, %DuoIni%, duo, Run
-BfLog("Two accounts: off")
-return
-
-; one BlueFisch per copy: a copy still running from before (same folder) is closed, as
-;   #SingleInstance Force did
-DuoCloseOld() {
-	global DataDir
-	IniRead, oldPid, %DataDir%\Runtime.ini, Run, Pid, 0
-	if (!oldPid or oldPid = DllCall("GetCurrentProcessId"))
+		BfLog("Two Accounts: only " . wins.Length() . " Roblox window open - fishing one")
+		BfToast("Two Accounts: open Roblox twice (one account each) - fishing this window only", "warn", 7000)
 		return
-	dh := A_DetectHiddenWindows
-	DetectHiddenWindows, On
-	WinGet, oh, ID, ahk_class AutoHotkey ahk_pid %oldPid%
-	if (oh)
-		{
-		WinGetTitle, t, ahk_id %oh%
-		if (InStr(t, A_ScriptFullPath))
-			{
-			WinClose, ahk_id %oh%
-			Process, WaitClose, %oldPid%, 3
-			if (ErrorLevel)
-				Process, Close, %oldPid%
-			}
 		}
-	DetectHiddenWindows, %dh%
+	; the window in front goes first
+	act := WinExist("A")
+	first := wins[1], second := wins[2]
+	if (act = wins[2])
+		first := wins[2], second := wins[1]
+	DuoWins := [first, second], DuoIdx := 1, DuoCur := first
+	DuoFirst := true, DuoSeen := {1: true}, DuoRods := {}
+	IniRead, DuoMaxWait, %SettingsFile%, GUI, TwoAccountsMaxWait, 20
+	DuoMaxWait := (DuoMaxWait + 0 >= 5) ? DuoMaxWait + 0 : 20
+	DuoRun := true
+	BfLog("Two Accounts: windows " . first . " and " . second)
 }
+
+; between catches: the other account's turn
+DuoNext:
+if (DuoFirst)
+	{
+	DuoFirst := false
+	return
+	}
+; this window's catch pop-up is still being read: let it finish before the other window covers it
+DuoT0 := A_TickCount
+while (IsObject(BfPendingCard) and MacroRunning and A_TickCount - DuoT0 < 4000)
+	sleep 50
+if (!MacroRunning)
+	return
+DuoRods[DuoIdx] := {n: BfRodName, e: BfRodEnch, r: BfRodRaw, m: BfRodMode, eq: RodEquippedOnce}
+DuoNxt := 3 - DuoIdx
+if (!WinExist("ahk_id " . DuoWins[DuoNxt]))
+	{
+	DuoRun := false
+	BfLog("Two Accounts: the other Roblox window has closed - fishing this one")
+	BfToast("Two Accounts: the other Roblox window closed - fishing this one only", "warn", 7000)
+	return
+	}
+send {lbutton up}
+send {rbutton up}
+DuoSwitching := true
+WinActivate, % "ahk_id " . DuoWins[DuoNxt]
+WinWaitActive, % "ahk_id " . DuoWins[DuoNxt], , 2
+DuoIdx := DuoNxt, DuoCur := DuoWins[DuoNxt], RobloxHwnd := DuoCur
+sleep 250
+DuoSwitching := false
+Tip(7, "Two Accounts: account " . DuoIdx)
+BfLog("Two Accounts: account " . DuoIdx . "'s turn")
+gosub, Calculations
+; this account's rod: as read before, or read from its hotbar now
+if (IsObject(DuoRods[DuoIdx]))
+	{
+	DuoR := DuoRods[DuoIdx]
+	BfRodName := DuoR.n, BfRodEnch := DuoR.e, BfRodRaw := DuoR.r, BfRodMode := DuoR.m
+	RodEquippedOnce := DuoR.eq
+	BfRodNeedDetect := false
+	BfRodApply()
+	gosub, Calculations
+	}
+else
+	{
+	BfRodNeedDetect := true
+	RodEquippedOnce := false
+	}
+if (!DuoSeen[DuoIdx])
+	{
+	DuoSeen[DuoIdx] := true
+	gosub, WindowSetup
+	}
+BfWatchT := A_TickCount
+return
+
+DuoExplainOnce:
+IniRead, DuoTold, %SettingsFile%, GUI, TwoAccountsTold, 0
+if (DuoTold = 1)
+	return
+IniWrite, 1, %SettingsFile%, GUI, TwoAccountsTold
+MsgBox, 0x40040, BlueFisch - Two Accounts, % "Fish two Roblox accounts on this PC.`n`n"
+	. "1. Open Roblox twice (Fishstrap: turn on multi-instance), one account in each, both in Fisch at a fishing spot, full screen (F11).`n"
+	. "2. Press Start ×2 (or " . StartStopKey . " in either Roblox window).`n`n"
+	. "BlueFisch catches a fish on one account (cast, bite, reel), switches to the other window, catches one there, and so on. If a bite doesn't come within 20 s it switches anyway.`n`n"
+	. "The PC can't be used while it runs. Rod fishing only."
+return
 
 ; ---- Two windows test -----------------------------------------------------------------------------
 ;   Two accounts on one PC: the background test showed this PC CAN see a covered Roblox window
@@ -12363,14 +12153,7 @@ Idle:
 
 send {lbutton up}
 send {rbutton up}
-; the second account is told to stop (and close) before the turn is let go, so it doesn't take
-;   the screen for a moment while both are stopping
-if (DuoOn and DuoSlot = 1 and !MacroRunning)
-	{
-	IniWrite, 0, %DuoIni%, duo, Run
-	IniWrite, 0, %DuoIni%, duo, On
-	}
-DuoRelease()
+DuoRun := false
 PrecisionDown := false
 AqBusy := false
 KbBusy := false
@@ -21747,17 +21530,17 @@ if (MacroRunning)
 	gosub, ToggleMacro
 BfWatch := false
 Menu, Tray, Uncheck, Watch and learn (you play the fights)
-BfModeOld := BfMode
+BfModeWasDuo := (BfMode = "duo")
 BfMode := BfModeNew
 if (BfMode = "" or BfMode = "duo")
 	McHide()
 else
 	McShow(BfMode)
-; Two Accounts: fishing, played on two Roblox windows by two copies of BlueFisch
+; Two Accounts is fishing on two Roblox windows; remembered for next time
+if (BfMode = "duo" or BfModeWasDuo)
+	IniWrite, % (BfMode = "duo") ? 1 : 0, %SettingsFile%, GUI, TwoAccounts
 if (BfMode = "duo")
-	gosub, DuoModeOn
-else if (BfModeOld = "duo")
-	gosub, DuoModeOff
+	gosub, DuoExplainOnce
 BfModeLabel()
 BfModeName := (BfMode = "appraise") ? "Auto Appraise" : (BfMode = "learn") ? "Watch & Learn" : (BfMode = "duo") ? "Two Accounts" : "Fishing"
 BfLog("Mode: " . BfModeName)
@@ -25522,11 +25305,7 @@ DllCall("SetWindowPos", "Ptr", SbThumb, "Ptr", 0, "Int", 0, "Int", 0, "Int", 0, 
 GuiControl, 1:Hide, %SbTrack%
 GuiControl, 1:Hide, %SbThumb%
 
-; the second account's copy (Two Accounts) never shows a window of its own
-if (DuoSlot = 2)
-	Gui, Show, Hide w%WINW% h%WINH%, BlueFisch - second account
-else
-	Gui, Show, w%WINW% h%WINH%, BlueFisch
+Gui, Show, w%WINW% h%WINH%, BlueFisch
 ; update check disabled in BlueFisch - it would download the original DeepFish over this fork
 gosub, RepaintGui
 
@@ -28289,12 +28068,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
-VersionNotes.Push(["BlueFisch 2.5.5", ["Two Accounts fixes: after the last update the mode came back as Fishing (pick Two Accounts once more; it's remembered from now on). The second BlueFisch never shows a window or tray icon of its own any more, and if it hasn't started fishing 20 s after Start, BlueFisch says so"]])
-VersionNotes.Push(["BlueFisch 2.5.4", ["Two Accounts: the second BlueFisch no longer opens with BlueFisch. It starts when you press Start (×2) and closes when you stop; the mode itself is still remembered"]])
-VersionNotes.Push(["BlueFisch 2.5.3", ["Two Accounts is now in the Start button's menu (next to Fishing, Auto Appraise and Watch & Learn) instead of the tray menu. Pick it, then Start (or F1) as usual; the button says Start ×2"]])
-VersionNotes.Push(["BlueFisch 2.5.2", ["Two accounts fix: the first account let go of its turn and took it straight back before the second could react, so the second never fished (0 catches in 1.4 minutes) until the first was stopped. It now waits until the second has really taken its turn. Stopping also tells the second account to stop before letting go, so it no longer grabs the screen for a moment while both stop"]])
-VersionNotes.Push(["BlueFisch 2.5.1", ["Two accounts: each account now keeps its turn for the whole catch - cast, bite and fight - and hands over after the catch. Only a bite that takes longer than 20 s (failsafe; Duo.ini MaxWaitSec) lets the other account have a turn in between"]])
-VersionNotes.Push(["BlueFisch 2.5.0", ["Two accounts on one PC: tray menu > Two accounts (two Roblox windows). Open Roblox twice (one account each, full screen), click into one and press Start: BlueFisch fishes that one and a second BlueFisch the other. They take turns with the mouse and keyboard, switching windows by themselves: each account does a whole catch (cast, bite, fight) and then hands over to the other; only a bite that takes longer than 20 s lets the other account have a turn in between. Rod fishing only; the PC can't be used while it runs"]])
+VersionNotes.Push(["BlueFisch 2.6.0", ["Two Accounts, rebuilt: one BlueFisch plays both Roblox windows. Pick Two Accounts in the Start button's menu, open Roblox twice (one account each, full screen) and press Start ×2: it catches a fish on one account (cast, bite, reel), switches to the other window and catches one there, and so on. If a bite doesn't come within 20 s it switches anyway. This replaces the two-copies version (2.5.x), which never got the second account fishing", "Each account keeps its own rod (read from its hotbar once) and gets the usual set-up (graphics, zoom, camera) the first time it is played"]])
 VersionNotes.Push(["BlueFisch 2.4.12", ["Test two Roblox windows can leave both windows as they are (for example both full screen) and only switch between them; it notes each window's size"]])
 VersionNotes.Push(["BlueFisch 2.4.11", ["Tray menu > Test two Roblox windows: with two Roblox windows open (two accounts), puts them side by side, brings each to the front in turn, presses the rod key and casts, and saves pictures of both after every step - the first step towards fishing two accounts on one PC"]])
 VersionNotes.Push(["BlueFisch 2.4.10", ["Pinions Aria: with 30 %+ progress in hand the bar goes with a note the moment it appears instead of waiting on the fish (it still follows the fish while the fish keeps the note well inside the bar). Today's recordings: 9 of 12 missed notes were reached too late after waiting, several of them notes that had appeared already inside the bar"]])

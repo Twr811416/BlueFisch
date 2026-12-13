@@ -55,21 +55,19 @@ Already using BlueFisch? On its first start, BlueFisch copies the `Settings.ini`
 - To release a change, run `powershell -ExecutionPolicy Bypass -File tools\publish.ps1 -Version x.y.z`. Then push the changed files and `manifest.txt` together.
 - `BlueFisch.exe` in the zip is AutoHotkey v1.1.37.02 (`AutoHotkeyU64.exe`), renamed. AutoHotkey is GPL v2; see `AutoHotkey-license.txt` in the zip.
 
-## Two accounts on one PC
+## Two Accounts on one PC
 
-Start button menu (the arrow next to Start) **Two Accounts**. Open Roblox twice (Fishstrap: turn on
-multi-instance), one account in each, both in Fisch at a fishing spot, full screen (F11). Click
-into the window of one account and press Start: this BlueFisch fishes that window and a second
-BlueFisch (started when you press Start and closed when you stop, tray tip "second account")
-fishes the other.
+Start button menu (the arrow next to Start) **Two Accounts**. Open Roblox twice (Fishstrap: turn
+on multi-instance), one account in each, both in Fisch at a fishing spot, full screen (F11), and
+press **Start ×2** (or the Start/Stop key in either window).
 
-Roblox ignores clicks and keys sent to a window in the background, so the two take turns with the
-real mouse and keyboard and switch windows themselves (about a quarter of a second each time).
-Each account keeps the turn for a whole catch (cast, bite, fight) and hands it over after the
-catch; only a bite that takes longer than 20 s (`Duo.ini` MaxWaitSec) lets the other account have
-a turn in between. The two minigames never overlap. Rod fishing only; the PC can't be used while it runs. The second account
-uses the same settings (copied each time it starts) and keeps its own log, tuning and stats ID in
-`Documents\BlueFisch\Account2`. **Test two Roblox windows** (tray menu) checks a PC first.
+Roblox ignores clicks and keys sent to a window in the background, so one BlueFisch plays the two
+windows in turn: a whole catch on one account (cast, bite, reel, catch pop-up), then it brings the
+other window to the front (about a quarter of a second) and catches one there, and so on. A bite
+that hasn't come within 20 s (Settings.ini `TwoAccountsMaxWait`) gives up that cast and switches
+anyway. Each account keeps its own rod (read once from its hotbar) and gets the usual set-up
+(graphics, zoom, camera) the first time it is played. Rod fishing only; the PC can't be used while
+it runs. **Test two Roblox windows** (tray menu) checks a PC first.
 
 ## Watch and learn
 
