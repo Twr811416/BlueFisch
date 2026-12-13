@@ -513,6 +513,7 @@ Menu, Tray, Add, Use community tuning for this rod, BfCommUseNow
 Menu, Tray, Add, Auto appraise..., ApStart
 Menu, Tray, Add, Watch and learn (you play the fights), BfWatchToggle
 Menu, Tray, Add, Test background mode, BgTest
+Menu, Tray, Add, Test two Roblox windows, TwTest
 Menu, Tray, Click, 1
 
 gosub, BuildGui
@@ -10571,6 +10572,105 @@ FileAppend, %BgTxt%, %BgDir%\result.txt, UTF-8
 BfLog("Background test: " . StrReplace(BgTxt, "`r`n", " | "))
 Run, explore "%BgDir%"
 MsgBox, 0x40040, BlueFisch - background test, % "Done.`n`n" . BgTxt . "`nNow look at Roblox: is the rod in your hand, and was a cast made (and after which step, if you saw it)? Send the folder that just opened and your answer."
+return
+
+; ---- Two windows test -----------------------------------------------------------------------------
+;   Two accounts on one PC: the background test showed this PC CAN see a covered Roblox window
+;   (PrintWindow) but Roblox ignores input sent to it in the background. Every multi-account tool
+;   found works by bringing each window to the front in turn and using the real mouse and keys.
+;   For fishing that can work because only parts of the cycle need input (cast, shake, the bar
+;   minigame); while one account waits for a bite the other can be played.
+;   This test checks the pieces on this PC with two Roblox windows open:
+;   1. How fast each window takes focus (WinActivate until it is really the active window).
+;   2. Whether the rod key and a cast reach the window right after it takes focus.
+;   3. Whether a window keeps going while the other one has focus (pictures of both, any time,
+;      through PrintWindow).
+TwTest:
+if (MacroRunning)
+	{
+	MsgBox, 0x40030, BlueFisch, Stop the macro first (F1), then run the test again.
+	return
+	}
+WinGet, TwList, List, ahk_exe RobloxPlayerBeta.exe
+TwWins := []
+Loop, %TwList%
+	{
+	TwH := TwList%A_Index%
+	VarSetCapacity(TwRc, 16, 0)
+	DllCall("GetClientRect", "Ptr", TwH, "Ptr", &TwRc)
+	if (NumGet(TwRc, 8, "Int") >= 300 and NumGet(TwRc, 12, "Int") >= 200)
+		TwWins.Push(TwH)
+	}
+if (TwWins.Length() < 2)
+	{
+	MsgBox, 0x40030, BlueFisch - two windows test, % "Found " . TwWins.Length() . " Roblox window" . (TwWins.Length() = 1 ? "" : "s") . " - this test needs two.`n`n"
+		. "Open Roblox twice (Fishstrap or Bloxstrap: turn on 'multi-instance' in its settings), sign in a different account in each, join Fisch in both, then run the test again."
+	return
+	}
+MsgBox, 0x40021, BlueFisch - two windows test, % "Two Roblox windows found.`n`n"
+	. "1. In BOTH windows stand somewhere you can cast, rod NOT in hand.`n"
+	. "2. Press OK and don't touch the mouse or keyboard for about 20 seconds.`n`n"
+	. "BlueFisch puts the windows side by side, then in turn brings each to the front, presses your rod key (" . RodSlotKey . ") and casts, and saves pictures of both windows after every step. A folder opens at the end."
+IfMsgBox, Cancel
+	return
+TwDir := DataDir . "\Logs\TwoWindowTest"
+FileRemoveDir, %TwDir%, 1
+FileCreateDir, %TwDir%
+; side by side on the main screen, each half of it
+SysGet, TwMon, MonitorWorkArea
+TwHalf := (TwMonRight - TwMonLeft) // 2
+Loop, 2
+	{
+	TwH := TwWins[A_Index]
+	WinRestore, ahk_id %TwH%
+	WinMove, ahk_id %TwH%, , % TwMonLeft + (A_Index - 1) * TwHalf, %TwMonTop%, %TwHalf%, % TwMonBottom - TwMonTop
+	}
+Sleep, 1500
+TwTxt := "Two windows test " . A_Now . "`r`n"
+TwTxt .= "Pictures: brightness (about 0 = black, -2 = could not take it)`r`n"
+TwTxt .= "start: A " . BgShot(TwWins[1], TwDir . "\0-A.png") . ", B " . BgShot(TwWins[2], TwDir . "\0-B.png") . "`r`n"
+TwStep := 0
+Loop, 2
+	{
+	TwRound := A_Index
+	Loop, 2
+		{
+		TwI := A_Index, TwH := TwWins[TwI], TwName := (TwI = 1) ? "A" : "B"
+		TwStep++
+		TwT0 := A_TickCount
+		WinActivate, ahk_id %TwH%
+		WinWaitActive, ahk_id %TwH%, , 2
+		TwFocusMs := ErrorLevel ? "failed" : (A_TickCount - TwT0) . " ms"
+		Sleep, 150
+		if (TwRound = 1)
+			{
+			Send, {%RodSlotKey%}
+			TwWhat := "rod key"
+			}
+		else
+			{
+			VarSetCapacity(TwRc, 16, 0)
+			DllCall("GetClientRect", "Ptr", TwH, "Ptr", &TwRc)
+			VarSetCapacity(TwPt, 8, 0)
+			NumPut(NumGet(TwRc, 8, "Int") // 2, TwPt, 0, "Int"), NumPut(NumGet(TwRc, 12, "Int") // 2, TwPt, 4, "Int")
+			DllCall("ClientToScreen", "Ptr", TwH, "Ptr", &TwPt)
+			CoordMode, Mouse, Screen
+			MouseMove, % NumGet(TwPt, 0, "Int"), % NumGet(TwPt, 4, "Int"), 0
+			Send, {lbutton down}
+			Sleep, 700
+			Send, {lbutton up}
+			TwWhat := "cast"
+			}
+		Sleep, 1500
+		TwTxt .= TwStep . " " . TwName . " in front (took " . TwFocusMs . "), " . TwWhat . ": pictures A " . BgShot(TwWins[1], TwDir . "\" . TwStep . "-A.png")
+			. ", B " . BgShot(TwWins[2], TwDir . "\" . TwStep . "-B.png") . "`r`n"
+		}
+	}
+FileAppend, %TwTxt%, %TwDir%\result.txt, UTF-8
+BfLog("Two windows test: " . StrReplace(TwTxt, "`r`n", " | "))
+Run, explore "%TwDir%"
+MsgBox, 0x40040, BlueFisch - two windows test, % "Done.`n`n" . TwTxt . "`nCheck both windows: does each have the rod in hand and a line cast?`n`n"
+	. "One more thing only you can check: cast in one window and when the fish bites, DON'T shake. Roughly how many seconds before it gets away (or does it wait)?`n`nSend the folder that opened, plus your answers."
 return
 
 BfStopFromTimer:
@@ -27790,6 +27890,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.4.11", ["Tray menu > Test two Roblox windows: with two Roblox windows open (two accounts), puts them side by side, brings each to the front in turn, presses the rod key and casts, and saves pictures of both after every step - the first step towards fishing two accounts on one PC"]])
 VersionNotes.Push(["BlueFisch 2.4.10", ["Pinions Aria: with 30 %+ progress in hand the bar goes with a note the moment it appears instead of waiting on the fish (it still follows the fish while the fish keeps the note well inside the bar). Today's recordings: 9 of 12 missed notes were reached too late after waiting, several of them notes that had appeared already inside the bar"]])
 VersionNotes.Push(["BlueFisch 2.4.9", ["Pinions Aria puts the notes first. A perfect catch with it is every note caught, not the fish kept in the bar: it no longer waits on the fish until the last moment before a note (a fast fish like the butterfly dragged the bar too far away), it is under the note a moment early, it still tries a note that's only just reachable, and between notes it keeps the bar nearer the middle - all while there's 30 %+ progress in hand"]])
 VersionNotes.Push(["BlueFisch 2.4.8", ["Dreambreaker: the controls are no longer inverted for the whole fight. The wiki says they flip after 40 % progress (when the screen's edges dim); BlueFisch flipped them from the start, so the first part of each fight was steered the wrong way. It now watches which way the bar answers the button (and whether it stays pinned to a wall it's being pushed away from) and inverts only once it really goes the other way, and back if it does. In tests on simulated bars it never flipped wrongly and noticed a real flip in about 1.7 s"]])
