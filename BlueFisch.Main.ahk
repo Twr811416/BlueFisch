@@ -10613,20 +10613,35 @@ MsgBox, 0x40021, BlueFisch - two windows test, % "Two Roblox windows found.`n`n"
 	. "BlueFisch puts the windows side by side, then in turn brings each to the front, presses your rod key (" . RodSlotKey . ") and casts, and saves pictures of both windows after every step. A folder opens at the end."
 IfMsgBox, Cancel
 	return
+MsgBox, 0x40023, BlueFisch - two windows test, % "How should the two windows be?`n`n"
+	. "Yes - leave them as they are (for example both full screen, F11): BlueFisch only switches between them.`n"
+	. "No - put them side by side.`n`n"
+	. "For full screen: make BOTH Roblox windows full screen (F11 in each) before pressing Yes."
+IfMsgBox, Cancel
+	return
+TwSide := false
+IfMsgBox, No
+	TwSide := true
 TwDir := DataDir . "\Logs\TwoWindowTest"
 FileRemoveDir, %TwDir%, 1
 FileCreateDir, %TwDir%
 ; side by side on the main screen, each half of it
 SysGet, TwMon, MonitorWorkArea
 TwHalf := (TwMonRight - TwMonLeft) // 2
-Loop, 2
+Loop, % TwSide ? 2 : 0
 	{
 	TwH := TwWins[A_Index]
 	WinRestore, ahk_id %TwH%
 	WinMove, ahk_id %TwH%, , % TwMonLeft + (A_Index - 1) * TwHalf, %TwMonTop%, %TwHalf%, % TwMonBottom - TwMonTop
 	}
 Sleep, 1500
-TwTxt := "Two windows test " . A_Now . "`r`n"
+TwTxt := "Two windows test " . A_Now . (TwSide ? " (side by side)" : " (left as they were)") . "`r`n"
+Loop, 2
+	{
+	VarSetCapacity(TwRc, 16, 0)
+	DllCall("GetClientRect", "Ptr", TwWins[A_Index], "Ptr", &TwRc)
+	TwTxt .= (A_Index = 1 ? "A" : "B") . " size " . NumGet(TwRc, 8, "Int") . "x" . NumGet(TwRc, 12, "Int") . "`r`n"
+	}
 TwTxt .= "Pictures: brightness (about 0 = black, -2 = could not take it)`r`n"
 TwTxt .= "start: A " . BgShot(TwWins[1], TwDir . "\0-A.png") . ", B " . BgShot(TwWins[2], TwDir . "\0-B.png") . "`r`n"
 TwStep := 0
@@ -27890,6 +27905,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.4.12", ["Test two Roblox windows can leave both windows as they are (for example both full screen) and only switch between them; it notes each window's size"]])
 VersionNotes.Push(["BlueFisch 2.4.11", ["Tray menu > Test two Roblox windows: with two Roblox windows open (two accounts), puts them side by side, brings each to the front in turn, presses the rod key and casts, and saves pictures of both after every step - the first step towards fishing two accounts on one PC"]])
 VersionNotes.Push(["BlueFisch 2.4.10", ["Pinions Aria: with 30 %+ progress in hand the bar goes with a note the moment it appears instead of waiting on the fish (it still follows the fish while the fish keeps the note well inside the bar). Today's recordings: 9 of 12 missed notes were reached too late after waiting, several of them notes that had appeared already inside the bar"]])
 VersionNotes.Push(["BlueFisch 2.4.9", ["Pinions Aria puts the notes first. A perfect catch with it is every note caught, not the fish kept in the bar: it no longer waits on the fish until the last moment before a note (a fast fish like the butterfly dragged the bar too far away), it is under the note a moment early, it still tries a note that's only just reachable, and between notes it keeps the bar nearer the middle - all while there's 30 %+ progress in hand"]])
