@@ -1,7 +1,9 @@
 # BlueFisch fish list, from the Official Fisch Wiki "All Fish" page (fischipedia.org, CC BY-NC-SA 4.0).
 #   RARITY|Tier|#RRGGBB   one line per rarity tier (colour optional; used for catch cards)
 #   Fish Name|Tier        one line per fish (corrects misread names, logs the real rarity)
-# 1735 fish. The wiki page has no tier colours, so catch cards use the colour seen on screen.
+# 1761 fish. The wiki page has no tier colours, so catch cards use the colour seen on screen.
+# Fischmas 3 (Dec 2026 - Jan 2027): event fish added from the published bestiary guides (19 of 47 named so far)
+#   and from names read off real catch pop-ups (Reindory, Iceball, Wreath Wahoo, Oarfishnament).
 RARITY|Trash|
 RARITY|Common|
 RARITY|Uncommon|
@@ -302,6 +304,7 @@ Carp|Uncommon
 Carrot Eel|Uncommon
 Carrot Goldfish|Common
 Carrot Minnow|Uncommon
+Carrot Nose|Event
 Carrot Pufferfish|Common
 Carrot Salmon|Rare
 Carrot Shark|Exotic
@@ -323,6 +326,7 @@ Charred Coelacanth|Rare
 Charybdis|Apex
 Chasm Leech|Mythical
 Cheezburger|Special
+Chestnut Chub|Event
 Chillback Whitefish|Unusual
 Chillfin Chimaera|Mythical
 Chillfin Herring|Rare
@@ -337,10 +341,12 @@ Christmas Ancient Megalodon|Special
 Christmas Bloop Fish|Special
 Christmas Kraken|Special
 Christmas Leviathan|Special
+Christmas Lights|Event
 Christmas Megalodon|Special
 Christmas Mossjaw|Special
 Christmas Phantom Megalodon|Special
 Christmas Scylla|Special
+Christmas Tree Trout|Event
 Chronos Deep Swimmer|Unusual
 Chub|Common
 Cinder Carp|Event
@@ -348,6 +354,7 @@ Cinder Crystal|Gemstone
 Cinder Dart|Extinct
 Cinder-Crust Gar|Rare
 Cindercoil Eel|Legendary
+Cinnamon Cod|Event
 Cladoselache|Common
 Clam|Unusual
 Claw Gill|Event
@@ -360,6 +367,7 @@ Clowned Triggerfish|Common
 Clownfish|Uncommon
 Cluckfin|Event
 Clumsy Smurf|Event
+Coal Cod|Event
 Coalfin Darter|Uncommon
 Coastal Crate|Event
 Cobalt Angelfish|Uncommon
@@ -568,6 +576,7 @@ Endler's Livebearer|Common
 Eonshell|Event
 Escolar|Unusual
 Eternal Frostwhale|Event
+Evergreen Eel|Event
 Evil Gurt|Special
 Exalted Relic|Relic
 Experimental Salmon|Event
@@ -656,6 +665,7 @@ Garden Snail|Common
 Gargantuan Taco|Special
 Gargoyle Goby|Common
 Gargoyle Grouper|Event
+Garland Grouper|Event
 Garra Andruzzii|Rare
 Garra Typhlops|Legendary
 Gazerfish|Common
@@ -681,6 +691,7 @@ Giant Moray|Extinct
 Giant Seadevil|Mythical
 Gilded Pearl|Unusual
 Gillicus|Event
+Ginger Snapper|Event
 Gingerbread Fish|Event
 Gingerbread Man|Event
 Ginsu Shark|Legendary
@@ -797,6 +808,8 @@ Him|Divine Secret
 Hoarfrost Halibut|Legendary
 Hoarfrost Pike|Uncommon
 Hogchoker|Common
+Holiday Present|Event
+Holiday Relic|Event
 Hollow Flake Catfish|Event
 Hollow Gazer|Event
 Hollow Pike|Unusual
@@ -821,6 +834,7 @@ Ice Cream Carp|Event
 Ice Eel|Uncommon
 Ice Jellyfish|Unusual
 Ice Octopus|Unusual
+Iceball|Event
 Icebeard Shark|Mythical
 Iceberg Isopod|Rare
 Icebloom Koi|Unusual
@@ -977,6 +991,7 @@ Marble Maiden|Uncommon
 Marrow Pike|Unusual
 Marsh Gar|Rare
 Marshmallow Mackerel|Event
+Marshmallow Mahi|Event
 Massive Marlin|Rare
 Mauve Pearl|Rare
 Meg's Fang|Mythical
@@ -996,6 +1011,7 @@ Mirage Fin|Uncommon
 Mirage Toadfish|Mythical
 Mire Krakenling|Unusual
 Mistletoe Minnow|Event
+Mistletoe Mullet|Event
 Moby|Secret
 Moenkhausia Pitanga|Uncommon
 Molten Banshee|Exotic
@@ -1068,6 +1084,7 @@ Noodle Newt|Event
 Northern Krill|Common
 Northern Pike|Rare
 Northern Snakehead|Rare
+Northstar Present|Event
 Northstar Serpent|Event
 Northstar Whale|Event
 Nurse Shark|Unusual
@@ -1076,6 +1093,7 @@ O'Mango Goldgrin|Event
 Oak Stripetail|Extinct
 Oakling|Secret
 Oarfish|Mythical
+Oarfishnament|Event
 Obsidian|Special
 Obsidian Fragment|Fragment
 Obsidian Gaveltooth|Unusual
@@ -1148,6 +1166,7 @@ Pelagic Stingray|Uncommon
 Pelican Eel|Extinct
 Penguin|Mythical
 Pengwhal|Event
+Peppermint Perch|Event
 Peppermint Pike|Event
 Perch|Common
 Petal Ray|Mythical
@@ -1169,6 +1188,7 @@ Pilgrim Hat|Event
 Pine Tree|Special
 Pine Zephyrfish|Extinct
 Pineapple Pufferfish|Event
+Pinecone|Event
 Pink Betta|Event
 Pink-Spotted Shrimpgoby|Unusual
 Pioneer Turkey|Event
@@ -1265,6 +1285,7 @@ Reefdart|Extinct
 Reefrunner Snapper|Rare
 Regal Angelfish|Uncommon
 Reindeer Ray|Event
+Reindory|Event
 Relic Dart|Extinct
 Renate's Eelpout|Rare
 Reservoir Squalus|Mythical
@@ -1326,6 +1347,7 @@ Sandiest Dollar|Special
 Sandslasher|Event
 Santa Pufferfish|Event
 Santa Salmon|Event
+Santa Walrus|Event
 Santa Whale Shark|Event
 Santa's Present|Event
 Santa's Relic|Event
@@ -1457,6 +1479,7 @@ Snowflake|Special
 Snowflake Flounder|Event
 Snowflake Smelt|Uncommon
 Snowgill Dace|Uncommon
+Snowglobe Sculpin|Event
 Snowman|Special
 Snowy Present|Event
 Soaked Sparkler|Event
@@ -1500,6 +1523,7 @@ Squid|Unusual
 Squirrelfish|Extinct
 Squirrelray|Event
 Squished Floppy|Special
+St. Nautilus|Event
 Stabilizer Core|Secret
 Stalactite|Trash
 Star|Special
@@ -1741,6 +1765,7 @@ Wobbegong Shark|Mythical
 Wooden Stake|Event
 Wraith-Whisper Ray|Legendary
 Wraithfin|Event
+Wreath Wahoo|Event
 Wreath Wrasse|Event
 Wretched Guppy|Event
 Wyvern|Exotic
