@@ -4335,6 +4335,9 @@ BfReportHeader() {
 		. "    Watchdog resets: " . (BfWatchKicks + 0) . "`r`n"
 	if (BfCalibLog != "")
 		h .= "Auto-calibration: " . BfCalibLog . "`r`n"
+	global BfMode, DuoRun, DuoIdx, DuoWins, DuoMaxWait
+	if (BfMode = "duo")
+		h .= "Two Accounts: " . (DuoRun ? "on - account " . DuoIdx . "'s turn, windows " . DuoWins[1] . " / " . DuoWins[2] . ", bite wait " . DuoMaxWait . " s" : "picked, not running on two windows") . "`r`n"
 	return h
 }
 
@@ -10661,13 +10664,26 @@ if (DuoFirst)
 	DuoFirst := false
 	return
 	}
-; this window's catch pop-up is still being read: let it finish before the other window covers it
+; spear or harpoon picked meanwhile (F6 / F7): those play one window
+if (FishingMethod != "Rod")
+	{
+	DuoRun := false
+	BfLog("Two Accounts: " . FishingMethod . " picked - fishing this window only")
+	return
+	}
+; this window's catch pop-up is still being read: let it finish before the other window covers
+;   it (and settle it with what was read if it takes too long, so it can't read the other window)
 DuoT0 := A_TickCount
 while (IsObject(BfPendingCard) and MacroRunning and A_TickCount - DuoT0 < 4000)
 	sleep 50
+if (IsObject(BfPendingCard))
+	BfCatchFinish()
 if (!MacroRunning)
 	return
-DuoRods[DuoIdx] := {n: BfRodName, e: BfRodEnch, r: BfRodRaw, m: BfRodMode, eq: RodEquippedOnce}
+; what belongs to this account: its rod, and its own counts for re-equip, the keeper, the
+;   aquarium and totems (they act in its game)
+DuoRods[DuoIdx] := {n: BfRodName, e: BfRodEnch, r: BfRodRaw, m: BfRodMode, eq: RodEquippedOnce
+	, cf: CastFailCount, kb: KbCatches, aq: AqNextTick, tt: TotemLastCheck, fr: ForceReEquip}
 DuoNxt := 3 - DuoIdx
 if (!WinExist("ahk_id " . DuoWins[DuoNxt]))
 	{
@@ -10681,6 +10697,12 @@ send {rbutton up}
 DuoSwitching := true
 WinActivate, % "ahk_id " . DuoWins[DuoNxt]
 WinWaitActive, % "ahk_id " . DuoWins[DuoNxt], , 2
+if (ErrorLevel)
+	{
+	; Windows can refuse a switch now and then: once more
+	WinActivate, % "ahk_id " . DuoWins[DuoNxt]
+	WinWaitActive, % "ahk_id " . DuoWins[DuoNxt], , 2
+	}
 DuoIdx := DuoNxt, DuoCur := DuoWins[DuoNxt], RobloxHwnd := DuoCur
 sleep 250
 DuoSwitching := false
@@ -10693,14 +10715,23 @@ if (IsObject(DuoRods[DuoIdx]))
 	DuoR := DuoRods[DuoIdx]
 	BfRodName := DuoR.n, BfRodEnch := DuoR.e, BfRodRaw := DuoR.r, BfRodMode := DuoR.m
 	RodEquippedOnce := DuoR.eq
-	BfRodNeedDetect := false
+	CastFailCount := DuoR.cf, KbCatches := DuoR.kb, AqNextTick := DuoR.aq, TotemLastCheck := DuoR.tt
+	ForceReEquip := DuoR.fr
+	; a rod that wasn't read last time is read again
+	BfRodNeedDetect := (BfRodName = "")
 	BfRodApply()
 	gosub, Calculations
 	}
 else
 	{
+	; first turn of this account: its rod is read from its own hotbar (nothing of the other
+	;   account's rod carries over, even if the read fails)
+	BfRodName := "", BfRodEnch := "", BfRodRaw := "", BfRodMode := ""
 	BfRodNeedDetect := true
 	RodEquippedOnce := false
+	CastFailCount := 0, KbCatches := 0, AqNextTick := 0, TotemLastCheck := 0
+	; a cast that failed in the other window says nothing about this one
+	ForceReEquip := false
 	}
 if (!DuoSeen[DuoIdx])
 	{
@@ -28068,6 +28099,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.6.1", ["Two Accounts, checked through: each account keeps its own counts for re-equipping, the Keeper, the Aquarium and totems (they act in its own game); a catch pop-up still being read is settled on its own window before switching; an account whose rod wasn't read never borrows the other's rod and is read again on its next turn; a switch Windows refuses is tried once more; picking Spear or Harpoon mid-run stays on one window; F12 reports say which account had the turn"]])
 VersionNotes.Push(["BlueFisch 2.6.0", ["Two Accounts, rebuilt: one BlueFisch plays both Roblox windows. Pick Two Accounts in the Start button's menu, open Roblox twice (one account each, full screen) and press Start ×2: it catches a fish on one account (cast, bite, reel), switches to the other window and catches one there, and so on. If a bite doesn't come within 20 s it switches anyway. This replaces the two-copies version (2.5.x), which never got the second account fishing", "Each account keeps its own rod (read from its hotbar once) and gets the usual set-up (graphics, zoom, camera) the first time it is played"]])
 VersionNotes.Push(["BlueFisch 2.4.12", ["Test two Roblox windows can leave both windows as they are (for example both full screen) and only switch between them; it notes each window's size"]])
 VersionNotes.Push(["BlueFisch 2.4.11", ["Tray menu > Test two Roblox windows: with two Roblox windows open (two accounts), puts them side by side, brings each to the front in turn, presses the rod key and casts, and saves pictures of both after every step - the first step towards fishing two accounts on one PC"]])
