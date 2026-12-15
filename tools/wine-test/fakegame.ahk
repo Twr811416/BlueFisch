@@ -1,17 +1,18 @@
 ; A stand-in for one Roblox window, for testing BlueFisch under Wine (tools/wine-test/run.sh).
 ;   Run by a copy of BlueFisch.exe named RobloxPlayerBeta.exe, so BlueFisch finds it as Roblox.
 ;   It plays a minimal Fisch round with the real game's layout and colours at 1920x1080:
-;   rod in hand (the rod key puts it away and back); click -> cast; bite after a while; Enter presses -> shaken; then the
+;   rod in hand (the rod key puts it away and back); click -> cast; bite after a while, straight into the
 ;   reel minigame (dark track, white bar that moves right while the mouse is held and falls back
 ;   when let go, grey fish line that wanders); fish in the bar fills progress, out of it drains it;
 ;   full = caught, empty = lost. Every input it receives and every event goes to a log, so a test
 ;   can check which window got what.
-;   Args: name  logfile  biteMs  [shakesNeeded]
+;   Args: name  logfile  biteMs  [shakesNeeded - Enter presses before the reel; 0 (default) = none,
+;   shakes have little bearing on the tests]
 #NoEnv
 #SingleInstance Off
 #Persistent
 SetBatchLines, -1
-Name := A_Args[1], LogF := A_Args[2], BiteMs := A_Args[3] + 0, ShakesNeeded := (A_Args[4] != "") ? A_Args[4] + 0 : 2
+Name := A_Args[1], LogF := A_Args[2], BiteMs := A_Args[3] + 0, ShakesNeeded := (A_Args[4] != "") ? A_Args[4] + 0 : 0
 State := "idle", RodOut := true, Held := false, Shakes := 0
 Gui, +LastFound -Caption +HwndGameHwnd
 Gui, Color, 2F4F6F

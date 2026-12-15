@@ -16,7 +16,7 @@ of the real script; `BF_WORK=dir` keeps the work folder.
 
 - `fakegame.ahk` - one fake Roblox window, run by a copy of BlueFisch.exe named
   `RobloxPlayerBeta.exe`. Fisch's minigame layout and colours (track, white bar that moves while
-  the mouse is held, grey fish line); cast, bite, shakes (Enter), reel, caught / lost. It logs
+  the mouse is held, grey fish line); cast, bite, reel, caught / lost (no shakes by default: they have little bearing on the tests). It logs
   every input, event and focus change.
 - `check.py` - reads the logs and checks the run (catches, turns, no overlapping minigames).
 - `winecompat.py` - Wine keeps the space of an `IniRead ... %A_Space%` default where Windows

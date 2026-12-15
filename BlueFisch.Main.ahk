@@ -1468,6 +1468,8 @@ if (BfTyping())
 	BfPassKey()
 	return
 	}
+if (!BfKeyFresh())
+	return
 ; the Start/Stop key runs the selected mode and nothing else
 if (BfMode = "appraise")
 	{
@@ -1491,6 +1493,8 @@ if (BfTyping())
 	BfPassKey()
 	return
 	}
+if (!BfKeyFresh())
+	return
 if (MacroRunning)
 	goto DoReload
 if (GuiHwnd and WinActive("ahk_id " . GuiHwnd))
@@ -1505,6 +1509,8 @@ if (BfTyping())
 	BfPassKey()
 	return
 	}
+if (!BfKeyFresh())
+	return
 if (GuiHwnd and WinActive("ahk_id " . GuiHwnd))
 	return
 if (MacroRunning)
@@ -2712,6 +2718,8 @@ if (SpecialRod != "Tranquility" and SpecialRod != "Lullaby" and SpecialRod != "N
 
 NoteAt := NoteTarget()
 TargetIsNote := false
+if (NoteAt < 0)
+	HaliChasing := false
 DllCall("QueryPerformanceCounter", "Int64*", PfF)
 PfFish := Round((PfE - PfD) * 1000.0 / QpcFreq, 1)
 PfNote := Round((PfF - PfE) * 1000.0 / QpcFreq, 1)
@@ -2751,20 +2759,24 @@ else if (NoteAt >= 0)
 	if (NoteW2 > 100)
 		NoteW2 := 100
 	; Halibut: the blue "!" circle marks where the next harpoon lands, and a harpoon landing in
-	;   the bar is a crit (strong fish need them). The bar goes for it only when it can cover the
-	;   circle and keep the fish well inside at the same time: the bar's middle within 30 % of its
-	;   width of the fish (60 % of the way to the edge - further, and the recordings showed fish
-	;   out of the bar and perfects lost) and within 40 % of the circle. It aims at the middle of
-	;   the places that do both. A circle further from the fish than that can't be had without
-	;   risking the fish, so it isn't chased at all - the fish is played as if there were no circle
-	;   (it used to go part of the way: no crit, and the fish nearer the edge for nothing).
+	;   the bar is a crit (strong fish need them). The bar goes for it whenever it can cover the
+	;   circle and keep the fish inside at the same time: the bar's middle within 36 % of its
+	;   width of the fish (72 % of the way to the edge) and within 42 % of the circle - a circle up
+	;   to 78 % of the bar's width from the fish. It aims at the middle of the places that do both.
+	;   A circle further away can't be had without losing the fish, so it isn't chased at all - the
+	;   fish is played as if there were no circle. Once going for a circle it keeps going while it
+	;   still can with a little more room (40 % / 44 %), so a fish moving about at the limit doesn't
+	;   flick it between chasing and not chasing frame by frame. (2.6.6 stopped at 70 %: the
+	;   recordings had circles 214-229 px from the fish with a 296 px bar left alone.)
 	HaliCrit := false
 	HaliPlay := (SpecialRod = "Halibut Harpoon" and FishX >= 0 and RunWidth > 8)
 	if (HaliPlay)
 		{
-		HaliLo := Max(FishX - RunWidth * 0.3, NoteAt - RunWidth * 0.4)
-		HaliHi := Min(FishX + RunWidth * 0.3, NoteAt + RunWidth * 0.4)
+		HaliMf := HaliChasing ? 0.40 : 0.36, HaliMc := HaliChasing ? 0.44 : 0.42
+		HaliLo := Max(FishX - RunWidth * HaliMf, NoteAt - RunWidth * HaliMc)
+		HaliHi := Min(FishX + RunWidth * HaliMf, NoteAt + RunWidth * HaliMc)
 		HaliCrit := (HaliLo <= HaliHi)
+		HaliChasing := HaliCrit
 		if (HaliCrit)
 			FishX := (HaliLo + HaliHi) / 2
 		}
@@ -7482,6 +7494,13 @@ BfDataLoad() {
 		k := BfKey(p[1])
 		if (!q or k = "" or BfFishIdx.HasKey("k" . k))
 			continue
+		; learned by an older version that let misreads through: checked again, and dropped
+		if ((why := BfFishNameOk(Trim(p[1]))) != "")
+			{
+			IniDelete, %DataDir%\FishNames.ini, Learned, % SubStr(A_LoopField, 1, q - 1)
+			BfLog("Dropped a learned fish name: " . Trim(p[1]) . " (" . why . ")")
+			continue
+			}
 		BfFish.Push({n: Trim(p[1]), k: k, r: Trim(p[2]), bg: BfBigrams(k), learned: 1})
 		BfFishIdx["k" . k] := BfFish.MaxIndex()
 		}
@@ -10499,13 +10518,49 @@ else
 	SetTimer, BfCatchRead, % (BfReadTry = 2) ? -450 : -30
 return
 
+; Whether a name read off a pop-up can be a fish the list doesn't have: "" if so, else why not.
+;   Only letters (an apostrophe only in 's, a hyphen between letters), 1 to 4 words.
+;   Not a mutation, nor within a letter or so of a listed fish - a misread that repeats, which
+;   auto-correct should keep fixing ("Aandfish" for Sandfish).
+;   Not a misread mutation in front of a listed fish ("Hady Catfish": Shady + Catfish).
+;   Not a piece of a listed fish's name ("Bass" from "Crown Bass", "Marsh" from "Marsh Gar").
+BfFishNameOk(disp) {
+	global BfFish, BfMuts, BfMutIdx
+	k := BfKey(disp)
+	w := StrSplit(Trim(disp), " ")
+	if (StrLen(k) < 4 or w.MaxIndex() > 4)
+		return "too short or too long"
+	if (!RegExMatch(disp, "^[A-Za-z]+([-][A-Za-z]+|'s)?( [A-Za-z]+([-][A-Za-z]+|'s)?)*$"))
+		return "not just letters"
+	if (BfMutIdx.HasKey("k" . k) or BfBestMatch(BfMuts, disp, d, BfMutIdx))
+		return "a mutation"
+	if (fi := BfBestMatch(BfFish, disp, d))
+		return "close to " . BfFish[fi].n
+	; drop leading words that are (nearly) a mutation: what's left must not be a listed fish
+	j := 1
+	while (j < w.MaxIndex() and BfBestMatch(BfMuts, w[j], d, BfMutIdx))
+		{
+		j++
+		rest := ""
+		Loop, % w.MaxIndex() - j + 1
+			rest .= (rest != "" ? " " : "") . w[j + A_Index - 1]
+		if (fi := BfBestMatch(BfFish, rest, d))
+			return "a mutation in front of " . BfFish[fi].n
+		}
+	for i, e in BfFish
+		if (!e.learned and StrLen(e.k) > StrLen(k) and InStr(e.k, k))
+			return "part of " . e.n
+	return ""
+}
+
 ; Fish names the list doesn't have yet (new event fish), learned from the catch pop-ups.
 ;   A misread is noise: it almost never comes out letter for letter the same twice, least of
 ;   all through both OCR filters (normal and grey). A real name does, catch after catch. Each
 ;   catch adds evidence for the name it read: 1 when both filters read it exactly so, 0.5 when
-;   only one did. At 3 the name is learned - at 5 when it is within auto-correct reach of a
-;   listed fish (Coal Cod next to Coral Cod), which needs more proof - and from then on it is
-;   matched like a listed fish. Kept in Documents\BlueFisch\FishNames.ini.
+;   only one did. At 3 the name is learned, and from then on it is matched like a listed fish.
+;   Kept in Documents\BlueFisch\FishNames.ini. Some misreads do repeat, though (a run in 2.6.5
+;   learned "Hady Catfish" - Shady losing its S every time - "Aandfish", and "Bass" cut from
+;   "Crown Bass"), so a name has to pass BfFishNameOk first.
 BfFishLearnCatch(raws, b) {
 	global BfFish, BfFishIdx, BfMutIdx, BfRarSeen, BfTiers, DataDir
 	if (!IsObject(raws) or !IsObject(b) or !BfFish.MaxIndex())
@@ -10521,13 +10576,9 @@ BfFishLearnCatch(raws, b) {
 		return
 	disp := Format("{:T}", RegExReplace(Trim(best.disp), "\s+", " "))
 	k := BfKey(disp)
-	; letters only (OCR noise brings digits and symbols), 1 to 4 words, not a listed fish or a mutation
-	if (StrLen(k) < 4 or !RegExMatch(disp, "^[A-Za-z][A-Za-z' -]*$") or StrSplit(disp, " ").MaxIndex() > 4)
+	if (BfFishIdx.HasKey("k" . k) or BfFishNameOk(disp) != "")
 		return
-	if (BfFishIdx.HasKey("k" . k) or BfMutIdx.HasKey("k" . k))
-		return
-	near := BfBestMatch(BfFish, disp, d)
-	need := near ? 5 : 3
+	need := 3
 	f := DataDir . "\FishNames.ini"
 	IniRead, v, %f%, Evidence, %k%, %A_Space%
 	p := StrSplit(Trim(v), "|")
@@ -10536,7 +10587,7 @@ BfFishLearnCatch(raws, b) {
 	if (ev < need)
 		{
 		IniWrite, % ev . "|" . nc . "|" . disp, %f%, Evidence, %k%
-		BfLog("Fish name not in the list: " . disp . " - read the same way in " . nc . " catch" . (nc = 1 ? "" : "es") . " (" . ev . " of " . need . " to learn it" . (near ? ", close to " . BfFish[near].n : "") . ")")
+		BfLog("Fish name not in the list: " . disp . " - read the same way in " . nc . " catch" . (nc = 1 ? "" : "es") . " (" . ev . " of " . need . " to learn it)")
 		return
 		}
 	; its rarity from the colour the name is drawn in, when that colour is a known rarity's
@@ -11876,6 +11927,8 @@ if (BfTyping())
 	BfPassKey()
 	return
 	}
+if (!BfKeyFresh())
+	return
 SwitchRequest("Rod")
 return
 SwitchToSpear:
@@ -11884,6 +11937,8 @@ if (BfTyping())
 	BfPassKey()
 	return
 	}
+if (!BfKeyFresh())
+	return
 SwitchRequest("Spear")
 return
 SwitchToHarpoon:
@@ -11892,7 +11947,33 @@ if (BfTyping())
 	BfPassKey()
 	return
 	}
+if (!BfKeyFresh())
+	return
 SwitchRequest("Harpoon")
+return
+
+; A key held down repeats, and only the press should count: start/stop runs in two threads at
+;   once (one is the fishing, the other stops it), so a held F1's repeats started, stopped,
+;   started... fishing, and a held F5 / F6 asked for the switch over and over. Once a key has
+;   been taken, its next ones are ignored until it is let go (BfKeysRelease watches for that).
+BfKeyFresh() {
+	global BfKeysHeld
+	k := RegExReplace(A_ThisHotkey, "^[$~*^!+#<>]+")
+	if (!IsObject(BfKeysHeld))
+		BfKeysHeld := {}
+	if (BfKeysHeld.HasKey(k))
+		return false
+	BfKeysHeld[k] := 1
+	SetTimer, BfKeysRelease, 30
+	return true
+}
+
+BfKeysRelease:
+for BfKrK in BfKeysHeld.Clone()
+	if (!GetKeyState(BfKrK, "P"))
+		BfKeysHeld.Delete(BfKrK)
+if (!BfKeysHeld.Count())
+	SetTimer, BfKeysRelease, Off
 return
 
 ; Start/Stop, Reload, Exit and the switch keys only fire while Roblox is the active window,
@@ -23100,7 +23181,7 @@ RemAimX(wx, bx) {
 }
 
 HalibutBarScan() {
-	global pCaptureBits, CaptureW, CaptureH, FishBarLeft
+	global pCaptureBits, CaptureW, CaptureH, FishBarLeft, BarWCal
 	global HaliBarScanned, HaliBarFound, HaliBarL, HaliBarW, HaliFishX
 	if (HaliBarScanned)
 		return HaliBarFound
@@ -23142,7 +23223,7 @@ HalibutBarScan() {
 	hGap := Round(CaptureW * 0.03)
 	if (hGap < 12)
 		hGap := 12
-	hBestL := -1, hBestLen := 0, hRunS := -1, hLast := -1
+	hBestL := -1, hBestLen := 0, hBestI := 0, hRunS := -1, hLast := -1, hPieces := []
 	x := 0
 	while (x <= CaptureW)
 		{
@@ -23154,14 +23235,38 @@ HalibutBarScan() {
 			}
 		else if (hRunS >= 0 and ((x - hLast) > hGap or x = CaptureW))
 			{
+			hPieces.Push([hRunS, hLast])
 			if ((hLast - hRunS + 1) > hBestLen)
 				{
 				hBestLen := hLast - hRunS + 1
 				hBestL := hRunS
+				hBestI := hPieces.MaxIndex()
 				}
 			hRunS := -1
 			}
 		x++
+		}
+	; something drawn across the bar (the fish line and its pointer, a harpoon, the crit circle)
+	;   can cut it in two, and the longer half was taken for the bar - its middle jumping from
+	;   one half to the other frame by frame (the recordings: width 296 -> 140, middle 885 / 1060
+	;   while the bar stood at 970), and the steering pressing after it. A piece much narrower
+	;   than the bar's width at the start of the fight is joined with the pieces next to it,
+	;   across gaps of up to a third of that width, as long as the whole stays that wide.
+	if (BarWCal > 40 and hBestI and hBestLen < BarWCal * 0.8)
+		{
+		hA := hPieces[hBestI][1], hB := hPieces[hBestI][2], hI := hBestI - 1, hJ := hBestI + 1
+		loop
+			{
+			hGrow := false
+			if (hJ <= hPieces.MaxIndex() and hPieces[hJ][1] - hB - 1 <= BarWCal / 3 and hPieces[hJ][2] - hA + 1 <= BarWCal * 1.15)
+				hB := hPieces[hJ][2], hJ++, hGrow := true
+			if (hI >= 1 and hA - hPieces[hI][2] - 1 <= BarWCal / 3 and hB - hPieces[hI][1] + 1 <= BarWCal * 1.15)
+				hA := hPieces[hI][1], hI--, hGrow := true
+			if (!hGrow)
+				break
+			}
+		if (hB - hA + 1 >= BarWCal * 0.8)
+			hBestL := hA, hBestLen := hB - hA + 1
 		}
 
 	hMaxFW := Round(CaptureW * 0.02)
@@ -28259,6 +28364,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.6.7", ["Halibut Harpoon: the bar is no longer lost in halves. Something drawn across it (the fish line and its pointer) cut it in two and the longer half was taken for the bar, its middle jumping from one half to the other - the panel bar twitching and the steering pressing after it, with the fish slipping. Pieces are now joined back into the whole bar", "Halibut Harpoon: goes for the crit circle whenever the bar can cover it and keep the fish inside (circles up to about 3/4 of the bar's width from the fish - the recordings had circles 214-229 px away with a 296 px bar left alone), and once going for one doesn't flick between going and not going", "Start/stop and the switch keys act once per press: held a moment too long, the key's repeats started, stopped, started... fishing, or asked for the switch over and over", "Fish names learned from pop-ups: a misread that repeats is no longer learned (2.6.5 learned 'Hady Catfish' - Shady losing its S every time - 'Aandfish' and 'Bass'). Not learned: a name a letter or so from a listed fish, a misread mutation in front of a listed fish, a piece of a listed fish's name. Names learned wrongly before are dropped when BlueFisch starts"]])
 VersionNotes.Push(["BlueFisch 2.6.6", ["Halibut Harpoon: the bar goes for the blue '!' circle (where the next harpoon lands - a crit when it lands in the bar) only when it can cover the circle and keep the fish well inside at the same time, and then aims between the two. A circle too far from the fish isn't chased at all: before, the bar went part of the way, which got no crit and only put the fish nearer the edge", "Rod colours from pictures: only a fight that went wrong (over in a moment, or the bar mostly off the fish) counts towards sending a picture when the bar is lost - well-played Halibut fights were using up the picture"]])
 VersionNotes.Push(["BlueFisch 2.6.5", ["Learns fish names the list doesn't have yet (new event fish) from the catch pop-ups. A misread is noise and almost never repeats letter for letter, least of all through both of the reader's filters; a real name does, catch after catch. When a name has been read the same way in about 3 catches (5 when it is one letter or so from a listed fish, like Coal Cod and Coral Cod), it is learned: a toast says so, and from then on it is logged by name and misreads of it are corrected to it", "The name is taken from where its colour starts on the pop-up, so a mutation in front of it is never made part of it (Shady Coal Cod was read as mutation Coral + fish Cod)", "Learned names are kept in Documents\BlueFisch\FishNames.ini and listed in F12 reports, so they can be added to the fish list for everyone"]])
 VersionNotes.Push(["BlueFisch 2.6.4", ["Fischmas 3 fish added to the fish list (23 so far: the 19 the guides have named, and Reindory, Iceball, Wreath Wahoo and Oarfishnament read off real catch pop-ups). They were logged as ""name not readable"" or as the wrong fish (Coal Cod as Coral Cod, Reindory as John Dory, St. Nautilus as Nautilus); the rest of the 47 will be added as they are named", "The download zip has BlueFisch.exe and the data files in it again (2.6.3's zip held only the script; updating through BlueFisch was not affected)"]])
