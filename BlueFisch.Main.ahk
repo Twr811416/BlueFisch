@@ -11424,8 +11424,8 @@ BfTelSend("beat")
 return
 
 BfTelCheck:
-; the sheet answers ok, "slow down" (more than 10 items from one install in 10 minutes - lost
-;   fights and slips during a busy run reach that), "error" or "rejected". Only "ok" is sent:
+; the sheet answers ok, "slow down" (more items from one install in 10 minutes than it takes -
+;   lost fights and slips during a busy run can reach that), "error" or "rejected". Only "ok" is sent:
 ;   a "slow down" or "error" is kept and tried again once the 10 minutes are up (an F12 report
 ;   lost that way used to vanish without a word); "rejected" would be turned down again.
 BfTelOk := -1, BfTelAns := ""
@@ -25202,6 +25202,9 @@ ApplyScroll() {
 				GuiControl, 1:Show, %SbTrack%
 				GuiControl, 1:Show, %SbThumb%
 				}
+			; the thumb stays in front of the track (which clips itself around it) and is redrawn
+			DllCall("SetWindowPos", "Ptr", SbThumb, "Ptr", 0, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x13)
+			DllCall("InvalidateRect", "Ptr", SbThumb, "Ptr", 0, "Int", true)
 			}
 		}
 
@@ -25668,13 +25671,18 @@ DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", GuiHwnd, "Int", 20, "Int*", darkA
 DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", GuiHwnd, "Int", 19, "Int*", darkAttr, "Int", 4)
 
 SbX := WINW - 15
-Gui, Add, Text, x%SbX% y158 w9 h200 HwndSbTrack
+; +0x4000000 (WS_CLIPSIBLINGS): the track leaves the thumb lying over it alone when it paints -
+;   without it the track was painted last and covered the thumb (a scrollbar with no thumb)
+Gui, Add, Text, x%SbX% y158 w9 h200 +0x4000000 HwndSbTrack
 SpecialBrushes[SbTrack] := {brush: hBrushSbTrack, text: 0xFFFFFF}
 Gui, Add, Text, x%SbX% y158 w9 h60 HwndSbThumb
 SpecialBrushes[SbThumb] := {brush: hBrushSbThumb, text: 0xFFFFFF}
 DllCall("SetWindowPos", "Ptr", SbThumb, "Ptr", 0, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x13)
 GuiControl, 1:Hide, %SbTrack%
 GuiControl, 1:Hide, %SbThumb%
+; the page was laid out before the scrollbar existed: show it now if the page is longer than the
+;   window (the General page is twice its height - without this the bar only came after a scroll)
+ApplyScroll()
 
 Gui, Show, w%WINW% h%WINH%, BlueFisch
 ; update check disabled in BlueFisch - it would download the original DeepFish over this fork
@@ -28439,6 +28447,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.7.4", ["The settings window's scrollbar shows: pages longer than the window (General is twice its height) had one, but its thumb was never drawn - the track painted over it - and it only appeared after a first scroll, so nothing said there was more below"]])
 VersionNotes.Push(["BlueFisch 2.7.3", ["Reports and recordings the sheet asks to wait for (more than 10 from one PC in 10 minutes - lost fights and slips during a busy run reach that) are kept and sent later instead of being dropped without a word; an F12 report that has to wait says so", "Fixed from a check of the whole app - names AutoHotkey treats as one because it ignores capitals: Perfect cast never matched the green you set for it (only its built-in green test worked); the Pinions back-up scanner read the fish and note colours wrong; the Perfect cast chart drew its labels without colours; Dreambreaker's inversion check weighed the bar hitting a wall far less than designed"]])
 VersionNotes.Push(["BlueFisch 2.7.2", ["Fabulous Rod: the fish is no longer lost to its own bar. The bar has pink bands either side of its middle that were read as the fish line, so the 'fish' rode along inside the bar and the bar chased itself away from the real fish (your recording: the fish read about 96 px right of the bar's middle while it was really at 667). The fish line is now found by its two thin dark purple edges, which the bands don't have - tested on both your screenshots, including with the bar gone dark"]])
 VersionNotes.Push(["BlueFisch 2.7.1", ["Fabulous Rod: keeps hold of its bar when a slash suddenly widens it. Its width was measured against the start of the fight, so the wider bar was turned down as a misread and squeezed back to the old width - the bar lost until it shrank again. The width is now followed as it changes", "Fabulous Rod: a white slash over the bar no longer makes it seem to slide left and right - the border is looked for on more rows, and while a slash hides it the bar stays where its border last was"]])

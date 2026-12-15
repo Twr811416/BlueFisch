@@ -15,7 +15,7 @@
  */
 
 const MAX_BYTES = 40000;          // a normal report is 1-3 KB, with 120 fight lines about 25 KB
-const MAX_PER_10_MIN = 10;        // per install ID
+const MAX_PER_10_MIN = 30;        // per install ID (a busy run sends a slip recording most fights)
 const TUNE_MIN_PLAYERS = 3;       // community tuning only from this many different players
 const TUNE_MIN_FIGHTS = 30;       //   and this many fights
 const TUNE_DAYS = 30;             // fights older than this no longer count
