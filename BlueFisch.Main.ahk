@@ -2426,7 +2426,7 @@ NoFishAt := 0
 BlindAcc := 0
 BarWOutFirst := 0
 BarWCal := WhiteBarSize
-FabLastX := -1, FabHold := 0, FabW := 0, FabBorderT := 0
+FabLastX := -1, FabHold := 0, FabW := 0, FabBorderT := 0, FabFishT := 0
 BarWRing := []
 BarWMed := 0
 BarWOutN := 0
@@ -2749,6 +2749,18 @@ if (FoundBar and RunWidth > 0)
 
 DllCall("QueryPerformanceCounter", "Int64*", PfD)
 FishX := GetFishPos()
+; Fabulous Rod: its bar has pink bands about a quarter of its width either side of its middle,
+;   and they were taken for the fish line - the "fish" then rode along inside the bar (always
+;   about 96 px right of its middle in the recording) and the bar chased itself away from the
+;   real fish. The fish line has two thin dark purple edges 7 px apart, which the bands don't:
+;   found that way it is used; for a moment after it was last seen, that place is kept.
+if (InStr(BfRodName, "Fabulous"))
+	{
+	if (FabFishScan(FabFx))
+		FishX := FabFx, FabFishLast := FabFx, FabFishT := A_TickCount
+	else if (FabFishT and A_TickCount - FabFishT < 300)
+		FishX := FabFishLast
+	}
 DllCall("QueryPerformanceCounter", "Int64*", PfE)
 
 if (SpecialRod != "Tranquility" and SpecialRod != "Lullaby" and SpecialRod != "Noiseform")
@@ -23121,6 +23133,63 @@ RemAimX(wx, bx) {
 	return rAim
 }
 
+; Fabulous Rod: the fish line - two dark purple edges (about #5E2F51-#895378, 1-3 px each) 5-10 px
+;   apart with brighter pink between, on at least two of five rows across the track, at the same
+;   place. Darker than its edges is the bar's border, greener its dark fill; the bar's pink bands
+;   have no edges at all.
+FabFishScan(ByRef fx) {
+	global pCaptureBits, CaptureW, CaptureH, FishBarLeft
+	fx := -1
+	if (!pCaptureBits or CaptureW < 40 or CaptureH < 6)
+		return false
+	votes := {}, sums := {}
+	for i, fr in [0.2, 0.35, 0.5, 0.65, 0.8]
+		{
+		p := pCaptureBits + (Floor(CaptureH * fr) * CaptureW * 4)
+		edges := [], es := -1
+		x := 0
+		while (x <= CaptureW)
+			{
+			e := false
+			if (x < CaptureW)
+				{
+				px := NumGet(p + 0, x * 4, "UInt"), b := px & 0xFF, g := (px >> 8) & 0xFF, r := (px >> 16) & 0xFF
+				e := (r >= 0x58 and r <= 0x95 and g >= 0x26 and g <= 0x55 and b >= 0x40 and b <= 0x80 and r - g >= 0x18 and b > g)
+				}
+			if (e and es < 0)
+				es := x
+			else if (!e and es >= 0)
+				{
+				if (x - es <= 3)
+					edges.Push((es + x - 1) / 2)
+				es := -1
+				}
+			x++
+			}
+		for j, a in edges
+			if (j < edges.MaxIndex())
+				{
+				d := edges[j + 1] - a
+				if (d >= 5 and d <= 10)
+					{
+					m := Round((a + edges[j + 1]) / 2)
+					px := NumGet(p + 0, m * 4, "UInt")
+					if (((px >> 16) & 0xFF) >= 0xA0)
+						{
+						k := m // 4
+						votes[k] := (votes.HasKey(k) ? votes[k] : 0) + 1
+						sums[k] := (sums.HasKey(k) ? sums[k] : 0) + m
+						}
+					}
+				}
+		}
+	best := 0
+	for k, v in votes
+		if (v >= 2 and v > best)
+			best := v, fx := FishBarLeft + Round(sums[k] / v)
+	return (fx >= 0)
+}
+
 ; Fabulous Rod: the two dark purple border lines of its bar (see BarMinigame2). Columns where at
 ;   least two of five rows across the track are that colour (a white slash covers some), in runs 2-10 px wide; the pair
 ;   whose outer edges are lo-hi apart, nearest cal (the width last seen). Single dark pixels (the track's end arrows) and the fish line (a lighter purple,
@@ -28355,6 +28424,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.7.2", ["Fabulous Rod: the fish is no longer lost to its own bar. The bar has pink bands either side of its middle that were read as the fish line, so the 'fish' rode along inside the bar and the bar chased itself away from the real fish (your recording: the fish read about 96 px right of the bar's middle while it was really at 667). The fish line is now found by its two thin dark purple edges, which the bands don't have - tested on both your screenshots, including with the bar gone dark"]])
 VersionNotes.Push(["BlueFisch 2.7.1", ["Fabulous Rod: keeps hold of its bar when a slash suddenly widens it. Its width was measured against the start of the fight, so the wider bar was turned down as a misread and squeezed back to the old width - the bar lost until it shrank again. The width is now followed as it changes", "Fabulous Rod: a white slash over the bar no longer makes it seem to slide left and right - the border is looked for on more rows, and while a slash hides it the bar stays where its border last was"]])
 VersionNotes.Push(["BlueFisch 2.7.0", ["Fabulous Rod: its bar is found by its dark purple border, which the glow and the pale pink track don't have - also when its colours aren't found at all (it was lost outright, 'bar not seen', and swept blind). When the border can't be seen either, 2.6.9's width fix places it"]])
 VersionNotes.Push(["BlueFisch 2.6.9", ["Fabulous Rod: no more jittering. While the mouse is held the game draws a glow beside its bar, and BlueFisch counted it as bar, so every press seemed to move the bar and it let go, then pressed again, over and over. Its fish line also cut the bar in half at times. The bar is now kept at its width from the start of the fight and placed by the edge that is really its own (in the two recorded fights: big jumps from 20 to 3 and from 12 to 4)"]])
