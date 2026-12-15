@@ -540,9 +540,7 @@ SetTimer, BfUpdFirst, -60000
 BfLog("BlueFisch started" . (A_Args.Length() ? " (" . A_Args[1] . ")" : ""))
 if (A_Args[1] = "/resume")
 	SetTimer, BfAutoResume, -5000
-; graphics left low by an earlier session go back once Roblox is in front (not when resuming)
-if (A_Args[1] != "/resume")
-	SetTimer, BfGfxRestoreLater, 1000
+BfGfxForget()
 IniRead, WizDone, %SettingsFile%, Meta, WizardDone, 0
 if (ReadThisAccepted and WizDone != 1 and A_Args[1] != "/resume")
 	SetTimer, WizOpen, -1500
@@ -1515,8 +1513,6 @@ if (GuiHwnd and WinActive("ahk_id " . GuiHwnd))
 	return
 if (MacroRunning)
 	gosub, ToggleMacro
-; graphics go back while Roblox is still in front, before this window takes focus
-BfGfxRestore()
 gosub, ShowGuiFromTray
 WinActivate, ahk_id %GuiHwnd%
 return
@@ -1966,7 +1962,6 @@ Tip(9, "F10 Count: 0/20")
 f10counter := 0
 if (AutoLowerGraphics == true and FishingMethod = "Rod")
 	{
-	BfGfxRemember()
 	send {shift}
 	Tip(8, "Action: Press Shift")
 	sleep %AutoGraphicsDelay%
@@ -6656,126 +6651,21 @@ BfRuntimeRunning(on) {
 
 BfOnExit(reason, code) {
 	global DataDir
-	if (reason != "Reload")
-		BfGfxRestore(true)
 	BfLog("BlueFisch closing (" . reason . ")")
 	gosub, BfLogFlush
 	IniWrite, % (reason = "Reload" ? "reload" : 1), %DataDir%\Runtime.ini, Run, Clean
 }
 
-; Auto-lower graphics. Before lowering, Roblox's own settings file (on disk, not the game) says
-;   how high the graphics were; after fishing, F10 is pressed that many steps back up (Roblox has
-;   21 steps, its menu shows them as 10 bars). The step count is kept in Runtime.ini, so a crash or
-;   a restart still puts it back.
-;   Returns the F10 steps above the minimum (0-20), or -1 when it cannot be told (Automatic, no file).
-BfGfxSteps(ByRef what) {
-	EnvGet, la, LOCALAPPDATA
-	f := "", ft := 0
-	Loop, Files, %la%\Roblox\GlobalBasicSettings_*.xml
-		if (!InStr(A_LoopFileName, "Studio") and A_LoopFileTimeModified > ft)
-			ft := A_LoopFileTimeModified, f := A_LoopFileFullPath
-	what := "no Roblox settings file"
-	if (f = "")
-		return -1
-	FileRead, x, %f%
-	if (RegExMatch(x, "name=""SavedQualityLevel"">\s*(\d+)\s*<", m) and m1 >= 1 and m1 <= 10)
-		{
-		what := "level " . m1 . " of 10"
-		return Round((m1 - 1) * 20 / 9)
-		}
-	; Automatic (0): the step Roblox was actually running at, if the file has it
-	if (RegExMatch(x, "name=""GraphicsQualityLevel"">\s*(\d+)\s*<", g) and g1 >= 1 and g1 <= 21)
-		{
-		what := "Automatic, running at step " . g1 . " of 21"
-		return g1 - 1
-		}
-	what := "Automatic"
-	return -1
-}
-
-BfGfxRemember() {
+; Auto-lower graphics lowers them at the start and leaves them low: putting them back at the stop
+;   (F10 pressed up to 20 times) held up F1 and the stop, and went wrong for many players. A
+;   put-back still pending from an older version is dropped, without a key pressed.
+BfGfxForget() {
 	global DataDir
-	f := DataDir . "\Runtime.ini"
-	IniRead, low, %f%, Graphics, Lowered, 0
-	; already lowered and not put back yet (reload, crash): keep the count from before
+	IniRead, low, %DataDir%\Runtime.ini, Graphics, Lowered, 0
 	if (low = 1)
-		return
-	st := BfGfxSteps(what)
-	IniRead, last, %f%, Graphics, LastSteps, -1
-	; the file can still hold the lowered setting from last time (Roblox writes it when it likes):
-	;   then the last good count is the better guess
-	if (st = 0 and last > 0)
-		st := last, what .= ", using the last good level"
-	if (st > 0)
-		IniWrite, %st%, %f%, Graphics, LastSteps
-	IniWrite, %st%, %f%, Graphics, Steps
-	IniWrite, 1, %f%, Graphics, Lowered
-	BfLog("Graphics: before lowering " . what . " -> " . (st >= 0 ? st . " steps to put back" : "cannot put back"))
+		BfLog("Graphics: an older BlueFisch was going to put them back - left as they are now")
+	IniDelete, %DataDir%\Runtime.ini, Graphics
 }
-
-BfGfxRestore(now := false) {
-	global DataDir, RobloxHwnd, AutoGraphicsDelay, MacroRunning
-	f := DataDir . "\Runtime.ini"
-	IniRead, low, %f%, Graphics, Lowered, 0
-	if (low != 1 or MacroRunning)
-		return
-	IniRead, st, %f%, Graphics, Steps, -1
-	if st is not integer
-		st := -1
-	; lowered by an older version, which kept the 1-10 level instead
-	IniRead, old, %f%, Graphics, Original, -1
-	if (st < 0 and old >= 1 and old <= 10)
-		{
-		st := Round((old - 1) * 20 / 9)
-		IniWrite, %st%, %f%, Graphics, Steps
-		}
-	if (old != -1)
-		IniDelete, %f%, Graphics, Original
-	if (st < 0)
-		{
-		IniWrite, 0, %f%, Graphics, Lowered
-		BfToast("Graphics left low - your Roblox level could not be read (Automatic?). Set it back in Roblox's settings.", "warn", 9000)
-		return
-		}
-	if (!RobloxHwnd or !WinActive("ahk_id " . RobloxHwnd))
-		{
-		; keys only reach Roblox while it is in front: do it when you click back in
-		if (!now)
-			SetTimer, BfGfxRestoreLater, 500
-		return
-		}
-	SetTimer, BfGfxRestoreLater, Off
-	; with Shift held, F10 lowers instead
-	if (GetKeyState("Shift"))
-		Send, {Shift up}
-	Sleep, 60
-	d := (AutoGraphicsDelay > 50) ? AutoGraphicsDelay : 50
-	Loop, %st%
-		{
-		; held for a moment, so Roblox sees every press even on a slow frame
-		Send, {F10 down}
-		Sleep, 30
-		Send, {F10 up}
-		Sleep, %d%
-		}
-	IniWrite, 0, %f%, Graphics, Lowered
-	BfLog("Graphics put back (" . st . " x F10)")
-	if (!now and st > 0)
-		BfToast("Graphics put back", "ok", 3000)
-}
-
-BfGfxRestoreLater:
-IniRead, BfGfxLow, %DataDir%\Runtime.ini, Graphics, Lowered, 0
-if (MacroRunning or BfGfxLow != 1)
-	{
-	SetTimer, BfGfxRestoreLater, Off
-	return
-	}
-if (!RobloxHwnd)
-	gosub, ResolveRoblox
-if (RobloxHwnd and WinActive("ahk_id " . RobloxHwnd))
-	BfGfxRestore()
-return
 
 ; started by the launcher after a crash: carry on fishing if it was fishing before
 BfAutoResume:
@@ -12436,8 +12326,6 @@ BfPhysSave()
 BfRecEnd("stopped")
 BfRodUnapply()
 BfRuntimeRunning(false)
-if (!MacroRunning)
-	BfGfxRestore()
 if (HiResOn)
 	{
 	DllCall("winmm\timeEndPeriod", "UInt", 1)
@@ -25796,7 +25684,7 @@ Gui, Add, Text, x%DX% y292 w%DW% h16 Center HwndhL, delay ms
 GeneralCtrls.Push(hL)
 
 Y := 314
-GeneralBoolDefs := [ ["Auto-lower graphics (put back when you stop)","AutoLowerGraphics","AutoGraphicsDelay"]
+GeneralBoolDefs := [ ["Auto-lower graphics","AutoLowerGraphics","AutoGraphicsDelay"]
                    , ["Auto-zoom camera","AutoZoomInCamera","AutoZoomDelay"]
                    , ["Auto-enable camera mode","AutoEnableCameraMode","AutoCameraDelay"]
                    , ["Auto-look down","AutoLookDownCamera","AutoLookDelay"]
@@ -25813,7 +25701,7 @@ for i, d in GeneralBoolDefs
 	Gui, Add, CheckBox, x%CX% y%Y% w300 h20 c%ColorText% v%var% %chk% gQueueAutoSave HwndhC, %lbl%
 	GeneralCtrls.Push(hC)
 	if (var = "AutoLowerGraphics")
-		IconTips[hC] := "Lowers Roblox's graphics when rod fishing starts.`nYour level is read from Roblox's settings file first`nand put back when you stop (F1, F3, a stop limit or`nquitting). If Roblox was on Automatic, set it back`nin Roblox's settings yourself."
+		IconTips[hC] := "Lowers Roblox's graphics when rod fishing starts.`nThey are left low when you stop - set them back in`nRoblox's settings when you're done."
 	Gui, Add, Edit, x%DX% y%Y% w%DW% h20 v%dvar% gQueueAutoSave HwndhD +Number, % %dvar%
 	GeneralCtrls.Push(hD)
 	ThemedCtrls.Push(hD)
@@ -28364,6 +28252,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.6.8", ["Auto-lower graphics still lowers them when fishing starts, but no longer puts them back when you stop: pressing F10 up to 20 times held up F1 and the stop. Set them back in Roblox's settings when you're done"]])
 VersionNotes.Push(["BlueFisch 2.6.7", ["Halibut Harpoon: the bar is no longer lost in halves. Something drawn across it (the fish line and its pointer) cut it in two and the longer half was taken for the bar, its middle jumping from one half to the other - the panel bar twitching and the steering pressing after it, with the fish slipping. Pieces are now joined back into the whole bar", "Halibut Harpoon: goes for the crit circle whenever the bar can cover it and keep the fish inside (circles up to about 3/4 of the bar's width from the fish - the recordings had circles 214-229 px away with a 296 px bar left alone), and once going for one doesn't flick between going and not going", "Start/stop and the switch keys act once per press: held a moment too long, the key's repeats started, stopped, started... fishing, or asked for the switch over and over", "Fish names learned from pop-ups: a misread that repeats is no longer learned (2.6.5 learned 'Hady Catfish' - Shady losing its S every time - 'Aandfish' and 'Bass'). Not learned: a name a letter or so from a listed fish, a misread mutation in front of a listed fish, a piece of a listed fish's name. Names learned wrongly before are dropped when BlueFisch starts"]])
 VersionNotes.Push(["BlueFisch 2.6.6", ["Halibut Harpoon: the bar goes for the blue '!' circle (where the next harpoon lands - a crit when it lands in the bar) only when it can cover the circle and keep the fish well inside at the same time, and then aims between the two. A circle too far from the fish isn't chased at all: before, the bar went part of the way, which got no crit and only put the fish nearer the edge", "Rod colours from pictures: only a fight that went wrong (over in a moment, or the bar mostly off the fish) counts towards sending a picture when the bar is lost - well-played Halibut fights were using up the picture"]])
 VersionNotes.Push(["BlueFisch 2.6.5", ["Learns fish names the list doesn't have yet (new event fish) from the catch pop-ups. A misread is noise and almost never repeats letter for letter, least of all through both of the reader's filters; a real name does, catch after catch. When a name has been read the same way in about 3 catches (5 when it is one letter or so from a listed fish, like Coal Cod and Coral Cod), it is learned: a toast says so, and from then on it is logged by name and misreads of it are corrected to it", "The name is taken from where its colour starts on the pop-up, so a mutation in front of it is never made part of it (Shady Coal Cod was read as mutation Coral + fish Cod)", "Learned names are kept in Documents\BlueFisch\FishNames.ini and listed in F12 reports, so they can be added to the fish list for everyone"]])
