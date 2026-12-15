@@ -2570,6 +2570,11 @@ if (FoundBar and (SpecialRod = "None" or SpecialRod = "Splitbranch Twig") and Ba
 	{
 	FoundBar := false
 	}
+; Fabulous Rod: its bar's dark purple border finds it when its pale colours don't (found or not -
+;   2.6.8 lost it outright, "bar not seen", and swept blind). See FabBorderScan.
+FabBorderOk := false
+if (BarWCal > 40 and InStr(BfRodName, "Fabulous") and FabBorderScan(BarWCal, FabBL, FabBW))
+	FoundBar := true, RunLeft := FabBL, RunWidth := FabBW, FabBorderOk := true
 LineSeen := FishLineVisible()
 if (FoundBar or LineSeen)
 	MgRealSeenT := A_TickCount
@@ -2652,9 +2657,13 @@ NoiseFoundStreak := NoiseFoundStreak + 1
 ;   read is still the bar's: the one that puts the bar nearest where it just was is taken. A
 ;   reading that still jumps more than 40 px keeps the last place (5 frames at most). In the
 ;   two recordings: jumps over 15 px from 20 to 3 and from 12 to 4.
+; Its bar has a dark purple border (about 4 px, near #3A2034) that the glow and the light pink
+;   track don't: when both sides of it are found a bar's width apart, they are the bar's edges.
 if (FoundBar and RunWidth > 0 and BarWCal > 40 and InStr(BfRodName, "Fabulous"))
 	{
-	if (RunWidth > BarWCal * 1.06 or RunWidth < BarWCal * 0.85)
+	if (FabBorderOk)
+		FabHold := 0
+	else if (RunWidth > BarWCal * 1.06 or RunWidth < BarWCal * 0.85)
 		{
 		FabA := RunLeft + BarWCal / 2
 		FabB := RunLeft + RunWidth - BarWCal / 2
@@ -23098,6 +23107,57 @@ RemAimX(wx, bx) {
 	return rAim
 }
 
+; Fabulous Rod: the two dark purple border lines of its bar (see BarMinigame2). Columns where at
+;   least two of three rows across the track are that colour, in runs 2-10 px wide; the pair
+;   whose outer edges are 80-150 % of the bar's width at the start of the fight apart (its third
+;   slash widens it for a few seconds), nearest that width. Single dark pixels (the track's end arrows) and the fish line (a lighter purple,
+;   about #734A66) don't count.
+FabBorderScan(cal, ByRef left, ByRef width) {
+	global pCaptureBits, CaptureW, CaptureH, FishBarLeft
+	if (!pCaptureBits or CaptureW < 40 or CaptureH < 6 or cal < 40)
+		return false
+	VarSetCapacity(hits, CaptureW, 0)
+	for i, fr in [0.3, 0.5, 0.7]
+		{
+		p := pCaptureBits + (Floor(CaptureH * fr) * CaptureW * 4)
+		x := 0
+		while (x < CaptureW)
+			{
+			px := NumGet(p + 0, x * 4, "UInt"), b := px & 0xFF, g := (px >> 8) & 0xFF, r := (px >> 16) & 0xFF
+			if (r < 0x60 and g < 0x38 and b < 0x48 and b >= g)
+				NumPut(NumGet(hits, x, "UChar") + 1, hits, x, "UChar")
+			x++
+			}
+		}
+	runs := [], rs := -1
+	x := 0
+	while (x <= CaptureW)
+		{
+		if (x < CaptureW and NumGet(hits, x, "UChar") >= 2)
+			{
+			if (rs < 0)
+				rs := x
+			}
+		else if (rs >= 0)
+			{
+			if (x - rs >= 2 and x - rs <= 10)
+				runs.Push([rs, x - 1])
+			rs := -1
+			}
+		x++
+		}
+	best := 99999, left := -1, width := 0
+	for i, a in runs
+		for j, b in runs
+			if (j > i)
+				{
+				w := b[2] - a[1] + 1
+				if (w >= cal * 0.8 and w <= cal * 1.5 and Abs(w - cal) < best)
+					best := Abs(w - cal), left := FishBarLeft + a[1], width := w
+				}
+	return (left >= 0)
+}
+
 HalibutBarScan() {
 	global pCaptureBits, CaptureW, CaptureH, FishBarLeft, BarWCal
 	global HaliBarScanned, HaliBarFound, HaliBarL, HaliBarW, HaliFishX
@@ -28282,6 +28342,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.7.0", ["Fabulous Rod: its bar is found by its dark purple border, which the glow and the pale pink track don't have - also when its colours aren't found at all (it was lost outright, 'bar not seen', and swept blind). When the border can't be seen either, 2.6.9's width fix places it"]])
 VersionNotes.Push(["BlueFisch 2.6.9", ["Fabulous Rod: no more jittering. While the mouse is held the game draws a glow beside its bar, and BlueFisch counted it as bar, so every press seemed to move the bar and it let go, then pressed again, over and over. Its fish line also cut the bar in half at times. The bar is now kept at its width from the start of the fight and placed by the edge that is really its own (in the two recorded fights: big jumps from 20 to 3 and from 12 to 4)"]])
 VersionNotes.Push(["BlueFisch 2.6.8", ["Auto-lower graphics still lowers them when fishing starts, but no longer puts them back when you stop: pressing F10 up to 20 times held up F1 and the stop. Set them back in Roblox's settings when you're done"]])
 VersionNotes.Push(["BlueFisch 2.6.7", ["Halibut Harpoon: the bar is no longer lost in halves. Something drawn across it (the fish line and its pointer) cut it in two and the longer half was taken for the bar, its middle jumping from one half to the other - the panel bar twitching and the steering pressing after it, with the fish slipping. Pieces are now joined back into the whole bar", "Halibut Harpoon: goes for the crit circle whenever the bar can cover it and keep the fish inside (circles up to about 3/4 of the bar's width from the fish - the recordings had circles 214-229 px away with a 296 px bar left alone), and once going for one doesn't flick between going and not going", "Start/stop and the switch keys act once per press: held a moment too long, the key's repeats started, stopped, started... fishing, or asked for the switch over and over", "Fish names learned from pop-ups: a misread that repeats is no longer learned (2.6.5 learned 'Hady Catfish' - Shady losing its S every time - 'Aandfish' and 'Bass'). Not learned: a name a letter or so from a listed fish, a misread mutation in front of a listed fish, a piece of a listed fish's name. Names learned wrongly before are dropped when BlueFisch starts"]])
