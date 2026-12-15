@@ -2426,7 +2426,7 @@ NoFishAt := 0
 BlindAcc := 0
 BarWOutFirst := 0
 BarWCal := WhiteBarSize
-FabLastX := -1, FabHold := 0
+FabLastX := -1, FabHold := 0, FabW := 0, FabBorderT := 0
 BarWRing := []
 BarWMed := 0
 BarWOutN := 0
@@ -2572,9 +2572,23 @@ if (FoundBar and (SpecialRod = "None" or SpecialRod = "Splitbranch Twig") and Ba
 	}
 ; Fabulous Rod: its bar's dark purple border finds it when its pale colours don't (found or not -
 ;   2.6.8 lost it outright, "bar not seen", and swept blind). See FabBorderScan.
+;   Its width is followed as it goes: every third slash widens the bar suddenly for a few
+;   seconds, and measured against its width at the start of the fight the wider bar was turned
+;   down as a misread - so the border pair is looked for near the width last seen (75-150 % of
+;   it, and 80-200 % of the start width), and the fallback below uses that width too.
 FabBorderOk := false
-if (BarWCal > 40 and InStr(BfRodName, "Fabulous") and FabBorderScan(BarWCal, FabBL, FabBW))
-	FoundBar := true, RunLeft := FabBL, RunWidth := FabBW, FabBorderOk := true
+if (BarWCal > 40 and InStr(BfRodName, "Fabulous"))
+	{
+	if (FabW < 40)
+		FabW := BarWCal
+	if (FabBorderScan(FabW, Max(FabW * 0.75, BarWCal * 0.8), Min(FabW * 1.5, BarWCal * 2), FabBL, FabBW))
+		FoundBar := true, RunLeft := FabBL, RunWidth := FabBW, FabBorderOk := true, FabW := FabBW, FabBorderT := A_TickCount
+	; a white slash drawn over the bar hides its border for a moment, and its colours read as
+	;   bar too (the bar seemed to slide left and right): for a quarter of a second the bar stays
+	;   where its border last was
+	else if (FabLastX >= 0 and FabBorderT and A_TickCount - FabBorderT < 250)
+		FoundBar := true, RunLeft := FabLastX - FabW / 2, RunWidth := FabW, FabBorderOk := true
+	}
 LineSeen := FishLineVisible()
 if (FoundBar or LineSeen)
 	MgRealSeenT := A_TickCount
@@ -2663,18 +2677,18 @@ if (FoundBar and RunWidth > 0 and BarWCal > 40 and InStr(BfRodName, "Fabulous"))
 	{
 	if (FabBorderOk)
 		FabHold := 0
-	else if (RunWidth > BarWCal * 1.06 or RunWidth < BarWCal * 0.85)
+	else if (RunWidth > FabW * 1.06 or RunWidth < FabW * 0.85)
 		{
-		FabA := RunLeft + BarWCal / 2
-		FabB := RunLeft + RunWidth - BarWCal / 2
+		FabA := RunLeft + FabW / 2
+		FabB := RunLeft + RunWidth - FabW / 2
 		FabRef := (FabLastX >= 0) ? FabLastX : RunLeft + RunWidth / 2
 		FabX := (Abs(FabA - FabRef) <= Abs(FabB - FabRef)) ? FabA : FabB
 		if (FabLastX >= 0 and Abs(FabX - FabLastX) > 40 and FabHold < 5)
 			FabX := FabLastX, FabHold := FabHold + 1
 		else
 			FabHold := 0
-		RunLeft := FabX - BarWCal / 2
-		RunWidth := BarWCal
+		RunLeft := FabX - FabW / 2
+		RunWidth := FabW
 		}
 	else
 		FabHold := 0
@@ -23108,16 +23122,15 @@ RemAimX(wx, bx) {
 }
 
 ; Fabulous Rod: the two dark purple border lines of its bar (see BarMinigame2). Columns where at
-;   least two of three rows across the track are that colour, in runs 2-10 px wide; the pair
-;   whose outer edges are 80-150 % of the bar's width at the start of the fight apart (its third
-;   slash widens it for a few seconds), nearest that width. Single dark pixels (the track's end arrows) and the fish line (a lighter purple,
+;   least two of five rows across the track are that colour (a white slash covers some), in runs 2-10 px wide; the pair
+;   whose outer edges are lo-hi apart, nearest cal (the width last seen). Single dark pixels (the track's end arrows) and the fish line (a lighter purple,
 ;   about #734A66) don't count.
-FabBorderScan(cal, ByRef left, ByRef width) {
+FabBorderScan(cal, lo, hi, ByRef left, ByRef width) {
 	global pCaptureBits, CaptureW, CaptureH, FishBarLeft
 	if (!pCaptureBits or CaptureW < 40 or CaptureH < 6 or cal < 40)
 		return false
 	VarSetCapacity(hits, CaptureW, 0)
-	for i, fr in [0.3, 0.5, 0.7]
+	for i, fr in [0.2, 0.35, 0.5, 0.65, 0.8]
 		{
 		p := pCaptureBits + (Floor(CaptureH * fr) * CaptureW * 4)
 		x := 0
@@ -23152,7 +23165,7 @@ FabBorderScan(cal, ByRef left, ByRef width) {
 			if (j > i)
 				{
 				w := b[2] - a[1] + 1
-				if (w >= cal * 0.8 and w <= cal * 1.5 and Abs(w - cal) < best)
+				if (w >= lo and w <= hi and Abs(w - cal) < best)
 					best := Abs(w - cal), left := FishBarLeft + a[1], width := w
 				}
 	return (left >= 0)
@@ -28342,6 +28355,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.7.1", ["Fabulous Rod: keeps hold of its bar when a slash suddenly widens it. Its width was measured against the start of the fight, so the wider bar was turned down as a misread and squeezed back to the old width - the bar lost until it shrank again. The width is now followed as it changes", "Fabulous Rod: a white slash over the bar no longer makes it seem to slide left and right - the border is looked for on more rows, and while a slash hides it the bar stays where its border last was"]])
 VersionNotes.Push(["BlueFisch 2.7.0", ["Fabulous Rod: its bar is found by its dark purple border, which the glow and the pale pink track don't have - also when its colours aren't found at all (it was lost outright, 'bar not seen', and swept blind). When the border can't be seen either, 2.6.9's width fix places it"]])
 VersionNotes.Push(["BlueFisch 2.6.9", ["Fabulous Rod: no more jittering. While the mouse is held the game draws a glow beside its bar, and BlueFisch counted it as bar, so every press seemed to move the bar and it let go, then pressed again, over and over. Its fish line also cut the bar in half at times. The bar is now kept at its width from the start of the fight and placed by the edge that is really its own (in the two recorded fights: big jumps from 20 to 3 and from 12 to 4)"]])
 VersionNotes.Push(["BlueFisch 2.6.8", ["Auto-lower graphics still lowers them when fishing starts, but no longer puts them back when you stop: pressing F10 up to 20 times held up F1 and the stop. Set them back in Roblox's settings when you're done"]])
