@@ -2750,12 +2750,24 @@ else if (NoteAt >= 0)
 		NoteW2 := 0
 	if (NoteW2 > 100)
 		NoteW2 := 100
-	; Halibut: the blue circle is only followed as far as the fish stays well inside the bar (60 %
-	;   of the way to its edge). Followed all the way, the bar ran to the circle at the end of the
-	;   track and left the fish behind - the recordings showed the fish out of the bar for a second
-	;   at the start of the fight and fights lost that way; a perfect catch needs the fish in.
-	if (SpecialRod = "Halibut Harpoon" and FishX >= 0 and RunWidth > 8)
-		FishX := Max(FishX - RunWidth * 0.3, Min(FishX + RunWidth * 0.3, NoteAt))
+	; Halibut: the blue "!" circle marks where the next harpoon lands, and a harpoon landing in
+	;   the bar is a crit (strong fish need them). The bar goes for it only when it can cover the
+	;   circle and keep the fish well inside at the same time: the bar's middle within 30 % of its
+	;   width of the fish (60 % of the way to the edge - further, and the recordings showed fish
+	;   out of the bar and perfects lost) and within 40 % of the circle. It aims at the middle of
+	;   the places that do both. A circle further from the fish than that can't be had without
+	;   risking the fish, so it isn't chased at all - the fish is played as if there were no circle
+	;   (it used to go part of the way: no crit, and the fish nearer the edge for nothing).
+	HaliCrit := false
+	HaliPlay := (SpecialRod = "Halibut Harpoon" and FishX >= 0 and RunWidth > 8)
+	if (HaliPlay)
+		{
+		HaliLo := Max(FishX - RunWidth * 0.3, NoteAt - RunWidth * 0.4)
+		HaliHi := Min(FishX + RunWidth * 0.3, NoteAt + RunWidth * 0.4)
+		HaliCrit := (HaliLo <= HaliHi)
+		if (HaliCrit)
+			FishX := (HaliLo + HaliHi) / 2
+		}
 	else if (FishX >= 0)
 		FishX := ((NoteAt * NoteW2) + (FishX * (100 - NoteW2))) / 100
 	else if (SpecialRod != "Noiseform")
@@ -2765,7 +2777,8 @@ else if (NoteAt >= 0)
 		NoteHoldX := NoteAt
 		DllCall("QueryPerformanceCounter", "Int64*", NoteHoldAt)
 		}
-	TargetIsNote := (NoteW2 >= 60)
+	; (a Halibut circle out of reach: the fish is the target, moving as it moves)
+	TargetIsNote := HaliPlay ? HaliCrit : (NoteW2 >= 60)
 	}
 else if (SpecialRod = "Pinions Aria" and NoteBias >= 100 and NoteHoldX >= 0)
 	{
@@ -3451,9 +3464,12 @@ BarMinigameOver:
 ; a rod whose bar is found but then lost fight after fight has a look BlueFisch doesn't know (its
 ;   colours match parts of the minigame that aren't the bar): the second time in a row, a
 ;   picture goes to the vision AI to learn its colours (diagnostic data Full), as when the bar
-;   isn't found at all. (A normal catch ends as "uigone" when the track edges are read, and the
-;   picture is only taken while the track is still on screen.)
-if (MgOverWhy = "barlost" and FishingMethod = "Rod")
+;   isn't found at all. Only a fight that went wrong counts - over in a moment, or the bar mostly
+;   off the fish. A fight played well whose bar goes at the end (a catch the track edges missed,
+;   seen with the Halibut Harpoon) resets the count instead. (A normal catch ends as "uigone"
+;   when the track edges are read, and the picture is only taken while the track is on screen.)
+BfBarLostBad := (BfTelFN < 40 or BfTelFIn * 100 / BfTelFN < 60)
+if (MgOverWhy = "barlost" and FishingMethod = "Rod" and BfBarLostBad)
 	{
 	BfBarLostRun := (BfBarLostRod = BfRodName) ? BfBarLostRun + 1 : 1
 	BfBarLostRod := BfRodName
@@ -28243,6 +28259,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.6.6", ["Halibut Harpoon: the bar goes for the blue '!' circle (where the next harpoon lands - a crit when it lands in the bar) only when it can cover the circle and keep the fish well inside at the same time, and then aims between the two. A circle too far from the fish isn't chased at all: before, the bar went part of the way, which got no crit and only put the fish nearer the edge", "Rod colours from pictures: only a fight that went wrong (over in a moment, or the bar mostly off the fish) counts towards sending a picture when the bar is lost - well-played Halibut fights were using up the picture"]])
 VersionNotes.Push(["BlueFisch 2.6.5", ["Learns fish names the list doesn't have yet (new event fish) from the catch pop-ups. A misread is noise and almost never repeats letter for letter, least of all through both of the reader's filters; a real name does, catch after catch. When a name has been read the same way in about 3 catches (5 when it is one letter or so from a listed fish, like Coal Cod and Coral Cod), it is learned: a toast says so, and from then on it is logged by name and misreads of it are corrected to it", "The name is taken from where its colour starts on the pop-up, so a mutation in front of it is never made part of it (Shady Coal Cod was read as mutation Coral + fish Cod)", "Learned names are kept in Documents\BlueFisch\FishNames.ini and listed in F12 reports, so they can be added to the fish list for everyone"]])
 VersionNotes.Push(["BlueFisch 2.6.4", ["Fischmas 3 fish added to the fish list (23 so far: the 19 the guides have named, and Reindory, Iceball, Wreath Wahoo and Oarfishnament read off real catch pop-ups). They were logged as ""name not readable"" or as the wrong fish (Coal Cod as Coral Cod, Reindory as John Dory, St. Nautilus as Nautilus); the rest of the 47 will be added as they are named", "The download zip has BlueFisch.exe and the data files in it again (2.6.3's zip held only the script; updating through BlueFisch was not affected)"]])
 VersionNotes.Push(["BlueFisch 2.6.3", ["Rod colours from pictures now also covers a rod whose bar is found but then lost (its colours match other parts of its minigame - seen with the Fabulous Rod): the second lost bar in a row sends a picture to the vision AI, as when the bar isn't found at all (diagnostic data Full)"]])

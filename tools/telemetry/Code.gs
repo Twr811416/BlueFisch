@@ -218,7 +218,7 @@ function storeLesson(d) {
  * A picture of a minigame BlueFisch could not play: saved in a 'BlueFisch shots' Drive folder with a
  * row on the Shots tab; then, when a Gemini API key is set (script property 'geminiKey', free from
  * aistudio.google.com), the picture is described by the newest Flash model the key can use (picked
- * by geminiPickModel; 'geminiModel' set by hand overrides it), and
+ * by geminiRankModels; 'geminiModel' set by hand is tried first), and
  * the colours go back to BlueFisch, which checks them against the picture before using
  * them, and onto the Rod colours tab, which the community file shares.
  */
@@ -264,7 +264,6 @@ function askVision(png, d) {
   const keyV = props.getProperty('geminiKey');
   if (!keyV) return null;
   const fixed = props.getProperty('geminiModel');
-  let model = fixed || props.getProperty('geminiAuto') || geminiPickModel(keyV);
   const prompt = 'This is a crop of the fishing minigame of the Roblox game Fisch. The horizontal track runs across the '
     + 'image between pixel rows ' + d.trackTop + ' and ' + d.trackBottom + ' (from the top). On the track is the player\'s BAR '
     + '(a wider block, often with arrows on it) and the FISH marker (a thin vertical line across the track, sometimes with a '
@@ -277,13 +276,21 @@ function askVision(png, d) {
     payload: JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: 'image/png', data: png } }] }],
       generationConfig: { response_mime_type: 'application/json', temperature: 0 } })
   });
-  let res = ask(model);
-  // Google retires models: when the picked one has gone, pick again once
-  if (res.getResponseCode() === 404 && !fixed) {
-    props.deleteProperty('geminiAuto');
-    model = geminiPickModel(keyV);
+  // Google retires models, and a retired one can stay on the key's model list ("no longer
+  //   available to new users" - a 404): the one set by hand or used last first, then down the
+  //   ranked list, skipping each that answers 404. The one that works is remembered.
+  let order = [fixed, props.getProperty('geminiAuto')].filter(Boolean), ranked = null, tried = {}, res = null, model = '';
+  for (let n = 0; n < 8; n++) {
+    if (!order.length && !ranked) { ranked = geminiRankModels(keyV); order = ranked.slice(); }
+    while (order.length && tried[order[0]]) order.shift();
+    if (!order.length) break;
+    model = order.shift();
+    tried[model] = true;
     res = ask(model);
+    if (res.getResponseCode() !== 404) break;
   }
+  if (!res) throw new Error('no Gemini Flash model is available to this key');
+  if (res.getResponseCode() === 200 && model !== fixed) props.setProperty('geminiAuto', model);
   if (res.getResponseCode() !== 200) throw new Error('vision ' + res.getResponseCode() + ' ' + res.getContentText().slice(0, 150));
   const body = JSON.parse(res.getContentText());
   const txt = (((body.candidates || [])[0] || {}).content || {}).parts;
@@ -295,9 +302,9 @@ function askVision(png, d) {
   return { bar: bar, fish: fish, track: hex(j.track_rgb), model: model };
 }
 
-// the newest Flash model this key can use for pictures (Google keeps a 'gemini-flash-latest' name
-//   pointing at it; otherwise the highest-numbered stable Flash), remembered in 'geminiAuto'
-function geminiPickModel(keyV) {
+// the Flash models this key lists for pictures, best first (Google keeps a 'gemini-flash-latest'
+//   name pointing at the newest; then the highest-numbered stable Flash)
+function geminiRankModels(keyV) {
   const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000&key='
     + encodeURIComponent(keyV), { muteHttpExceptions: true });
   if (res.getResponseCode() !== 200) throw new Error('model list ' + res.getResponseCode() + ' ' + res.getContentText().slice(0, 150));
@@ -309,8 +316,7 @@ function geminiPickModel(keyV) {
   const rank = n => [n === 'gemini-flash-latest' ? 1 : 0, /(preview|exp)/.test(n) ? 0 : 1, /lite/.test(n) ? 0 : 1, ver(n), /\d{3}$/.test(n) ? 0 : 1];
   names.sort((a, b) => { const x = rank(a), y = rank(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return y[i] - x[i]; return 0; });
   if (!names.length) throw new Error('no Gemini Flash model is available to this key');
-  PropertiesService.getScriptProperties().setProperty('geminiAuto', names[0]);
-  return names[0];
+  return names;
 }
 
 /**
