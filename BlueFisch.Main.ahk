@@ -6380,7 +6380,7 @@ DreamInvCheck(barX, barV, down, halfW) {
 	span := FishBarRight - FishBarLeft
 	if (span <= 0)
 		return
-	lo := FishBarLeft + 6, hi := FishBarRight - 6, K := span * 0.5
+	lo := FishBarLeft + 6, hi := FishBarRight - 6, wallK := span * 0.5
 	num := 0.0, den := 0.0, cnt := 0
 	n := DreamHist.Length()
 	i := 3
@@ -6408,7 +6408,7 @@ DreamInvCheck(barX, barV, down, halfW) {
 			if (Abs(u) < 0.7)
 				continue
 			away := atL ? (u > 0) : (u < 0)
-			num += away ? -K : K, den += K, cnt++
+			num += away ? -wallK : wallK, den += wallK, cnt++
 			continue
 			}
 		if (h1[2] - halfW <= lo or h1[2] + halfW >= hi or h0[2] - halfW <= lo or h0[2] + halfW >= hi)
@@ -9670,11 +9670,11 @@ BfChartCast(g, f, key, w, h, s, t, C) {
 	IniRead, gh, %f%, %key%, Grades, %A_Space%
 	gs := (gh != "") ? StrSplit(gh, ",") : []
 	gP := 0, gL5 := 0, gNm := {P: "Perfect", A: "Amazing", G: "Good or Great", M: "Meh", B: "Bad"}, gCnt := {}
-	for i, c in gs
+	for i, gc in gs
 		{
-		gP += (c = "P") ? 1 : 0
-		gL5 += (c = "P" and i > gs.MaxIndex() - 5) ? 1 : 0
-		gCnt[c] := gCnt.HasKey(c) ? gCnt[c] + 1 : 1
+		gP += (gc = "P") ? 1 : 0
+		gL5 += (gc = "P" and i > gs.MaxIndex() - 5) ? 1 : 0
+		gCnt[gc] := gCnt.HasKey(gc) ? gCnt[gc] + 1 : 1
 		}
 	if (casts = 0 and !gs.MaxIndex())
 		status := "NO DATA", sCol := C.sub
@@ -11424,11 +11424,18 @@ BfTelSend("beat")
 return
 
 BfTelCheck:
-BfTelOk := -1
+; the sheet answers ok, "slow down" (more than 10 items from one install in 10 minutes - lost
+;   fights and slips during a busy run reach that), "error" or "rejected". Only "ok" is sent:
+;   a "slow down" or "error" is kept and tried again once the 10 minutes are up (an F12 report
+;   lost that way used to vanish without a word); "rejected" would be turned down again.
+BfTelOk := -1, BfTelAns := ""
 try
 	{
 	if (BfTelReq.WaitForResponse(0))
+		{
 		BfTelOk := (BfTelReq.Status >= 200 and BfTelReq.Status < 400) ? 1 : 0
+		BfTelAns := Trim(BfTelReq.ResponseText)
+		}
 	}
 catch
 	BfTelOk := 0
@@ -11436,10 +11443,20 @@ if (BfTelOk = -1 and A_TickCount - BfTelT < 30000)
 	return
 SetTimer, BfTelCheck, Off
 BfTelReq := ""
-if (BfTelOk != 1)
+if (BfTelOk = 1 and BfTelAns = "rejected")
+	{
+	BfLog("Community stats: turned down by the sheet (too big or not readable) - not sent")
+	BfTelOk := -2
+	}
+else if (BfTelOk = 1 and BfTelAns != "ok")
+	BfTelOk := 0
+if (BfTelOk = 0 or BfTelOk = -1)
 	{
 	BfTelQueue(BfTelBody)
-	BfLog("Community stats: could not send - kept for later")
+	BfLog("Community stats: could not send" . (BfTelAns != "" ? " (" . BfTelAns . ")" : "") . " - kept for later")
+	if (InStr(BfTelBody, """F12 report"""))
+		BfToast("Report kept - it goes out in a few minutes (the sheet is busy)", "info", 5000)
+	SetTimer, BfTelFlush, -660000
 	return
 	}
 BfTelNext := BfTelDequeue()
@@ -13851,9 +13868,9 @@ PerfectTrackFrameAhk() {
 	DllCall("ReleaseDC", "Ptr", 0, "Ptr", hSD2)
 
 	gbgr := ToBGR(ColMain(PerfectGreenColor))
-	gB := (gbgr >> 16) & 0xFF
-	gG := (gbgr >> 8) & 0xFF
-	gR := gbgr & 0xFF
+	tgtB := (gbgr >> 16) & 0xFF
+	tgtG := (gbgr >> 8) & 0xFF
+	tgtR := gbgr & 0xFF
 	gtol := PerfectGreenTolerance
 
 	gRow := -1
@@ -13873,7 +13890,7 @@ PerfectTrackFrameAhk() {
 		while (x < w)
 			{
 			px := NumGet(p + 0, 0, "UInt"), bb := px & 0xFF, gg := (px >> 8) & 0xFF, rr := (px >> 16) & 0xFF, p += 4
-			if ((gg > 80 and gg > rr + 22 and gg > bb + 22) or (Abs(bb - gB) <= gtol and Abs(gg - gG) <= gtol and Abs(rr - gR) <= gtol))
+			if ((gg > 80 and gg > rr + 22 and gg > bb + 22) or (Abs(bb - tgtB) <= gtol and Abs(gg - tgtG) <= gtol and Abs(rr - tgtR) <= gtol))
 				runStart := (runStart < 0) ? x : runStart, runEnd := x, miss := 0
 			else if (runStart >= 0 and ++miss > 2)
 				{
@@ -15162,11 +15179,10 @@ NoteScanAll() {
 }
 
 NoteScan(refX) {
-	global FishBarLeft, FishBarRight, NoteOriginX, NoteLockX, NoteLockN, LastNoteX, NoteDbgCalls, NoteMissN
+	global FishBarLeft, FishBarRight, NoteOriginX, NoteLockX, NoteLockN, LastNoteX, NoteMissN
 	global NoteFresh, NoteIndep, NoteMissAt, QpcFreq
 	global NoteAllX, NoteAllY, NoteAllN, NoteH, NoteHandoff
 	global NoteNextX, NoteLockY, NoteNextY
-	NoteDbgCalls := NoteDbgCalls + 1
 	if (NoteIndep and !NoteFresh and NoteLockX >= 0)
 		{
 		LastNoteX := NoteLockX
@@ -18108,18 +18124,18 @@ PinionScan() {
 		row := CaptureH // 2
 	rowOff := row * CaptureW * 4
 
-	fb := ToBGR(ColMain(FishColor))
-	fB := (fb >> 16) & 0xFF
-	fG := (fb >> 8) & 0xFF
-	fR := fb & 0xFF
+	fBgr := ToBGR(ColMain(FishColor))
+	fB := (fBgr >> 16) & 0xFF
+	fG := (fBgr >> 8) & 0xFF
+	fR := fBgr & 0xFF
 	ftol := FishBarColorTolerance
 	if (ftol < 4)
 		ftol := 4
 
-	nb := ToBGR(NoteColor)
-	nB := (nb >> 16) & 0xFF
-	nG := (nb >> 8) & 0xFF
-	nR := nb & 0xFF
+	nBgr := ToBGR(NoteColor)
+	nB := (nBgr >> 16) & 0xFF
+	nG := (nBgr >> 8) & 0xFF
+	nR := nBgr & 0xFF
 	ntol := NoteColorTolerance
 	if (ntol < 4)
 		ntol := 4
@@ -21960,8 +21976,7 @@ PinProgress() {
 }
 
 NoteTarget() {
-	global SpecialRod, RunLeft, RunWidth, NoteDbgRod
-	NoteDbgRod := NoteDbgRod + 1
+	global SpecialRod, RunLeft, RunWidth
 	if (SpecialRod = "Noiseform")
 		return NoiseGimmickTarget()
 	if (SpecialRod = "Halibut Harpoon")
@@ -28424,6 +28439,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.7.3", ["Reports and recordings the sheet asks to wait for (more than 10 from one PC in 10 minutes - lost fights and slips during a busy run reach that) are kept and sent later instead of being dropped without a word; an F12 report that has to wait says so", "Fixed from a check of the whole app - names AutoHotkey treats as one because it ignores capitals: Perfect cast never matched the green you set for it (only its built-in green test worked); the Pinions back-up scanner read the fish and note colours wrong; the Perfect cast chart drew its labels without colours; Dreambreaker's inversion check weighed the bar hitting a wall far less than designed"]])
 VersionNotes.Push(["BlueFisch 2.7.2", ["Fabulous Rod: the fish is no longer lost to its own bar. The bar has pink bands either side of its middle that were read as the fish line, so the 'fish' rode along inside the bar and the bar chased itself away from the real fish (your recording: the fish read about 96 px right of the bar's middle while it was really at 667). The fish line is now found by its two thin dark purple edges, which the bands don't have - tested on both your screenshots, including with the bar gone dark"]])
 VersionNotes.Push(["BlueFisch 2.7.1", ["Fabulous Rod: keeps hold of its bar when a slash suddenly widens it. Its width was measured against the start of the fight, so the wider bar was turned down as a misread and squeezed back to the old width - the bar lost until it shrank again. The width is now followed as it changes", "Fabulous Rod: a white slash over the bar no longer makes it seem to slide left and right - the border is looked for on more rows, and while a slash hides it the bar stays where its border last was"]])
 VersionNotes.Push(["BlueFisch 2.7.0", ["Fabulous Rod: its bar is found by its dark purple border, which the glow and the pale pink track don't have - also when its colours aren't found at all (it was lost outright, 'bar not seen', and swept blind). When the border can't be seen either, 2.6.9's width fix places it"]])
