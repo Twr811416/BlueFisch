@@ -2426,6 +2426,7 @@ NoFishAt := 0
 BlindAcc := 0
 BarWOutFirst := 0
 BarWCal := WhiteBarSize
+FabLastX := -1, FabHold := 0
 BarWRing := []
 BarWMed := 0
 BarWOutN := 0
@@ -2641,6 +2642,35 @@ if (MinigameLost and HudBuilt)
 MinigameLost := 0
 BarLostAt := 0
 NoiseFoundStreak := NoiseFoundStreak + 1
+
+; Fabulous Rod: while the mouse is held the game draws a glow on the side the bar is moving to,
+;   in the bar's colours, and it was counted as bar - 388 px wide became 440-470 and its middle
+;   moved 25-40 px, so pressing made the bar seem to jump, BlueFisch let go, the glow went, the
+;   bar seemed to jump back, and it pressed again (24 press/let-go switches in one recorded
+;   fight). Its pink fish line also cut it in half now and then (about 200 px). The bar keeps
+;   its width from the start of the fight, so when the width read is off, one of the two edges
+;   read is still the bar's: the one that puts the bar nearest where it just was is taken. A
+;   reading that still jumps more than 40 px keeps the last place (5 frames at most). In the
+;   two recordings: jumps over 15 px from 20 to 3 and from 12 to 4.
+if (FoundBar and RunWidth > 0 and BarWCal > 40 and InStr(BfRodName, "Fabulous"))
+	{
+	if (RunWidth > BarWCal * 1.06 or RunWidth < BarWCal * 0.85)
+		{
+		FabA := RunLeft + BarWCal / 2
+		FabB := RunLeft + RunWidth - BarWCal / 2
+		FabRef := (FabLastX >= 0) ? FabLastX : RunLeft + RunWidth / 2
+		FabX := (Abs(FabA - FabRef) <= Abs(FabB - FabRef)) ? FabA : FabB
+		if (FabLastX >= 0 and Abs(FabX - FabLastX) > 40 and FabHold < 5)
+			FabX := FabLastX, FabHold := FabHold + 1
+		else
+			FabHold := 0
+		RunLeft := FabX - BarWCal / 2
+		RunWidth := BarWCal
+		}
+	else
+		FabHold := 0
+	FabLastX := RunLeft + RunWidth / 2
+	}
 
 if (FoundBar and RunWidth > 0)
 	{
@@ -28252,6 +28282,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.6.9", ["Fabulous Rod: no more jittering. While the mouse is held the game draws a glow beside its bar, and BlueFisch counted it as bar, so every press seemed to move the bar and it let go, then pressed again, over and over. Its fish line also cut the bar in half at times. The bar is now kept at its width from the start of the fight and placed by the edge that is really its own (in the two recorded fights: big jumps from 20 to 3 and from 12 to 4)"]])
 VersionNotes.Push(["BlueFisch 2.6.8", ["Auto-lower graphics still lowers them when fishing starts, but no longer puts them back when you stop: pressing F10 up to 20 times held up F1 and the stop. Set them back in Roblox's settings when you're done"]])
 VersionNotes.Push(["BlueFisch 2.6.7", ["Halibut Harpoon: the bar is no longer lost in halves. Something drawn across it (the fish line and its pointer) cut it in two and the longer half was taken for the bar, its middle jumping from one half to the other - the panel bar twitching and the steering pressing after it, with the fish slipping. Pieces are now joined back into the whole bar", "Halibut Harpoon: goes for the crit circle whenever the bar can cover it and keep the fish inside (circles up to about 3/4 of the bar's width from the fish - the recordings had circles 214-229 px away with a 296 px bar left alone), and once going for one doesn't flick between going and not going", "Start/stop and the switch keys act once per press: held a moment too long, the key's repeats started, stopped, started... fishing, or asked for the switch over and over", "Fish names learned from pop-ups: a misread that repeats is no longer learned (2.6.5 learned 'Hady Catfish' - Shady losing its S every time - 'Aandfish' and 'Bass'). Not learned: a name a letter or so from a listed fish, a misread mutation in front of a listed fish, a piece of a listed fish's name. Names learned wrongly before are dropped when BlueFisch starts"]])
 VersionNotes.Push(["BlueFisch 2.6.6", ["Halibut Harpoon: the bar goes for the blue '!' circle (where the next harpoon lands - a crit when it lands in the bar) only when it can cover the circle and keep the fish well inside at the same time, and then aims between the two. A circle too far from the fish isn't chased at all: before, the bar went part of the way, which got no crit and only put the fish nearer the edge", "Rod colours from pictures: only a fight that went wrong (over in a moment, or the bar mostly off the fish) counts towards sending a picture when the bar is lost - well-played Halibut fights were using up the picture"]])
