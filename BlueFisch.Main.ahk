@@ -11483,8 +11483,10 @@ if (!ReadThisAccepted or MacroRunning)
 	SetTimer, BfTelAsk, -60000
 	return
 	}
-SetTimer, BfDiagBtns, 30
-MsgBox, 0x40023, BlueFisch - help improve the program, % "Send diagnostic data to help improve BlueFisch?`n`nBasic: while you fish, a small anonymous report twice in the first few minutes, then every 10 minutes and when you stop:`n`n"
+; new installs start on Full (few people change a setting they are only asked about once, and
+;   closing that question used to mean Off): this says what is sent and where to turn it down
+BfDiagApply(2, true)
+MsgBox, 0x40040, BlueFisch - help improve the program, % "BlueFisch sends anonymous diagnostic data to help improve it (set to Full).`n`nBasic: while you fish, a small anonymous report twice in the first few minutes, then every 10 minutes and when you stop:`n`n"
 	. "•  version, minutes fished, catches per method`n"
 	. "•  per rod: name, enchantments, fights, time on the fish, how fights ended`n"
 	. "•  problems: stuck resets, pop-ups or rods it could not read, fish names missing from its list`n"
@@ -11495,26 +11497,10 @@ MsgBox, 0x40023, BlueFisch - help improve the program, % "Send diagnostic data t
 	. "Full: all of that, plus the last 150 lines of BlueFisch's log when something goes wrong (names taken out) and a picture of just the minigame bar when a rod can't be played, so its colours can be learned.`n`n"
 	. "No Roblox name, files or chat. A random ID stands in for you; a nickname is optional.`n"
 	. "The last report is saved in Documents\BlueFisch\Logs\telemetry-last.json.`n`n"
-	. "You can change this any time in General > Help improve BlueFisch."
-IfMsgBox, Yes
-	BfDiagApply(2, true)
-else IfMsgBox, No
-	BfDiagApply(1, true)
-else
-	BfDiagApply(0, true)
+	. "To send less or nothing: General > Help improve BlueFisch (Basic or Off)."
 if (hBfDiagDdl)
 	GuiControl, 1:Choose, %hBfDiagDdl%, % BfDiag + 1
 BfLog("Diagnostic data: " . ((BfDiag = 2) ? "Full" : (BfDiag = 1) ? "Basic" : "Off"))
-return
-
-; the question's buttons say Full / Basic / Off (Yes / No / Cancel underneath; closing it = Off)
-BfDiagBtns:
-IfWinNotExist, BlueFisch - help improve the program ahk_class #32770
-	return
-SetTimer, BfDiagBtns, Off
-ControlSetText, Button1, &Full
-ControlSetText, Button2, &Basic
-ControlSetText, Button3, &Off
 return
 
 BfTelChanged:
@@ -28447,6 +28433,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.7.5", ["New installs start with diagnostic data on Full, with a notice saying what is sent and where to turn it down (General > Help improve BlueFisch); a choice made before is kept", "Nutcracker Caster (Fischmas 3) added to the rod list"]])
 VersionNotes.Push(["BlueFisch 2.7.4", ["The settings window's scrollbar shows: pages longer than the window (General is twice its height) had one, but its thumb was never drawn - the track painted over it - and it only appeared after a first scroll, so nothing said there was more below"]])
 VersionNotes.Push(["BlueFisch 2.7.3", ["Reports and recordings the sheet asks to wait for (more than 10 from one PC in 10 minutes - lost fights and slips during a busy run reach that) are kept and sent later instead of being dropped without a word; an F12 report that has to wait says so", "Fixed from a check of the whole app - names AutoHotkey treats as one because it ignores capitals: Perfect cast never matched the green you set for it (only its built-in green test worked); the Pinions back-up scanner read the fish and note colours wrong; the Perfect cast chart drew its labels without colours; Dreambreaker's inversion check weighed the bar hitting a wall far less than designed"]])
 VersionNotes.Push(["BlueFisch 2.7.2", ["Fabulous Rod: the fish is no longer lost to its own bar. The bar has pink bands either side of its middle that were read as the fish line, so the 'fish' rode along inside the bar and the bar chased itself away from the real fish (your recording: the fish read about 96 px right of the bar's middle while it was really at 667). The fish line is now found by its two thin dark purple edges, which the bands don't have - tested on both your screenshots, including with the bar gone dark"]])

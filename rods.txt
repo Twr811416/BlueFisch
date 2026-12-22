@@ -1,6 +1,6 @@
 # BlueFisch rod list, from the Official Fisch Wiki "Fishing Rods" page (fischipedia.org, CC BY-NC-SA 4.0).
 #   Rod Name|Special mode   (the Minigame tab mode BlueFisch switches on for that rod; empty = normal)
-# 280 rods.
+# 281 rods (Nutcracker Caster, Fischmas 3, added by hand).
 Abaia's Spite|
 Abyssal Specter Rod|
 Acidgrinder|
@@ -170,6 +170,7 @@ Nocturnal Rod|
 Noiseform|Noiseform
 North Pole|
 North-Star Rod|
+Nutcracker Caster|
 Olympian Godbreaker|
 Omniscient Spinecaster|
 Onirifalx|
