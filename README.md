@@ -2,6 +2,8 @@
 
 A Fisch macro for rod, spear and harpoon fishing. BlueFisch by 816, based on DeepFish BETA by Yato. MIT License.
 
+DISCLAIMER : THIS PROJECT WAS ASSISTED USING GENERATIVE AI. I do not condone overreliance on AI, but this initially just started as a small project for me and people I wanted to have an easier time!
+
 ## Install
 
 1. **[Download BlueFisch.zip](https://github.com/Twr811416/BlueFisch/raw/main/BlueFisch.zip)**
