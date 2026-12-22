@@ -11484,20 +11484,44 @@ if (!ReadThisAccepted or MacroRunning)
 	return
 	}
 ; new installs start on Full (few people change a setting they are only asked about once, and
-;   closing that question used to mean Off): this says what is sent and where to turn it down
+;   closing the old question meant Off). A window in BlueFisch's own look says what is sent, with
+;   Full / Basic / Off right there; closing it keeps Full.
 BfDiagApply(2, true)
-MsgBox, 0x40040, BlueFisch - help improve the program, % "BlueFisch sends anonymous diagnostic data to help improve it (set to Full).`n`nBasic: while you fish, a small anonymous report twice in the first few minutes, then every 10 minutes and when you stop:`n`n"
-	. "•  version, minutes fished, catches per method`n"
-	. "•  per rod: name, enchantments, fights, time on the fish, how fights ended`n"
-	. "•  problems: stuck resets, pop-ups or rods it could not read, fish names missing from its list`n"
-	. "•  the recording of a lost fight (bar, fish and note positions - at most 5 a session)`n"
-	. "•  per fight: the rod, its bar width, the steering values used and how well they did (shared back as community tuning)`n"
-	. "•  if BlueFisch crashes: the error and the end of its log`n"
-	. "•  screen size, DPI, Windows version and the main settings`n`n"
-	. "Full: all of that, plus the last 150 lines of BlueFisch's log when something goes wrong (names taken out) and a picture of just the minigame bar when a rod can't be played, so its colours can be learned.`n`n"
-	. "No Roblox name, files or chat. A random ID stands in for you; a nickname is optional.`n"
-	. "The last report is saved in Documents\BlueFisch\Logs\telemetry-last.json.`n`n"
-	. "To send less or nothing: General > Help improve BlueFisch (Basic or Off)."
+Gui, Diag:New, +Owner1 +AlwaysOnTop -MinimizeBox +HwndhDiagGui, BlueFisch
+Gui, Diag:Color, %ColorBG%, %ColorInput%
+Gui, Diag:Margin, 0, 0
+Gui, Diag:Font, s15 Bold c%ColorText%, Segoe UI
+Gui, Diag:Add, Text, x24 y20 w440 h30, Help improve BlueFisch
+Gui, Diag:Font, s10 Norm c%ColorText%, Segoe UI
+Gui, Diag:Add, Text, x24 y56 w440 h40, BlueFisch sends anonymous data about how your fishing goes, so it can be fixed and tuned for everyone.
+Gui, Diag:Font, s8 Bold c%ColorAccent%, Segoe UI
+Gui, Diag:Add, Text, x24 y104 w440 h16, WHAT'S SENT
+Gui, Diag:Font, s10 Norm c%ColorText%, Segoe UI
+Gui, Diag:Add, Text, x24 y124 w440 h68, % "•  Version, time fished and catches`n•  For each rod: fights, time on the fish, how fights ended`n•  Problems it hit, and recordings of lost fights (bar and fish positions)`n•  Screen size, Windows version and the main settings"
+Gui, Diag:Font, s8 Bold c%ColorAccent%, Segoe UI
+Gui, Diag:Add, Text, x24 y202 w440 h16, FULL ALSO SENDS
+Gui, Diag:Font, s10 Norm c%ColorText%, Segoe UI
+Gui, Diag:Add, Text, x24 y222 w440 h56, % "•  The end of BlueFisch's log when something goes wrong (names removed)`n•  A picture of just the minigame bar when a rod can't be played"
+Gui, Diag:Font, s9 Norm c%ColorMuted%, Segoe UI
+Gui, Diag:Add, Text, x24 y288 w440 h20, Never your Roblox name, files or chat. A random ID stands in for you.
+Gui, Diag:Font, s10 Norm c%ColorText%, Segoe UI
+Gui, Diag:Add, Radio, x24 y324 w150 h22 vDiagPick Checked, Full (recommended)
+Gui, Diag:Add, Radio, x184 y324 w80 h22, Basic
+Gui, Diag:Add, Radio, x274 y324 w60 h22, Off
+Gui, Diag:Font, s10 Bold, Segoe UI
+Gui, Diag:Add, Button, x364 y318 w100 h32 Default gDiagOk, OK
+Gui, Diag:Font, s9 Norm c%ColorMuted%, Segoe UI
+Gui, Diag:Add, Text, x24 y366 w440 h20, Change it any time: General > Help improve BlueFisch.
+Gui, Diag:Show, w488 h400
+return
+
+DiagOk:
+Gui, Diag:Submit
+; the radios are Full, Basic, Off in that order
+BfDiagApply((DiagPick = 1) ? 2 : (DiagPick = 2) ? 1 : 0, true)
+DiagGuiClose:
+DiagGuiEscape:
+Gui, Diag:Destroy
 if (hBfDiagDdl)
 	GuiControl, 1:Choose, %hBfDiagDdl%, % BfDiag + 1
 BfLog("Diagnostic data: " . ((BfDiag = 2) ? "Full" : (BfDiag = 1) ? "Basic" : "Off"))
@@ -28433,6 +28457,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.7.6", ["The first-run diagnostic data notice is a proper BlueFisch window: what is sent in two short lists, and Full / Basic / Off to pick right there"]])
 VersionNotes.Push(["BlueFisch 2.7.5", ["New installs start with diagnostic data on Full, with a notice saying what is sent and where to turn it down (General > Help improve BlueFisch); a choice made before is kept", "Nutcracker Caster (Fischmas 3) added to the rod list"]])
 VersionNotes.Push(["BlueFisch 2.7.4", ["The settings window's scrollbar shows: pages longer than the window (General is twice its height) had one, but its thumb was never drawn - the track painted over it - and it only appeared after a first scroll, so nothing said there was more below"]])
 VersionNotes.Push(["BlueFisch 2.7.3", ["Reports and recordings the sheet asks to wait for (more than 10 from one PC in 10 minutes - lost fights and slips during a busy run reach that) are kept and sent later instead of being dropped without a word; an F12 report that has to wait says so", "Fixed from a check of the whole app - names AutoHotkey treats as one because it ignores capitals: Perfect cast never matched the green you set for it (only its built-in green test worked); the Pinions back-up scanner read the fish and note colours wrong; the Perfect cast chart drew its labels without colours; Dreambreaker's inversion check weighed the bar hitting a wall far less than designed"]])
