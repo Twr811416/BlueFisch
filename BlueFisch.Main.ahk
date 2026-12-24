@@ -2142,6 +2142,7 @@ if (SpecialRod = "Tranquility")
 Tip(7, "Current Task: Calculating Bar Size")
 Tip(8, "Bar Size: Not Found")
 Tip(10, "Failsafe: 0/" . BarCalculationFailsafe)
+BarSearchLogT := 0
 
 ForceReset := false
 BarCalcFailsafeCounter := 0
@@ -2200,7 +2201,16 @@ if (ForceReset == true)
 	goto RestartMacro
 	}
 gosub, CaptureFishBar
-if (BarPresent() and UiStartGate())
+; once a second while the bar is looked for, the log says what was seen (for problem reports:
+;   a Lullaby fight on screen sat here with the failsafe at 0)
+BarSeenNow := BarPresent()
+GateNow := BarSeenNow ? UiStartGate() : false
+if (!BarSearchLogT or A_TickCount - BarSearchLogT >= 1000)
+	{
+	BarSearchLogT := A_TickCount
+	BfLog("Bar search: bar " . (BarSeenNow ? "seen " . Round(RunWidth) . " px" : "not seen") . (BarSeenNow ? ", track check " . (GateNow ? "passed" : "waiting") : "") . ", failsafe " . BarCalcFailsafeCounter)
+	}
+if (BarSeenNow and GateNow)
 	{
 	BarWidthSamples := []
 	BarWidthSamples.Push(RunWidth)
@@ -29492,6 +29502,7 @@ BfVersionNotesLoad:
 if (IsObject(VersionNotes) and VersionNotes.Length())
 	return
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.8.4", ["While the bar is being looked for, the log says once a second what was seen - so a problem report (F12) shows where a fight that never starts gets stuck"]])
 VersionNotes.Push(["BlueFisch 2.8.3", ["Lullaby: a fight no longer ends after a few seconds when the glow hides the metronome - it ends when the bar has gone for 1.2 s; while the metronome can't be seen, presses aren't held back", "Lullaby: the catch picture after a fight is no longer taken for the bar"]])
 VersionNotes.Push(["BlueFisch 2.8.2", ["Lullaby: its wide pastel bar is read properly (it was read as 66 px wide instead of about 590), and its fish line told apart from the star in the bar's middle; steering it is on/off - held while the fish is right of the bar's middle, let go once it is in the left third", "A rod nobody has confirmed yet sends three pictures from the start of its first fight to the vision AI (diagnostic data Full; once per rod); its colours are only changed if its fights go badly"]])
 VersionNotes.Push(["BlueFisch 2.8.1", ["Lullaby: the bar is steered as on other rods, and a press only starts while the metronome is on white (once started it is held as long as needed); a press on black only when the fish is about to get away", "Apollo's Sunshot: its bar, about as dark as the track, is now found by its colour, and its fish line by its pale edges (before, the minigame wasn't even noticed)", "A rod whose bar nothing else finds is looked for by its colour, and learned that way", "Dodge boss attacks (General, on): when a boss marks the spot it will hit (Wyvern, Legionnaire Lamprey, Kerauno Wyrm, Styx Angler, Tidecrasher Archon...), the bar moves out from under the mark"], 1])
