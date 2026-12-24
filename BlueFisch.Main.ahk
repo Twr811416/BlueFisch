@@ -12608,6 +12608,8 @@ BfTelInit()
 BfCommLoad()
 SetTimer, BfCommFetch, -45000
 SetTimer, BfTelAsk, -8000
+if (A_Args[1] != "/resume")
+	SetTimer, BfWhatsNew, -5000
 SetTimer, BfTelFlush, -90000
 BfUpdateReady := false
 IniRead, BfAutoCalibOn, %SettingsFile%, GUI, AutoCalibrate, 1
@@ -28583,28 +28585,123 @@ return
 
 ;====================================================================================================;
 
-BuildVersionsSection:
+; after an update with something bigger in it (a VersionNotes entry marked 1), once: what's new
+;   since the version this PC last saw. Smaller fixes are only counted. Not on a new install (it is
+;   all new), and from before 2.7.9 - when this wasn't kept - it starts after 2.7.6.
+BfWhatsNew:
+if (BfVer = "")
+	return
+if (MacroRunning or !ReadThisAccepted or (hDiagGui and WinExist("ahk_id " . hDiagGui)))
+	{
+	SetTimer, BfWhatsNew, -60000
+	return
+	}
+IniRead, BfWnSeen, %SettingsFile%, GUI, WhatsNewSeen, %A_Space%
+BfWnSeen := Trim(BfWnSeen)
+if (BfWnSeen = "")
+	{
+	IniRead, BfWnWiz, %SettingsFile%, Meta, WizardDone, 0
+	if (BfWnWiz != 1)
+		{
+		IniWrite, %BfVer%, %SettingsFile%, GUI, WhatsNewSeen
+		return
+		}
+	BfWnSeen := "2.7.6"
+	}
+if (BfVerCmp(BfVer, BfWnSeen) <= 0)
+	return
+gosub, BfVersionNotesLoad
+BfWnText := "", BfWnBig := 0, BfWnSmall := 0
+for BfWnI, BfWnV in VersionNotes
+	{
+	BfWnNum := Trim(StrReplace(BfWnV[1], "BlueFisch"))
+	if (BfVerCmp(BfWnNum, BfWnSeen) <= 0 or BfVerCmp(BfWnNum, BfVer) > 0)
+		continue
+	if (BfWnV[3] != 1)
+		{
+		BfWnSmall++
+		continue
+		}
+	BfWnBig++
+	if (BfWnBig > 3)
+		continue
+	BfWnText .= BfWnV[1] . "`r`n"
+	for BfWnJ, BfWnL in BfWnV[2]
+		BfWnText .= "   •  " . BfWnL . "`r`n"
+	BfWnText .= "`r`n"
+	}
+IniWrite, %BfVer%, %SettingsFile%, GUI, WhatsNewSeen
+if (!BfWnBig)
+	return
+if (BfWnSmall)
+	BfWnText .= "+ " . BfWnSmall . " smaller fix" . (BfWnSmall = 1 ? "" : "es") . " and improvement" . (BfWnSmall = 1 ? "" : "s") . " - all of them on the Versions page."
+Gui, Wn:New, +Owner1 +AlwaysOnTop -MinimizeBox +HwndhWnGui, BlueFisch
+Gui, Wn:Color, %ColorBG%, %ColorInput%
+Gui, Wn:Margin, 0, 0
+Gui, Wn:Font, s15 Bold c%ColorText%, Segoe UI
+Gui, Wn:Add, Text, x24 y20 w520 h30, % "What's new in BlueFisch " . BfVer
+Gui, Wn:Font, s9 Norm c%ColorMuted%, Segoe UI
+Gui, Wn:Add, Text, x24 y54 w520 h18, Updated - here are the bigger changes since you last opened it.
+Gui, Wn:Font, s10 Norm c%ColorText%, Segoe UI
+Gui, Wn:Add, Edit, x24 y82 w520 h260 ReadOnly -E0x200 +Border +VScroll HwndhWnText, %BfWnText%
+Gui, Wn:Font, s10 Bold, Segoe UI
+Gui, Wn:Add, Button, x284 y356 w130 h32 gWnAll, All changes
+Gui, Wn:Add, Button, x424 y356 w120 h32 Default gWnGuiClose, Nice
+Gui, Wn:Show, w568 h404
+; the text isn't left selected
+SendMessage, 0xB1, 0, 0, , ahk_id %hWnText%
+return
 
+WnAll:
+Gui, Wn:Destroy
+gosub, ShowGuiFromTray
+TargetSection := "Versions"
+gosub, ShowSection
+return
+
+WnGuiClose:
+WnGuiEscape:
+Gui, Wn:Destroy
+return
+
+; "2.7.10" against "2.7.9": -1, 0 or 1
+BfVerCmp(a, b) {
+	pa := StrSplit(a, "."), pb := StrSplit(b, ".")
+	Loop, % Max(pa.Length(), pb.Length())
+		{
+		x := (pa[A_Index] != "" ? pa[A_Index] : 0) + 0, y := (pb[A_Index] != "" ? pb[A_Index] : 0) + 0
+		if (x != y)
+			return (x > y) ? 1 : -1
+		}
+	return 0
+}
+
+; every update's notes, newest first. A third value of 1 marks a bigger update: those are shown
+;   in the What's new window after updating (BfWhatsNew); the rest only on the Versions page.
+BfVersionNotesLoad:
+if (IsObject(VersionNotes) and VersionNotes.Length())
+	return
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.7.9", ["After an update with something bigger in it, a What's new window shows those changes once (smaller fixes are only counted - all of them stay on the Versions page)"]])
 VersionNotes.Push(["BlueFisch 2.7.8", ["A Request a rod fix button at the top of the window and in the sidebar, going straight to the form"]])
-VersionNotes.Push(["BlueFisch 2.7.7", ["About: which rods play well, which are still being improved and which aren't supported yet (from the community fight data)", "About > Request a rod fix: say which rod and what goes wrong, with your last fight's recording if you like - sent only when you press Send", "Equipping a rod that is still being improved says so once"]])
+VersionNotes.Push(["BlueFisch 2.7.7", ["About: which rods play well, which are still being improved and which aren't supported yet (from the community fight data)", "About > Request a rod fix: say which rod and what goes wrong, with your last fight's recording if you like - sent only when you press Send", "Equipping a rod that is still being improved says so once"], 1])
 VersionNotes.Push(["BlueFisch 2.7.6", ["The first-run diagnostic data notice is a proper BlueFisch window: what is sent in two short lists, and Full / Basic / Off to pick right there"]])
 VersionNotes.Push(["BlueFisch 2.7.5", ["New installs start with diagnostic data on Full, with a notice saying what is sent and where to turn it down (General > Help improve BlueFisch); a choice made before is kept", "Nutcracker Caster (Fischmas 3) added to the rod list"]])
 VersionNotes.Push(["BlueFisch 2.7.4", ["The settings window's scrollbar shows: pages longer than the window (General is twice its height) had one, but its thumb was never drawn - the track painted over it - and it only appeared after a first scroll, so nothing said there was more below"]])
 VersionNotes.Push(["BlueFisch 2.7.3", ["Reports and recordings the sheet asks to wait for (more than 10 from one PC in 10 minutes - lost fights and slips during a busy run reach that) are kept and sent later instead of being dropped without a word; an F12 report that has to wait says so", "Fixed from a check of the whole app - names AutoHotkey treats as one because it ignores capitals: Perfect cast never matched the green you set for it (only its built-in green test worked); the Pinions back-up scanner read the fish and note colours wrong; the Perfect cast chart drew its labels without colours; Dreambreaker's inversion check weighed the bar hitting a wall far less than designed"]])
 VersionNotes.Push(["BlueFisch 2.7.2", ["Fabulous Rod: the fish is no longer lost to its own bar. The bar has pink bands either side of its middle that were read as the fish line, so the 'fish' rode along inside the bar and the bar chased itself away from the real fish (your recording: the fish read about 96 px right of the bar's middle while it was really at 667). The fish line is now found by its two thin dark purple edges, which the bands don't have - tested on both your screenshots, including with the bar gone dark"]])
 VersionNotes.Push(["BlueFisch 2.7.1", ["Fabulous Rod: keeps hold of its bar when a slash suddenly widens it. Its width was measured against the start of the fight, so the wider bar was turned down as a misread and squeezed back to the old width - the bar lost until it shrank again. The width is now followed as it changes", "Fabulous Rod: a white slash over the bar no longer makes it seem to slide left and right - the border is looked for on more rows, and while a slash hides it the bar stays where its border last was"]])
-VersionNotes.Push(["BlueFisch 2.7.0", ["Fabulous Rod: its bar is found by its dark purple border, which the glow and the pale pink track don't have - also when its colours aren't found at all (it was lost outright, 'bar not seen', and swept blind). When the border can't be seen either, 2.6.9's width fix places it"]])
+VersionNotes.Push(["BlueFisch 2.7.0", ["Fabulous Rod: its bar is found by its dark purple border, which the glow and the pale pink track don't have - also when its colours aren't found at all (it was lost outright, 'bar not seen', and swept blind). When the border can't be seen either, 2.6.9's width fix places it"], 1])
 VersionNotes.Push(["BlueFisch 2.6.9", ["Fabulous Rod: no more jittering. While the mouse is held the game draws a glow beside its bar, and BlueFisch counted it as bar, so every press seemed to move the bar and it let go, then pressed again, over and over. Its fish line also cut the bar in half at times. The bar is now kept at its width from the start of the fight and placed by the edge that is really its own (in the two recorded fights: big jumps from 20 to 3 and from 12 to 4)"]])
 VersionNotes.Push(["BlueFisch 2.6.8", ["Auto-lower graphics still lowers them when fishing starts, but no longer puts them back when you stop: pressing F10 up to 20 times held up F1 and the stop. Set them back in Roblox's settings when you're done"]])
 VersionNotes.Push(["BlueFisch 2.6.7", ["Halibut Harpoon: the bar is no longer lost in halves. Something drawn across it (the fish line and its pointer) cut it in two and the longer half was taken for the bar, its middle jumping from one half to the other - the panel bar twitching and the steering pressing after it, with the fish slipping. Pieces are now joined back into the whole bar", "Halibut Harpoon: goes for the crit circle whenever the bar can cover it and keep the fish inside (circles up to about 3/4 of the bar's width from the fish - the recordings had circles 214-229 px away with a 296 px bar left alone), and once going for one doesn't flick between going and not going", "Start/stop and the switch keys act once per press: held a moment too long, the key's repeats started, stopped, started... fishing, or asked for the switch over and over", "Fish names learned from pop-ups: a misread that repeats is no longer learned (2.6.5 learned 'Hady Catfish' - Shady losing its S every time - 'Aandfish' and 'Bass'). Not learned: a name a letter or so from a listed fish, a misread mutation in front of a listed fish, a piece of a listed fish's name. Names learned wrongly before are dropped when BlueFisch starts"]])
 VersionNotes.Push(["BlueFisch 2.6.6", ["Halibut Harpoon: the bar goes for the blue '!' circle (where the next harpoon lands - a crit when it lands in the bar) only when it can cover the circle and keep the fish well inside at the same time, and then aims between the two. A circle too far from the fish isn't chased at all: before, the bar went part of the way, which got no crit and only put the fish nearer the edge", "Rod colours from pictures: only a fight that went wrong (over in a moment, or the bar mostly off the fish) counts towards sending a picture when the bar is lost - well-played Halibut fights were using up the picture"]])
-VersionNotes.Push(["BlueFisch 2.6.5", ["Learns fish names the list doesn't have yet (new event fish) from the catch pop-ups. A misread is noise and almost never repeats letter for letter, least of all through both of the reader's filters; a real name does, catch after catch. When a name has been read the same way in about 3 catches (5 when it is one letter or so from a listed fish, like Coal Cod and Coral Cod), it is learned: a toast says so, and from then on it is logged by name and misreads of it are corrected to it", "The name is taken from where its colour starts on the pop-up, so a mutation in front of it is never made part of it (Shady Coal Cod was read as mutation Coral + fish Cod)", "Learned names are kept in Documents\BlueFisch\FishNames.ini and listed in F12 reports, so they can be added to the fish list for everyone"]])
+VersionNotes.Push(["BlueFisch 2.6.5", ["Learns fish names the list doesn't have yet (new event fish) from the catch pop-ups. A misread is noise and almost never repeats letter for letter, least of all through both of the reader's filters; a real name does, catch after catch. When a name has been read the same way in about 3 catches (5 when it is one letter or so from a listed fish, like Coal Cod and Coral Cod), it is learned: a toast says so, and from then on it is logged by name and misreads of it are corrected to it", "The name is taken from where its colour starts on the pop-up, so a mutation in front of it is never made part of it (Shady Coal Cod was read as mutation Coral + fish Cod)", "Learned names are kept in Documents\BlueFisch\FishNames.ini and listed in F12 reports, so they can be added to the fish list for everyone"], 1])
 VersionNotes.Push(["BlueFisch 2.6.4", ["Fischmas 3 fish added to the fish list (23 so far: the 19 the guides have named, and Reindory, Iceball, Wreath Wahoo and Oarfishnament read off real catch pop-ups). They were logged as ""name not readable"" or as the wrong fish (Coal Cod as Coral Cod, Reindory as John Dory, St. Nautilus as Nautilus); the rest of the 47 will be added as they are named", "The download zip has BlueFisch.exe and the data files in it again (2.6.3's zip held only the script; updating through BlueFisch was not affected)"]])
 VersionNotes.Push(["BlueFisch 2.6.3", ["Rod colours from pictures now also covers a rod whose bar is found but then lost (its colours match other parts of its minigame - seen with the Fabulous Rod): the second lost bar in a row sends a picture to the vision AI, as when the bar isn't found at all (diagnostic data Full)"]])
 VersionNotes.Push(["BlueFisch 2.6.2", ["Two Accounts: the window whose turn it is is also put on top, not only given focus - otherwise the other window could take its clicks and be what the screen shows. Found by the new end-to-end test, which runs the real BlueFisch against two fake Roblox windows"]])
 VersionNotes.Push(["BlueFisch 2.6.1", ["Two Accounts, checked through: each account keeps its own counts for re-equipping, the Keeper, the Aquarium and totems (they act in its own game); a catch pop-up still being read is settled on its own window before switching; an account whose rod wasn't read never borrows the other's rod and is read again on its next turn; a switch Windows refuses is tried once more; picking Spear or Harpoon mid-run stays on one window; F12 reports say which account had the turn"]])
-VersionNotes.Push(["BlueFisch 2.6.0", ["Two Accounts, rebuilt: one BlueFisch plays both Roblox windows. Pick Two Accounts in the Start button's menu, open Roblox twice (one account each, full screen) and press Start ×2: it catches a fish on one account (cast, bite, reel), switches to the other window and catches one there, and so on. If a bite doesn't come within 20 s it switches anyway. This replaces the two-copies version (2.5.x), which never got the second account fishing", "Each account keeps its own rod (read from its hotbar once) and gets the usual set-up (graphics, zoom, camera) the first time it is played"]])
+VersionNotes.Push(["BlueFisch 2.6.0", ["Two Accounts, rebuilt: one BlueFisch plays both Roblox windows. Pick Two Accounts in the Start button's menu, open Roblox twice (one account each, full screen) and press Start ×2: it catches a fish on one account (cast, bite, reel), switches to the other window and catches one there, and so on. If a bite doesn't come within 20 s it switches anyway. This replaces the two-copies version (2.5.x), which never got the second account fishing", "Each account keeps its own rod (read from its hotbar once) and gets the usual set-up (graphics, zoom, camera) the first time it is played"], 1])
 VersionNotes.Push(["BlueFisch 2.4.12", ["Test two Roblox windows can leave both windows as they are (for example both full screen) and only switch between them; it notes each window's size"]])
 VersionNotes.Push(["BlueFisch 2.4.11", ["Tray menu > Test two Roblox windows: with two Roblox windows open (two accounts), puts them side by side, brings each to the front in turn, presses the rod key and casts, and saves pictures of both after every step - the first step towards fishing two accounts on one PC"]])
 VersionNotes.Push(["BlueFisch 2.4.10", ["Pinions Aria: with 30 %+ progress in hand the bar goes with a note the moment it appears instead of waiting on the fish (it still follows the fish while the fish keeps the note well inside the bar). Today's recordings: 9 of 12 missed notes were reached too late after waiting, several of them notes that had appeared already inside the bar"]])
@@ -28815,6 +28912,10 @@ VersionNotes.Push(["Version 1.0.0", ["Added Remembrance Rod"
 	, "Added Auto Update"
 	, "Updated FAQ"
 	, "Fixed Bugs"]])
+return
+
+BuildVersionsSection:
+gosub, BfVersionNotesLoad
 
 Gui, Font, s13 Bold c%ColorText%, Segoe UI
 Gui, Add, Text, x%CARDX% y120 w%CARDW% h30 HwndhC, Versions
