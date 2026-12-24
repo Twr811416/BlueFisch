@@ -2232,6 +2232,7 @@ BarMinigameSingle:
 MgFightMode := true
 MgRealSeenT := A_TickCount
 BfFightT := A_TickCount
+BfSnapStart()
 BfFishColClean()
 BfPnW := 0, BfPnT := 0, BfPnV := 0, BfPnBadN := 0, PnFlashAt := 0, BfPnBadAt := 0, BfPnVL := 0, BfPnVR := 0, BfPnAltT := 0
 BfPnLand := 0, BfPnCatch := 0, BfPnPend := [], BfPnPrev := [], BfPnFlashSeen := 0, BfPnCovT := 0, BfPnCovX := -999, BfPnMinProg := -1
@@ -2526,7 +2527,21 @@ if (SpecialRod = "Lullaby")
 			}
 		goto BarMinigame2
 		}
+	; its bar is so wide that steering is nearly on/off: hold while the fish is right of the bar's
+	;   middle, let go once it is in the bar's left third, and in between keep doing the same
+	;   (PrecisionHold / PrecisionRelease hold presses back until the metronome is on white)
+	LullFx := GetFishPos()
+	MoveHudBarSpan(RunLeft, RunWidth)
 	Tip(9, "Lullaby: metronome on " . (LullOnWhite ? "white" : "black") . ", " . LullSecN . " white part(s)")
+	if (LullFx >= 0 and RunWidth > 8)
+		{
+		FishX := LullFx
+		if (LullFx > RunLeft + RunWidth * 0.5)
+			gosub, PrecisionHold
+		else if (LullFx < RunLeft + RunWidth / 3)
+			gosub, PrecisionRelease
+		}
+	goto BarMinigame2
 	}
 
 if (SpecialRod = "Tranquility")
@@ -3522,9 +3537,9 @@ return
 
 PrecisionRelease:
 ; Lullaby: once let go, it can only be pressed again on white - so off white, a press is kept
-;   until the fish is in the left quarter of the bar or past it
+;   until the fish is in the left third of the bar or past it
 if (SpecialRod = "Lullaby" and PrecisionDown and LullBarUp and !LullOnWhite
-	and FishX >= 0 and RunWidth > 0 and FishX > RunLeft + RunWidth * 0.25)
+	and FishX >= 0 and RunWidth > 0 and FishX > RunLeft + RunWidth / 3)
 	return
 if (PrecisionDown)
 	{
@@ -6471,6 +6486,123 @@ BfDodgeMend() {
 		}
 }
 
+; ---- Lullaby's bar and fish line (measured from screenshots) ----
+; Its bar is a wide pastel band (pink to yellow to light blue, brightness about 235) that can
+;   cover three quarters of the track; the track around it is grey with a moon picture and glow
+;   (brightness 55-160), and at its ends a bright frame. The bar: the longest stretch brighter than
+;   200 (gaps up to 6 % of the track for the fish line and the star) on three rows, the median of
+;   their ends (the middle row can run on into the frame). Read like that on two screenshots:
+;   737-1299 and 717-1309 px, where the old reading gave a 66 px bar.
+BfLullBar() {
+	global pCaptureBits, CaptureW, CaptureH, RunLeft, RunWidth, BarScanRow, BarWidthTrusted, FishBarLeft
+	static step := 2
+	if (!pCaptureBits or CaptureW < 40 or CaptureH < 4)
+		return false
+	ls := [], rs := []
+	gapMax := Max(6, Round(CaptureW * 0.06))
+	for i, fr in [0.25, 0.5, 0.75]
+		{
+		base := pCaptureBits + Round((CaptureH - 1) * fr) * CaptureW * 4
+		bs := -1, be := -1, s0 := -1, e0 := -1, gp := 0
+		x := 0
+		while (x < CaptureW)
+			{
+			c := NumGet(base + 0, x * 4, "UInt")
+			if ((((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)) >= 600)
+				{
+				if (s0 < 0)
+					s0 := x
+				e0 := x, gp := 0
+				}
+			else if (s0 >= 0)
+				{
+				gp += step
+				if (gp > gapMax)
+					{
+					if (e0 - s0 > be - bs)
+						bs := s0, be := e0
+					s0 := -1, gp := 0
+					}
+				}
+			x += step
+			}
+		if (s0 >= 0 and e0 - s0 > be - bs)
+			bs := s0, be := e0
+		if (bs >= 0 and be - bs >= CaptureW * 0.05)
+			ls.Push(bs), rs.Push(be + step)
+		}
+	if (ls.Length() < 2)
+		return false
+	l := MedianOf(ls), r := MedianOf(rs)
+	if (r - l < CaptureW * 0.05)
+		return false
+	RunLeft := FishBarLeft + l, RunWidth := r - l
+	BarScanRow := Round((CaptureH - 1) * 0.5)
+	BarWidthTrusted := true
+	return true
+}
+
+; the fish line: a dark mark 3-45 px wide inside the bar. The star always drawn at the bar's
+;   middle is dark too: a mark within 14 px of the middle is the star, unless it is the only one
+;   (the fish line then lies over it). The mark nearest the fish's last place wins.
+BfLullFish() {
+	global pCaptureBits, CaptureW, CaptureH, RunLeft, RunWidth, FishBarLeft, LastFishX
+	if (!pCaptureBits or CaptureW < 40 or CaptureH < 4 or RunWidth < 10)
+		return -1
+	bl := Max(0, Round(RunLeft - FishBarLeft)), br := Min(CaptureW - 1, Round(RunLeft - FishBarLeft + RunWidth))
+	mid := (bl + br) / 2
+	for i, fr in [0.5, 0.3, 0.7]
+		{
+		base := pCaptureBits + Round((CaptureH - 1) * fr) * CaptureW * 4
+		runs := [], ds := -1, de := -1, gp := 0
+		x := bl
+		while (x <= br)
+			{
+			c := NumGet(base + 0, x * 4, "UInt")
+			if ((((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)) < 360)
+				{
+				if (ds < 0)
+					ds := x
+				de := x, gp := 0
+				}
+			else if (ds >= 0)
+				{
+				gp++
+				if (gp > 6)
+					{
+					runs.Push([ds, de])
+					ds := -1, gp := 0
+					}
+				}
+			x++
+			}
+		if (ds >= 0)
+			runs.Push([ds, de])
+		cand := []
+		for j, rn in runs
+			if (rn[2] - rn[1] >= 3 and rn[2] - rn[1] <= 45)
+				cand.Push((rn[1] + rn[2]) / 2)
+		if (!cand.Length())
+			continue
+		if (cand.Length() > 1)
+			{
+			keep := []
+			for j, c in cand
+				if (Abs(c - mid) > 14)
+					keep.Push(c)
+			if (keep.Length())
+				cand := keep
+			}
+		ref := (LastFishX >= 0) ? LastFishX - FishBarLeft : mid
+		best := cand[1]
+		for j, c in cand
+			if (Abs(c - ref) < Abs(best - ref))
+				best := c
+		return FishBarLeft + best
+		}
+	return -1
+}
+
 BfDodgeFree(c, bad) {
 	for i, b in bad
 		if (c > b[1] and c < b[2])
@@ -6882,9 +7014,114 @@ BfB64File(path) {
 	return out
 }
 
+; ---- Snapshots of a new rod -------------------------------------------------------------------------
+; The first fight with a rod nobody has confirmed yet (not on the plays-well list, no community
+;   fights for it, not snapped on this PC before) sends three pictures of the minigame strip from
+;   its start - 0.8, 2.1 and 3.4 s in - so the vision AI and the maintainer see the bar, the fish
+;   line and anything that changes. Diagnostic data Full only; once per rod per PC (Tuning.ini,
+;   [snapped]). They go one at a time, each when the last one's answer is in.
+BfSnapStart() {
+	global BfSnapLeft, BfSnapNext, BfSnapRod, BfTelOn, BfShotOn, BfTelUrl, FishingMethod, BfRodName, DataDir, BfWatch
+	BfSnapLeft := 0
+	if (BfTelOn != 1 or BfShotOn != 1 or BfTelUrl = "" or FishingMethod != "Rod" or BfWatch or !BfSnapIsNew(BfRodName))
+		return
+	BfSnapRod := BfRodName, BfSnapLeft := 3, BfSnapNext := A_TickCount + 800
+	k := BfKey(BfRodName != "" ? BfRodName : "unknown")
+	IniWrite, 1, %DataDir%\Tuning.ini, snapped, %k%
+	BfLog("New rod (" . (BfRodName != "" ? BfRodName : "not read") . "): three pictures of this fight's start go to the vision AI")
+	SetTimer, BfSnapTick, 100
+}
+
+BfSnapIsNew(rod) {
+	global BfComm, DataDir
+	static good := ["shady", "olympian godbreaker", "volcanic", "plaguereaver", "sunken", "seraphic", "scavenger", "merlin"]
+	k := BfKey(rod != "" ? rod : "unknown")
+	IniRead, done, %DataDir%\Tuning.ini, snapped, %k%, 0
+	if (done = 1)
+		return false
+	if (rod = "")
+		return true
+	StringLower, lr, rod
+	for i, g in good
+		if InStr(lr, g)
+			return false
+	if (IsObject(BfComm))
+		for key, v in BfComm
+			if (SubStr(key, 1, StrLen(k) + 3) = "R|" . k . "|")
+				return false
+	return true
+}
+
+BfSnapTick:
+if (!MgInPlay or BfSnapLeft <= 0)
+	{
+	SetTimer, BfSnapTick, Off
+	BfSnapLeft := 0
+	BfSnapSendNext()
+	return
+	}
+if (A_TickCount < BfSnapNext)
+	return
+BfSnapGrab(4 - BfSnapLeft)
+BfSnapLeft := BfSnapLeft - 1, BfSnapNext := A_TickCount + 1300
+BfSnapSendNext()
+return
+
+BfSnapGrab(n) {
+	global BfSnapQ, BfSnapRod, DataDir
+	p := BfShotGrab(w, h, trTop, trBot)
+	if (!p)
+		return
+	dir := DataDir . "\Logs\Shots"
+	if !InStr(FileExist(dir), "D")
+		FileCreateDir, %dir%
+	FormatTime, st, , yyyy-MM-dd_HH-mm-ss
+	f := dir . "\" . st . "_" . n . "_" . RegExReplace(BfSnapRod != "" ? BfSnapRod : "rod", "[^\w' -]") . ".png"
+	if (!BfSavePng(p, w, h, f))
+		return
+	e := {f: f, w: w, h: h, top: trTop, bot: trBot, rod: BfSnapRod, why: "new rod " . n . "/3"}
+	e.SetCapacity("b", w * h * 4)
+	DllCall("RtlMoveMemory", "Ptr", e.GetAddress("b"), "Ptr", p, "UPtr", w * h * 4)
+	if (!IsObject(BfSnapQ))
+		BfSnapQ := []
+	BfSnapQ.Push(e)
+}
+
+BfSnapSendNext() {
+	global BfSnapQ, BfShotReq, BfShotT, BfShotRod, BfShotW, BfShotH, BfShotTop, BfShotBot, BfShotBits, BfShotInfoOnly
+	global BfTelUrl, BfTelId, BfTelNick, BfVer, BfRodEnch, SpecialRod, FishingMethod, FishColor, BarLeftColor, BfTelOn
+	if (IsObject(BfShotReq) or !IsObject(BfSnapQ) or !BfSnapQ.Length() or BfTelOn != 1 or BfTelUrl = "")
+		return
+	e := BfSnapQ.RemoveAt(1)
+	b64 := BfB64File(e.f)
+	if (b64 = "" or StrLen(b64) > 1800000)
+		return
+	n := e.w * e.h * 4
+	VarSetCapacity(BfShotBits, n, 0)
+	DllCall("RtlMoveMemory", "Ptr", &BfShotBits, "Ptr", e.GetAddress("b"), "UPtr", n)
+	BfShotW := e.w, BfShotH := e.h, BfShotTop := e.top, BfShotBot := e.bot, BfShotRod := e.rod, BfShotInfoOnly := true
+	d := {kind: "shot", v: BfVer, id: BfTelId, nick: BfTelNick, why: e.why, rod: e.rod, ench: BfRodEnch, special: SpecialRod
+		, method: FishingMethod, w: e.w, h: e.h, trackTop: e.top, trackBottom: e.bot, fishCol: FishColor, barCol: BarLeftColor, png: b64}
+	try
+		{
+		r := ComObjCreate("WinHttp.WinHttpRequest.5.1")
+		r.SetTimeouts(5000, 10000, 60000, 60000)
+		r.Open("POST", BfTelUrl, true)
+		r.SetRequestHeader("Content-Type", "text/plain; charset=utf-8")
+		r.Send(BfJson(d))
+		}
+	catch
+		return
+	BfShotReq := r, BfShotT := A_TickCount
+	BfLog("Snapshot " . e.why . " of the " . (e.rod != "" ? e.rod : "unread rod") . " minigame sent")
+	SetTimer, BfShotCheck, 1000
+}
+
 BfShotSend(why) {
 	global BfTelUrl, BfTelId, BfTelNick, BfVer, BfRodName, BfRodEnch, SpecialRod, FishingMethod, DataDir
 	global BfShotReq, BfShotT, BfShotRod, BfShotW, BfShotH, BfShotTop, BfShotBot, BfShotBits, FishColor, BarLeftColor
+	global BfShotInfoOnly
+	BfShotInfoOnly := false
 	p := BfShotGrab(w, h, trTop, trBot)
 	if (!p)
 		return
@@ -6936,11 +7173,12 @@ if (BfShotOk = 1)
 	try BfShotTxt := BfShotReq.ResponseText
 BfShotReq := ""
 BfShotAnswer(BfShotTxt)
+BfSnapSendNext()
 return
 
 ; "colors<TAB>bar=0x..,0x..<TAB>fish=0x..<TAB>track=0x.." -> checked against the crop, then kept
 BfShotAnswer(t) {
-	global BfShotRod, DataDir, BfRodName, BfRodApplied
+	global BfShotRod, DataDir, BfRodName, BfRodApplied, BfShotInfoOnly, BfLastWhy, BfLastOn
 	if (SubStr(t, 1, 6) != "colors")
 		{
 		BfLog("Snapshot: no colours came back" . (t != "" ? " (" . SubStr(t, 1, 60) . ")" : ""))
@@ -6955,6 +7193,14 @@ BfShotAnswer(t) {
 	if (bar = "" or fish = "")
 		{
 		BfLog("Snapshot: the colours that came back don't fit the picture (bar " . v.bar . ", fish " . v.fish . ") - not used")
+		return
+		}
+	; a new rod's start-of-fight snapshot: its colours are only taken up when its fights go badly
+	;   (the bar lost, the fish line lost, or the fish in the bar less than 60 % of the time) - a
+	;   rod that plays fine keeps what it has, and the picture stays on the sheet for a look
+	if (BfShotInfoOnly and !(BfLastWhy = "barlost" or BfLastWhy = "nofishline" or (BfLastOn >= 0 and BfLastOn < 60)))
+		{
+		BfLog("Snapshot: " . (BfShotRod != "" ? BfShotRod : "this rod") . "'s colours read (bar " . bar . ", fish " . fish . ") - its fights go fine, so they are not changed")
 		return
 		}
 	k := BfKey(BfShotRod != "" ? BfShotRod : "unknown")
@@ -22610,6 +22856,8 @@ BarPresent() {
 			}
 		return false
 		}
+	if (SpecialRod = "Lullaby")
+		return BfLullBar()
 	if (ControlMode = "Lines")
 		{
 		if (LineScan())
@@ -25222,6 +25470,13 @@ GetFishPos() {
 		{
 		TryhardScan()
 		return TryFishX
+		}
+	if (SpecialRod = "Lullaby")
+		{
+		lfx := BfLullFish()
+		if (lfx >= 0)
+			LastFishX := lfx
+		return (lfx >= 0) ? lfx : LastFishX
 		}
 	if (ControlMode = "Lines")
 		{
@@ -29223,6 +29478,7 @@ BfVersionNotesLoad:
 if (IsObject(VersionNotes) and VersionNotes.Length())
 	return
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.8.2", ["Lullaby: its wide pastel bar is read properly (it was read as 66 px wide instead of about 590), and its fish line told apart from the star in the bar's middle; steering it is on/off - held while the fish is right of the bar's middle, let go once it is in the left third", "A rod nobody has confirmed yet sends three pictures from the start of its first fight to the vision AI (diagnostic data Full; once per rod); its colours are only changed if its fights go badly"]])
 VersionNotes.Push(["BlueFisch 2.8.1", ["Lullaby: the bar is steered as on other rods, and a press only starts while the metronome is on white (once started it is held as long as needed); a press on black only when the fish is about to get away", "Apollo's Sunshot: its bar, about as dark as the track, is now found by its colour, and its fish line by its pale edges (before, the minigame wasn't even noticed)", "A rod whose bar nothing else finds is looked for by its colour, and learned that way", "Dodge boss attacks (General, on): when a boss marks the spot it will hit (Wyvern, Legionnaire Lamprey, Kerauno Wyrm, Styx Angler, Tidecrasher Archon...), the bar moves out from under the mark"], 1])
 VersionNotes.Push(["BlueFisch 2.8.0", ["Boss fish: fights with Megalodon, Kraken, Scylla, Bloop Fish, Olympian Devil and other hunt fish are played to the end - up to 30 minutes while the fish still moves (they reel 80-95 % slower; before, a fight was given up after 5 minutes)", "When a boss throws the bar to the side and the button does nothing, BlueFisch waits it out and carries on, and that fight doesn't spoil the rod's learned steering or tuning", "The README has a boss guide: what each boss does in the minigame and how to win it"], 1])
 VersionNotes.Push(["BlueFisch 2.7.10", ["Fixed: All changes in the What's new window broke the main window", "Versions page: long notes are shown in full instead of cut off after one line"]])
