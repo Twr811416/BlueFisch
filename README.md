@@ -4,6 +4,16 @@ A Fisch macro for rod, spear and harpoon fishing. BlueFisch by 816, based on Dee
 
 DISCLAIMER : THIS PROJECT WAS ASSISTED USING GENERATIVE AI. I do not condone overreliance on AI, but this initially just started as a small project for me and people I wanted to have an easier time!
 
+## Rod support
+
+Most rods play with the normal steering, and many have been fished hundreds of times. Some are still being worked on:
+
+- **Plays well:** Shady, Olympian Godbreaker, Volcanic, Plaguereaver, Sunken, Seraphic, Scavenger, Merlin's Staff, and most ordinary rods.
+- **Still being improved** (watch a few fights before leaving it running): Fabulous Rod, Halibut Harpoon, Pinion's Aria, Onirifalx, Nate's Blade.
+- **Not supported yet** (special mechanics): D.R.E.D., Black Fairy, Rod of the Singularity.
+
+A rod that doesn't play well? In BlueFisch, **About > Request a rod fix** - say which rod and what goes wrong. Requests decide what gets fixed next.
+
 ## Install
 
 1. **[Download BlueFisch.zip](https://github.com/Twr811416/BlueFisch/raw/main/BlueFisch.zip)**
