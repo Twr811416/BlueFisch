@@ -33,9 +33,25 @@ Boss and hunt fish use the normal reeling bar, with attacks on top. They also re
 - A fight is played to the end while the fish is still moving, for up to 30 minutes. Before 2.8.0 it gave up at 5 minutes.
 - A shrunk bar is followed as it shrinks and grows back.
 - When the bar is thrown to the side and the button does nothing, BlueFisch waits it out. It then carries on.
+- **Dodging marked attacks** (General > Dodge boss attacks, on by default, normal rods only). Many bosses mark the spot an attack will hit a moment before it lands: the Wyvern's red area with a !, the Legionnaire Lamprey's red area, the Kerauno Wyrm's blue ! and yellow area, the Styx Angler's beam warning, and the Tidecrasher Archon's trident. BlueFisch moves the bar out from under the mark, as near the fish as it can, and back once it has gone.
 - Those fights don't count against the rod's learned steering, its self-tuning or the community tuning.
 
-**Not yet:** dodging the Tidecrasher Archon's tridents and orbs, the tsunami, and the Flame Slasher's flames. BlueFisch has no pictures of what they look like on screen yet. If you fight one, press **F12** during the fight and send the report.
+**Still to check against the real game:** the mark colours come from the wiki descriptions, not from pictures. With diagnostic data on Full, the first mark BlueFisch dodges sends one picture of the minigame, so the dodging can be checked. If it dodges something that isn't an attack, untick the box and press **F12**.
+
+**Wiki figures for other special fights:**
+
+| Fish | What it does |
+|---|---|
+| **Wyvern** | Every 5-15 s, a red area with a ! appears on the bar and the Wyvern dives onto it: -15 % progress and a smaller bar for a moment. Reels 90 % slower. |
+| **Legionnaire Lamprey** | A red area, then a sword falls there about 2 s later. Also a sword that swings left or right after 1 s, arrows from both sides, and bites (-15 %, bar -8 % for 1.5 s; in a War Surge -25 % and -12 % for 2 s). Reels 90 % slower. |
+| **Kerauno Wyrm** | A small blue ! where an electric orb dives 1 s later, and a yellow area (30 % of the bar) for a lightning strike 1 s later. Reels 81 % slower. |
+| **Styx Angler** | A warning, then a purple beam 1 s later that takes a lot of progress. Reels 92 % slower. |
+| **Helios Sunray** | A harp falls over the fish (10 % of the bar), and a glare. Reels 85-90 % slower. |
+| **Profane Leviathan** | Past 30-50 % progress, a whip (up to 4 times) takes 35 % and shrinks the bar 70 % for 5 s. Reels 96 % slower. |
+| **Colossal Ethereal Dragon** | A pulse adds 25 % progress, then takes 35 % about a second later, at most every 5.5 s. |
+| **Phantom Megalodon** | A rampage takes 40 % and shrinks the bar 25 % for 2 s. |
+
+The Flame Slasher's flames and the Tidecrasher Archon's tsunami aren't handled yet: there are no pictures of them.
 
 ## Install
 

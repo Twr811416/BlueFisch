@@ -9,13 +9,16 @@
 ;   Args: name  logfile  biteMs  [shakesNeeded - Enter presses before the reel; 0 (default) = none,
 ;   shakes have little bearing on the tests]  [boss - 1 = a boss fish: every 5-8 s it throws the bar
 ;   to one side for 1.5 s (the mouse does nothing meanwhile) and shrinks it by a quarter, and
-;   progress fills at a third of the speed, as boss and hunt fish do]
+;   progress fills at a third of the speed, as boss and hunt fish do; every 3-5 s it also marks a
+;   red patch (an eighth of the track) where the bar is, and 1.5 s later "hits" it: a bar still
+;   over it loses 15 progress - logged as hit or dodged]  [skin - apollo = Apollo's Sunshot's colours,
+;   measured from a screenshot: a bar about as dark as the track, told apart only by its hue]
 #NoEnv
 #SingleInstance Off
 #Persistent
 SetBatchLines, -1
 Name := A_Args[1], LogF := A_Args[2], BiteMs := A_Args[3] + 0, ShakesNeeded := (A_Args[4] != "") ? A_Args[4] + 0 : 0
-Boss := (A_Args[5] = "1"), ThrowUntil := 0, NextThrow := 0, Throws := 0
+Boss := (A_Args[5] = "1"), ThrowUntil := 0, NextThrow := 0, Throws := 0, MarkUntil := 0, NextMark := 0, Hits := 0, Dodged := 0
 State := "idle", RodOut := true, Held := false, Shakes := 0
 Gui, +LastFound -Caption +HwndGameHwnd
 Gui, Color, 2F4F6F
@@ -29,7 +32,10 @@ Gui, Add, Text, x40 y40 w600 h40 cFFFFFF vInfo, % Name . ": idle"
 ; the minigame is painted straight onto the window in Fisch's exact colours (controls would be
 ;   drawn in the system's own theme colours)
 BrBg := Brush(0x2F4F6F), BrTrack := Brush(0x101218), BrBar := Brush(0xF1F1F1), BrFish := Brush(0x434B5B)
-BrProgBg := Brush(0x202020), BrProg := Brush(0xFFFFFF)
+Skin := A_Args[6]
+if (Skin = "apollo")
+	BrTrack := Brush(0x2C242C), BrBar := Brush(0x412A20), BrFish := Brush(0x37241B), BrEdge := Brush(0xA0745D), BrRim := Brush(0xCFA188)
+BrProgBg := Brush(0x202020), BrProg := Brush(0xFFFFFF), BrMark := Brush(0xE02828)
 OnMessage(0x201, "OnDown")
 OnMessage(0x202, "OnUp")
 OnMessage(0x100, "OnKey")
@@ -73,7 +79,16 @@ Paint(shown) {
 		{
 		Box(hdc, TrL, TrT, TrW, TrH, BrTrack)
 		Box(hdc, BarX, TrT, BarW, TrH, BrBar)
-		Box(hdc, FishX - 3, TrT, 6, TrH, BrFish)
+		if (Skin = "apollo")
+			{
+			Box(hdc, BarX, TrT, 1, TrH, BrRim), Box(hdc, BarX + BarW - 1, TrT, 1, TrH, BrRim)
+			Box(hdc, FishX - 5, TrT, 10, TrH, BrFish)
+			Box(hdc, FishX - 5, TrT, 1, TrH, BrEdge), Box(hdc, FishX + 4, TrT, 1, TrH, BrEdge)
+			}
+		else
+			Box(hdc, FishX - 3, TrT, 6, TrH, BrFish)
+		if (MarkUntil)
+			Box(hdc, MarkL, TrT, MarkW, TrH, BrMark)
 		Box(hdc, TrL + TrW / 4, PrY, TrW / 2, 8, BrProgBg)
 		Box(hdc, TrL + TrW / 4, PrY, TrW / 2 * Max(0, Min(100, Progress)) / 100, 8, BrProg)
 		}
@@ -129,6 +144,7 @@ StartReel() {
 	State := "reel", BarX := (TrL + TrR) / 2 - BarW / 2, BarV := 0, FishX := (TrL + TrR) / 2, Progress := 30, ReelT := A_TickCount
 	FishTgt := FishX
 	BarW0 := BarW, NextThrow := A_TickCount + 4000, ThrowUntil := 0, Throws := 0
+	NextMark := A_TickCount + 3000, MarkUntil := 0, Hits := 0, Dodged := 0
 	Paint(true)
 	L("reel start")
 	GuiControl,, Info, % Name . ": reeling"
@@ -140,7 +156,7 @@ EndReel(how) {
 	Paint(false)
 	if (Boss)
 		BarW := BarW0
-	L(how . " " . Round((A_TickCount - ReelT) / 1000, 1) . "s" . (Boss ? " after " . Throws . " throws" : ""))
+	L(how . " " . Round((A_TickCount - ReelT) / 1000, 1) . "s" . (Boss ? " after " . Throws . " throws, marks hit " . Hits . " dodged " . Dodged : ""))
 	GuiControl,, Info, % Name . ": " . how
 }
 
@@ -169,6 +185,23 @@ if (ThrowUntil and A_TickCount >= ThrowUntil)
 	Random, nt, 5000, 8000
 	NextThrow := A_TickCount + nt
 	}
+if (Boss and !MarkUntil and !ThrowUntil and A_TickCount >= NextMark)
+	{
+	MarkW := TrW / 8
+	Random, off, % -TrW / 20, % TrW / 20
+	MarkL := Max(TrL, Min(TrR - MarkW, BarX + BarW / 2 - MarkW / 2 + off)), MarkUntil := A_TickCount + 1500
+	L("mark " . Round(MarkL) . "-" . Round(MarkL + MarkW) . " bar " . Round(BarX) . "-" . Round(BarX + BarW) . " fish " . Round(FishX))
+	}
+if (MarkUntil and A_TickCount >= MarkUntil)
+	{
+	MarkUntil := 0
+	if (BarX < MarkL + MarkW and BarX + BarW > MarkL)
+		Hits++, Progress -= 15, L("mark hit, bar " . Round(BarX) . "-" . Round(BarX + BarW) . " fish " . Round(FishX))
+	else
+		Dodged++, L("mark dodged")
+	Random, nm, 3000, 5000
+	NextMark := A_TickCount + nm
+	}
 if (ThrowUntil)
 	BarV := ThrowDir * 900
 else
@@ -185,6 +218,8 @@ if (Abs(FishX - FishTgt) < 4)
 	}
 FishX += (FishTgt > FishX ? 1 : -1) * 120 * dt
 inBar := (FishX >= BarX and FishX <= BarX + BarW)
+if ((Skin != "" or Boss) and (!TraceT or A_TickCount - TraceT >= 250))
+	TraceT := A_TickCount, L("pos bar " . Round(BarX) . "+" . Round(BarW) . " fish " . Round(FishX) . " prog " . Round(Progress) . (Held ? " held" : ""))
 Progress += (inBar ? (Boss ? 4 : 12) : (Boss ? -4 : -10)) * dt
 Paint(true)
 if (Progress >= 100)

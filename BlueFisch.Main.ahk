@@ -2494,21 +2494,17 @@ if (UiHandsOff(false))
 	MgSleep(10)
 	goto BarMinigame2
 	}
+; Lullaby: holding moves the bar as on any rod, but a press may only START while the metronome
+;   is on a white part (one started there can be held wherever it moves on); a press started on
+;   black costs progress (it doesn't spoil a perfect catch). So with the bar on screen it is
+;   steered as usual, with presses held back until the metronome is on white (see PrecisionHold
+;   and PrecisionRelease); without it, the old way: a tap each time the metronome reaches white.
 if (SpecialRod = "Lullaby")
 	{
-	if (LullScan())
-		{
-		send {lbutton down}
-		MgSleep(20)
-		send {lbutton up}
-		LullClicks := LullClicks + 1
-		Tip(9, "Lullaby: " . LullSecN . " light sector(s), hits " . LullClicks . " (last #" . LullHitSec . ")")
-		}
+	LullHit := LullScan()
+	LullBarUp := (LullActive and (BarPresent() or FishLineVisible()))
 	if (LullActive)
-		{
-		LullSeen := true
-		LullGoneN := 0
-		}
+		LullSeen := true, LullGoneN := 0
 	else if (LullSeen)
 		{
 		LullGoneN := LullGoneN + 1
@@ -2518,7 +2514,19 @@ if (SpecialRod = "Lullaby")
 			goto BarMinigameOver
 			}
 		}
-	goto BarMinigame2
+	if (!LullBarUp)
+		{
+		if (LullHit)
+			{
+			send {lbutton down}
+			MgSleep(20)
+			send {lbutton up}
+			LullClicks := LullClicks + 1
+			Tip(9, "Lullaby: " . LullSecN . " light sector(s), hits " . LullClicks . " (last #" . LullHitSec . ")")
+			}
+		goto BarMinigame2
+		}
+	Tip(9, "Lullaby: metronome on " . (LullOnWhite ? "white" : "black") . ", " . LullSecN . " white part(s)")
 	}
 
 if (SpecialRod = "Tranquility")
@@ -2698,6 +2706,8 @@ if (FoundBar and RunWidth > 0 and BarWCal > 40 and InStr(BfRodName, "Fabulous"))
 	FabLastX := RunLeft + RunWidth / 2
 	}
 
+if (FoundBar and RunWidth > 0)
+	BfDodgeMend()
 if (FoundBar and RunWidth > 0)
 	{
 	if (BarWidthTrusted and !(BarWCal > 0 and RunWidth > BarWCal * 1.3))
@@ -3218,7 +3228,7 @@ if (PrevSampleT > 0)
 		BarVel := VsA*rawBarVel + (1-VsA)*BarVel
 		FishVel := VsA*rawFishVel + (1-VsA)*FishVel
 		; every frame teaches Smart steering how this rod's bar moves (on or off)
-		if (!BfBossN)
+		if (!BfBossFight())
 			BfPhysLearn(tNowP / QpcFreq, BarX, PrecisionDown, RunWidth / 2)
 		PrevBarX := BarX
 		PrevFishX := FishX
@@ -3232,6 +3242,9 @@ else
 	PrevSampleT := tNowP
 	}
 
+; a boss's warning mark under the bar: steer for the nearest safe place instead of the fish
+if (DgTgt >= 0 and FishX >= 0)
+	FishX := DgTgt, FishVel := 0
 PosError := BarX - FishX             
 RelVel := BarVel - FishVel
 if (SpecialRod = "Dreambreaker")
@@ -3480,6 +3493,11 @@ else
 goto BarMinigame2
 
 PrecisionHold:
+; Lullaby: a press may only start with the metronome on white - unless the fish is about to
+;   leave the bar on the right (a press on black only costs some progress)
+if (SpecialRod = "Lullaby" and !PrecisionDown and LullBarUp and !LullOnWhite
+	and !(FishX >= 0 and RunWidth > 0 and FishX > RunLeft + RunWidth * 0.85))
+	return
 if (!PrecisionDown)
 	{
 	if (SpecialRod = "Requiem" and ReelMinRelease > 0 and PrecisionUpAt)
@@ -3503,6 +3521,11 @@ if (!GetKeyState("LButton") or ((ReelNow - PrecisionResendAt) * 1000.0 / QpcFreq
 return
 
 PrecisionRelease:
+; Lullaby: once let go, it can only be pressed again on white - so off white, a press is kept
+;   until the fish is in the left quarter of the bar or past it
+if (SpecialRod = "Lullaby" and PrecisionDown and LullBarUp and !LullOnWhite
+	and FishX >= 0 and RunWidth > 0 and FishX > RunLeft + RunWidth * 0.25)
+	return
 if (PrecisionDown)
 	{
 	if (SpecialRod = "Requiem" and ReelMinHold > 0 and PrecisionDownAt)
@@ -3569,8 +3592,8 @@ send {rbutton up}
 PrecisionDown := false
 MgInPlay := false
 BfLog("Rod minigame over (" . (MgOverWhy = "" ? "bar gone" : MgOverWhy) . ")")
-if (BfBossN)
-	BfLog("Boss fight: the bar was thrown to the side " . BfBossN . " time(s), " . Round(BfFightT ? (A_TickCount - BfFightT) / 1000 : 0) . " s in all")
+if (BfBossFight())
+	BfLog("Boss fight: bar thrown " . BfBossN . " time(s), attack marks dodged " . BfDodgeN . ", " . Round(BfFightT ? (A_TickCount - BfFightT) / 1000 : 0) . " s in all")
 if (SpecialRod = "Pinions Aria")
 	BfPnFightEnd()
 if (BfWatch)
@@ -6188,6 +6211,12 @@ BfBossReset() {
 	global BfBossN, BfBossOn, BfBossPinT, BfBossEndT, BfBossInT, BfBossHeld, BfBossLongT, MgAliveT, MgAliveFx
 	BfBossN := 0, BfBossOn := false, BfBossPinT := 0, BfBossEndT := 0, BfBossInT := A_TickCount, BfBossHeld := -1
 	BfBossLongT := 0, MgAliveT := A_TickCount, MgAliveFx := -1
+	BfDodgeReset()
+}
+
+BfBossFight() {
+	global BfBossN, BfDodgeN
+	return BfBossN or BfDodgeN
 }
 
 BfBossTick(left, width, fishX, held) {
@@ -6197,6 +6226,7 @@ BfBossTick(left, width, fishX, held) {
 	; the fish still moving: the fight is going (see BarCalculationFailsafe)
 	if (fishX >= 0 and (MgAliveFx < 0 or Abs(fishX - MgAliveFx) > 4))
 		MgAliveT := now, MgAliveFx := fishX
+	BfDodgeTick(left, width, fishX)
 	if (held != BfBossHeld)
 		BfBossHeld := held, BfBossInT := now
 	; a long fight: once, at 2 minutes
@@ -6242,6 +6272,210 @@ BfBossTick(left, width, fishX, held) {
 BfBossCalm() {
 	global BfBossOn, BfBossEndT
 	return BfBossOn or (BfBossEndT and A_TickCount - BfBossEndT < 800)
+}
+
+; ---- Dodging a boss's marked attacks ----
+; Many boss and hunt fish mark the spot on the bar an attack will hit, a moment before it lands:
+;   - Wyvern: a red area with a ! and beeps, then it dives onto it from the top (-15 % progress,
+;     smaller bar), every 5-15 s
+;   - Legionnaire Lamprey: an area marked red, a sword falls there ~2 s later; also a sword that
+;     swings left or right after 1 s, and arrows from both sides
+;   - Kerauno Wyrm: a small blue ! - an electric orb dives there after 1 s; and a yellow area
+;     (30 % of the bar) a lightning strike hits 1 s later
+;   - Styx Angler: a warning, then a purple beam 1 s later
+;   - Tidecrasher Archon: a warning, then a trident 1 s later; a blue orb hovers 2-3 s and drops
+;   - Helios Sunray: a harp over the fish (10 % of the bar) falls; Olympian Devil: all of these
+; The track is dark and a normal bar white or pale, so a strongly coloured patch on the track is
+;   such a mark. Two rows of the track are read, every third pixel. What is coloured in the first
+;   1.2 s of the fight (decorations, the rod's own bar colours) doesn't count, nor a patch that
+;   stays more than 5 s, nor one over most of the track (a glow over the screen). For a mark (and
+;   0.35 s after it goes, while the attack lands) the bar steers for the nearest place clear of it,
+;   instead of the fish - the fish leaves the bar for a moment, which costs far less than a hit.
+;   Normal rods only: special rods' bars, notes and circles have these colours.
+BfDodgeReset() {
+	global DgMask, DgBarCls, DgAge, DgHold, DgTgt, BfDodgeN, DgLogT, DgPrevN
+	DgMask := {}, DgBarCls := 0, DgAge := {}, DgHold := [], DgTgt := -1, BfDodgeN := 0, DgLogT := 0, DgPrevN := 0
+}
+
+BfWarnClass(c) {
+	b := c & 0xFF, g := (c >> 8) & 0xFF, r := (c >> 16) & 0xFF
+	mx := Max(r, g, b), mn := Min(r, g, b)
+	if (mx < 150 or mx - mn < 110)
+		return 0
+	if (r = mx and g < 100 and b < 110)
+		return 1
+	if (r > 190 and g > 120 and b < 90)
+		return 2
+	if (r > 120 and b > 150 and g < 90)
+		return 4
+	if (b = mx and b > 190 and r < 100)
+		return 8
+	return 0
+}
+
+BfDodgeTick(left, width, fishX) {
+	global BfDodgeOn, SpecialRod, BfRodName, FishingMethod, BfWatch, BfFightT, pCaptureBits, CaptureW, CaptureH
+	global FishBarLeft, FishBarRight, DgMask, DgBarCls, DgAge, DgHold, DgTgt, BfDodgeN, DgLogT, DgPrevN
+	static step := 3
+	DgTgt := -1
+	if (!BfDodgeOn or SpecialRod != "None" or InStr(BfRodName, "Fabulous") or FishingMethod != "Rod" or BfWatch
+		or !pCaptureBits or CaptureW < 60 or CaptureH < 4 or width < 8 or !IsObject(DgMask))
+		return
+	now := A_TickCount
+	base := (now - BfFightT < 1200)
+	span := FishBarRight - FishBarLeft
+	bl := left - FishBarLeft, br := bl + width
+	; what each column (every third pixel) shows, from two rows of the track
+	cols := {}
+	for i, fr in [0.33, 0.67]
+		{
+		p := pCaptureBits + (Round(CaptureH * fr) * CaptureW * 4)
+		x := 0
+		while (x < CaptureW)
+			{
+			k := BfWarnClass(NumGet(p + 0, x * 4, "UInt"))
+			if (k)
+				{
+				ci := x // step
+				cols[ci] := (cols.HasKey(ci) ? cols[ci] : 0) | k
+				}
+			x += step
+			}
+		}
+	if (base)
+		{
+		for ci, k in cols
+			{
+			if (ci * step >= bl and ci * step <= br)
+				DgBarCls |= k
+			else
+				DgMask[ci] := (DgMask.HasKey(ci) ? DgMask[ci] : 0) | k
+			}
+		return
+		}
+	; patches: neighbouring marked columns (gaps of up to 2 columns), at least 9 px wide
+	zones := [], a := -1, last := -9
+	ncol := CaptureW // step + 1
+	ci := 0
+	while (ci <= ncol)
+		{
+		k := cols.HasKey(ci) ? cols[ci] : 0
+		if (k and ci * step >= bl and ci * step <= br)
+			k &= ~DgBarCls
+		if (k and DgMask.HasKey(ci))
+			k &= ~DgMask[ci]
+		if (k)
+			{
+			if (a < 0 or ci - last > 3)
+				{
+				if (a >= 0)
+					zones.Push([a, last])
+				a := ci
+				}
+			last := ci
+			}
+		ci++
+		}
+	if (a >= 0)
+		zones.Push([a, last])
+	seen := {}
+	for i, z in zones
+		{
+		w := (z[2] - z[1] + 1) * step
+		if (w < 9 or w > span * 0.6)
+			continue
+		key := (z[1] + z[2]) // 16
+		seen[key] := 1
+		if (!DgAge.HasKey(key))
+			DgAge[key] := now
+		age := now - DgAge[key]
+		; more than 5 s: part of the scene, not a mark
+		if (age > 5000)
+			{
+			c := z[1]
+			while (c <= z[2])
+				DgMask[c] := 15, c++
+			continue
+			}
+		; seen on two frames running
+		if (age < 30)
+			continue
+		DgHold.Push([FishBarLeft + z[1] * step - 2, FishBarLeft + z[2] * step + 2, now + 350])
+		}
+	for key, t in DgAge.Clone()
+		if (!seen.HasKey(key))
+			DgAge.Delete(key)
+	; the marks still in force (seen now, or gone less than 0.35 s ago)
+	live := []
+	for i, h in DgHold
+		if (h[3] > now)
+			live.Push(h)
+	DgHold := live
+	if (!live.Length() or fishX < 0)
+		{
+		DgPrevN := 0
+		return
+		}
+	; places the bar's middle may not be: over a mark, with a little room
+	m := span * 0.02, hw := width / 2
+	lo := FishBarLeft + hw, hi := FishBarRight - hw
+	bad := []
+	for i, h in live
+		bad.Push([h[1] - hw - m, h[2] + hw + m])
+	if (!BfDodgeFree(fishX, bad))
+		{
+		best := -1
+		for i, b in bad
+			for j, c in [b[1], b[2]]
+				{
+				c := Max(lo, Min(hi, c))
+				if (BfDodgeFree(c, bad) and (best < 0 or Abs(c - fishX) < Abs(best - fishX)))
+					best := c
+				}
+		DgTgt := best
+		}
+	; once per mark: count, log, and the first time a picture (diagnostic data Full)
+	if (DgTgt >= 0 and !DgPrevN)
+		{
+		BfDodgeN++
+		if (now - DgLogT > 1500)
+			BfLog("Boss attack mark on the bar (" . Round(live[1][1]) . "-" . Round(live[1][2]) . " px) - moving the bar clear of it")
+		DgLogT := now
+		if (BfDodgeN = 1)
+			BfShotMaybe("boss attack mark", "warn")
+		}
+	DgPrevN := (DgTgt >= 0) ? 1 : 0
+}
+
+; an attack mark drawn over the bar cuts it in two, and only one piece is read: a piece that ends
+;   at a mark is the bar's end, and the bar is its usual width from there
+BfDodgeMend() {
+	global RunLeft, RunWidth, BarWMed, BarWCal, DgHold, FishBarLeft, FishBarRight
+	w0 := (BarWMed > 0) ? BarWMed : BarWCal
+	if (w0 <= 0 or RunWidth >= w0 * 0.85 or !IsObject(DgHold) or !DgHold.Length())
+		return
+	for i, h in DgHold
+		{
+		if (h[3] <= A_TickCount)
+			continue
+		if (Abs(RunLeft + RunWidth - h[1]) <= 8 and RunLeft + w0 <= FishBarRight + 2)
+			{
+			RunWidth := w0
+			return
+			}
+		if (Abs(RunLeft - h[2]) <= 8 and RunLeft + RunWidth - w0 >= FishBarLeft - 2)
+			{
+			RunLeft := RunLeft + RunWidth - w0, RunWidth := w0
+			return
+			}
+		}
+}
+
+BfDodgeFree(c, bad) {
+	for i, b in bad
+		if (c > b[1] and c < b[2])
+			return false
+	return true
 }
 
 BfPhysLearn(t, barX, held, halfW) {
@@ -6314,9 +6548,18 @@ BfPhysLearn(t, barX, held, halfW) {
 ; at the start of a fight: the rod's model (or a fresh one). It is kept as a share of the bar's
 ;   width per second, so it holds at any window size. A rod that wasn't recognised isn't learned.
 BfPhysLoad() {
+	global BfChromaRods
 	global BfPhys, BfPhysKey, DataDir, BfPhysPV, BfPhysHeldT, BfRodName, FishBarLeft, FishBarRight
 	global BfPhysChg, BfPhysBuf, BfPhysFitT, BfSmartOff, BfSmartUsed, BfSmartOutN, BfBrkHist
 	global DreamInv, DreamHist, DreamCheckT, DreamStreak, DreamT0
+	if (!IsObject(BfChromaRods))
+		{
+		BfChromaRods := {}
+		IniRead, cr, %DataDir%\Tuning.ini, chroma
+		for i, ln in StrSplit(cr, "`n", "`r")
+			if (InStr(ln, "="))
+				BfChromaRods[StrSplit(ln, "=")[1]] := 1
+		}
 	BfBrkHist := []
 	DreamInv := false, DreamHist := [], DreamCheckT := 0, DreamStreak := 0, DreamT0 := A_TickCount
 	BfPhys := "", BfPhysKey := "", BfPhysPV := "", BfPhysHeldT := 0, BfPhysChg := [], BfPhysBuf := [], BfPhysFitT := 0
@@ -11265,7 +11508,7 @@ BfTelFightSum(why, n, inside) {
 	global WhiteBarSize, FishBarLeft, FishBarRight, BfFightT, BfPnLand, BfPnCatch, BfWatch, BfBossN
 	; a fight you played is a lesson, not a result of BlueFisch's steering values, and a boss's
 	;   attacks say nothing about them either
-	if (BfWatch or BfBossN)
+	if (BfWatch or BfBossFight())
 		return
 	if (BfTelOn != 1 or !IsObject(BfTel) or n < 40 or ControlMode = "Manual" or BfTel.fl.MaxIndex() >= 120)
 		return
@@ -11850,7 +12093,7 @@ BfTuneFinish(why) {
 		return
 	BfTuneActive := false
 	Kp := BfProfKp, Kd := BfProfKd, StoppingDistanceMultiplier := BfProfSd
-	if (BfTrkN < 60 or why = "forcereset" or why = "stopped" or BfWatch or BfBossN)
+	if (BfTrkN < 60 or why = "forcereset" or why = "stopped" or BfWatch or BfBossFight())
 		return
 	; time on the fish, less 4 points for each time it slipped out: a perfect catch (never out)
 	;   is what is aimed for, so one fight with a slip scores clearly below a clean one
@@ -12702,6 +12945,8 @@ IniRead, BfTuneOn, %SettingsFile%, GUI, SelfTune, 1
 BfTuneOn := (BfTuneOn = 0) ? 0 : 1
 IniRead, BfOcrOn, %SettingsFile%, GUI, ReadCatchText, 1
 IniRead, BfSmartOn, %SettingsFile%, GUI, SmartSteer, 0
+IniRead, BfDodgeOn, %SettingsFile%, GUI, DodgeBoss, 1
+BfDodgeOn := (BfDodgeOn = 0) ? 0 : 1
 BfSmartOn := (BfSmartOn = 1) ? 1 : 0
 BfOcrOn := (BfOcrOn = 0) ? 0 : 1
 ; BlueFisch closed in the middle of reading text last time: leave it off this time
@@ -15079,8 +15324,9 @@ LullFindSectors() {
 LullScan() {
 	global LullFrames, LullCalN, LullR, LullBg, LullSecN, LullSecA, LullSecB
 	global LullArmA, LullClrT, LullActive, LullHitSec
-	global LullArmDelta, LullTrigPct, LullClearMs, LullRadiusPct, CaptureW
+	global LullArmDelta, LullTrigPct, LullClearMs, LullRadiusPct, CaptureW, LullOnWhite
 	LullHitSec := 0
+	LullOnWhite := false
 	probe := (LullR > 0) ? LullR : Round(CaptureW * LullRadiusPct / 100)
 	v := LullRing(probe)
 	vmn := 999
@@ -15150,6 +15396,7 @@ LullScan() {
 			}
 		if (n > 0 and (dk * 100) >= (n * tp))
 			{
+			LullOnWhite := true
 			LullClrT[ka] := 0
 			if (LullArmA[ka] = "" or LullArmA[ka])
 				{
@@ -22299,7 +22546,7 @@ BarPresent() {
 	global BarLeftColor, BarRightColor, BarScanRow, RelLock, SpecialRod, PinFishX, BfThal, BfNate
 	global ControlMode, LineBarL, LineBarW, RunLeft, RunWidth, LineFishSeen, NoiseBarL, NoiseBarW
 	global BarWidthTrusted, CastBarL, CastBarW, RemBarL, RemBarW, MiguBarL, MiguBarW, HaliBarL, HaliBarW
-	global VgBarL, VgBarW, TryBarL, TryBarW
+	global VgBarL, VgBarW, TryBarL, TryBarW, CaptureW
 	BarWidthTrusted := true
 	if (BfThal or BfNate)
 		return ThalBarScan(BfNate ? "nate" : "thal")
@@ -22406,6 +22653,9 @@ BarPresent() {
 			}
 		return false
 		}
+	; a rod whose bar is told from the track only by its hue (see BfChromaBar)
+	if (BfChromaRod())
+		return BfChromaBar()
 	if (BarLeftColor != "" and BarRightColor != "" and RelLock != 1)
 		{
 		if (FindBarByColor())
@@ -22425,9 +22675,191 @@ BarPresent() {
 			return ok
 		}
 	BarWidthTrusted := false
-	if (ScanRowBar(BarScanRow, 6))
+	if (ScanRowBar(BarScanRow, 6) or CalibrateBarRow(6))
+		{
+		; very narrow by brightness may be just a bright line, such as a hue-only bar's fish
+		;   line edges (Apollo's Sunshot: 10 px instead of 312): the hue finder is asked too
+		if (RunWidth >= CaptureW * 0.08)
+			return true
+		sL := RunLeft, sW := RunWidth, sR := BarScanRow
+		if (BfChromaBar() and RunWidth >= sW * 2)
+			{
+			BfChromaHit()
+			return true
+			}
+		RunLeft := sL, RunWidth := sW, BarScanRow := sR, BarWidthTrusted := false
 		return true
-	return CalibrateBarRow(6)
+		}
+	; nothing else sees a bar: by its hue, and a rod whose bar is found that way often enough is
+	;   played that way from then on
+	if (BfChromaBar())
+		{
+		BfChromaHit()
+		return true
+		}
+	return false
+}
+
+; ---- A bar told from the track by its hue --------------------------------------------------
+; Some rods' bars are about as dark as the track and differ only in hue - Apollo's Sunshot: bar
+;   #412A20 on a track #2C242C (measured from a screenshot), which brightness alone can't find.
+;   Each of two rows of the track: its most common colour is the track; pixels whose hue (colour
+;   less its grey level) is far from the track's, or much brighter or darker, are bar; the longest
+;   such stretch (gaps up to 6 % of the track, for the fish line and the arrow) 5-72 % of the
+;   track wide is the bar. Both rows must agree. On the screenshot this found 823-1135 px
+;   against a true 823-1134 on every row of the track.
+BfChromaBar() {
+	global pCaptureBits, CaptureW, CaptureH, RunLeft, RunWidth, BarScanRow, BarWidthTrusted, BfChromaT, FishBarLeft
+	static step := 3
+	if (!pCaptureBits or CaptureW < 40 or CaptureH < 4)
+		return false
+	ls := [], ws := []
+	gapMax := Max(6, Round(CaptureW * 0.06))
+	for i, fr in [0.35, 0.65]
+		{
+		y := Round((CaptureH - 1) * fr)
+		base := pCaptureBits + y * CaptureW * 4
+		cnt := {}, top := 0, ref := 0
+		x := 0
+		while (x < CaptureW)
+			{
+			c := NumGet(base + 0, x * 4, "UInt")
+			k := ((c >> 19) & 31) * 1024 + ((c >> 11) & 31) * 32 + ((c >> 3) & 31)
+			n := cnt.HasKey(k) ? cnt[k] + 1 : 1
+			cnt[k] := n
+			if (n > top)
+				top := n, ref := c
+			x += 4
+			}
+		rr := (ref >> 16) & 255, rg := (ref >> 8) & 255, rb := ref & 255
+		rl := (rr + rg + rb) / 3, cr := rr - rl, cg := rg - rl, cb := rb - rl
+		bs := -1, be := -1, s0 := -1, e0 := -1, gp := 0
+		x := 0
+		while (x < CaptureW)
+			{
+			c := NumGet(base + 0, x * 4, "UInt")
+			r := (c >> 16) & 255, g := (c >> 8) & 255, b := c & 255, l := (r + g + b) / 3
+			if (Abs(r - l - cr) + Abs(g - l - cg) + Abs(b - l - cb) + 0.5 * Abs(l - rl) > 24)
+				{
+				if (s0 < 0)
+					s0 := x
+				e0 := x, gp := 0
+				}
+			else if (s0 >= 0)
+				{
+				gp += step
+				if (gp > gapMax)
+					{
+					if (e0 - s0 > be - bs)
+						bs := s0, be := e0
+					s0 := -1, gp := 0
+					}
+				}
+			x += step
+			}
+		if (s0 >= 0 and e0 - s0 > be - bs)
+			bs := s0, be := e0
+		w := be - bs + step
+		if (bs < 0 or w < CaptureW * 0.05 or w > CaptureW * 0.72)
+			return false
+		ls.Push(bs), ws.Push(w)
+		}
+	if (Abs((ls[1] + ws[1] / 2) - (ls[2] + ws[2] / 2)) > CaptureW * 0.08 or Abs(ws[1] - ws[2]) > Max(ws[1], ws[2]) * 0.25)
+		return false
+	lo := Min(ls[1], ls[2]), RunWidth := Max(ls[1] + ws[1], ls[2] + ws[2]) - lo, RunLeft := FishBarLeft + lo
+	BarScanRow := Round((CaptureH - 1) * 0.5)
+	BarWidthTrusted := true
+	BfChromaT := A_TickCount
+	return true
+}
+
+; the fish line on such a rod: a dark band between two thin pale edges ~9 px apart (Apollo's
+;   Sunshot: #37241B between #A0745D lines - its colours are the bar's own, so only that shape
+;   finds it). Thin bright peaks (3 px at most) are paired 6-16 px apart with darker between;
+;   the bar's own pale rims (within 5 px of its ends) and the wide arrow don't pair up like that.
+;   The pair nearest the fish's last place wins.
+BfEdgePairFish() {
+	global pCaptureBits, CaptureW, CaptureH, RunLeft, RunWidth, FishBarLeft, LastFishX
+	if (!pCaptureBits or CaptureW < 40 or CaptureH < 4)
+		return -1
+	best := -1, bd := 999999
+	ref := (LastFishX >= 0) ? LastFishX - FishBarLeft : RunLeft - FishBarLeft + RunWidth / 2
+	bl := RunLeft - FishBarLeft, br := bl + RunWidth
+	for i, fr in [0.5, 0.35]
+		{
+		base := pCaptureBits + Round((CaptureH - 1) * fr) * CaptureW * 4
+		lum := []
+		x := 0
+		while (x < CaptureW)
+			{
+			c := NumGet(base + 0, x * 4, "UInt")
+			lum[x] := (((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)) // 3
+			x++
+			}
+		pk := []
+		x := 4
+		while (x < CaptureW - 4)
+			{
+			if (lum[x] - Max(lum[x - 4], lum[x + 4]) >= 30 and lum[x] >= lum[x - 1] and lum[x] >= lum[x + 1]
+				and Abs(x - bl) > 5 and Abs(x - br) > 5)
+				{
+				pk.Push(x)
+				x += 3
+				continue
+				}
+			x++
+			}
+		n := pk.Length()
+		j := 1
+		while (j < n)
+			{
+			a := pk[j], b := pk[j + 1], gap := b - a
+			if (gap >= 6 and gap <= 16)
+				{
+				mid := (lum[a + 2] + lum[(a + b) // 2] + lum[b - 2]) / 3
+				if (mid < Min(lum[a], lum[b]) - 30)
+					{
+					cx := (a + b) / 2
+					if (Abs(cx - ref) < bd)
+						bd := Abs(cx - ref), best := cx
+					}
+				}
+			j++
+			}
+		if (best >= 0)
+			return FishBarLeft + best
+		}
+	return -1
+}
+
+; the rod in hand is played by hue: Apollo's Sunshot (measured), or a rod learned to need it
+BfChromaRod() {
+	global BfRodName, SpecialRod, BfChromaRods
+	if (BfRodName = "" or SpecialRod != "None")
+		return false
+	if (InStr(BfRodName, "Apollo"))
+		return true
+	return IsObject(BfChromaRods) and BfChromaRods.HasKey(BfKey(BfRodName))
+}
+
+; found by hue while nothing else saw a bar: after 30 such frames, that rod is played by hue
+;   (kept in Tuning.ini, [chroma])
+BfChromaHit() {
+	global BfRodName, SpecialRod, BfChromaRods, BfChromaN, DataDir
+	if (BfRodName = "" or SpecialRod != "None")
+		return
+	if (!IsObject(BfChromaRods))
+		BfChromaRods := {}
+	k := BfKey(BfRodName)
+	if (BfChromaRods.HasKey(k))
+		return
+	BfChromaN := (BfChromaN + 0) + 1
+	if (BfChromaN < 30)
+		return
+	BfChromaRods[k] := 1
+	IniWrite, 1, %DataDir%\Tuning.ini, chroma, %k%
+	BfLog("The " . BfRodName . "'s bar is only told from the track by its colour - it is found that way from now on")
+	BfToast("Learned how to see the " . BfRodName . "'s bar", "ok")
 }
 
 FindArrowX() {
@@ -24570,10 +25002,16 @@ MinigameVisible(minRun) {
 		RunWidth := VgBarW
 		return true
 		}
+	; a bar only its hue tells from the track (BfChromaBar): for a rod known to have one, or when
+	;   the track's edges are on screen (scenery alone could pass for a coloured bar)
 	if (BarLeftColor != "" and BarRightColor != "")
-		return FindBarByColor()
+		{
+		if (FindBarByColor())
+			return true
+		return ((BfChromaRod() or TrackEdgesVisible()) and BfChromaBar())
+		}
 	if (!CalibrateBarRow(minRun))
-		return false
+		return ((BfChromaRod() or TrackEdgesVisible()) and BfChromaBar())
 	if (BarRowAgreement < 3)
 		return false
 	if (RunWidth > CaptureW * 0.75)
@@ -24751,7 +25189,7 @@ FindColorCenter(targetBGR, tol) {
 GetFishPos() {
 	global FishBarColorTolerance, LastFishX, CaptureW, CaptureH, FishBarLeft, FishColor, BarScanRow
 	global RelLock, SpecialRod, PinFishX, ControlMode, LineFishX, NoiseFishX, CastFishX, RemTargetX, MiguFishX, HaliFishX
-	global TryFishX, BfThal, BfRandom, BfNate, FishMissN
+	global TryFishX, BfThal, BfRandom, BfNate, FishMissN, BfChromaT
 	if (SpecialRod = "Castbound")
 		{
 		CastboundScan()
@@ -24818,6 +25256,16 @@ GetFishPos() {
 		rfx := FindFishRelative()
 		if (rfx >= 0)
 			return rfx
+		}
+	; the bar was just found by its hue: its fish line is found by its shape
+	if (BfChromaT and A_TickCount - BfChromaT < 500)
+		{
+		efx := BfEdgePairFish()
+		if (efx >= 0)
+			{
+			LastFishX := efx, FishMissN := 0
+			return efx
+			}
 		}
 	fList := ColorListParse(FishColor)
 	tol := FishBarColorTolerance
@@ -26161,9 +26609,14 @@ Gui, Add, CheckBox, x%CX% y990 w420 h20 c%ColorText% vBfOcrOn %ocChk% gSessionSe
 GeneralCtrls.Push(hC)
 IconTips[hC] := "Uses Windows' built-in text recognition, on this PC only,`nonce after each catch, for the catch log.`nCatches are logged to Documents\BlueFisch\Logs\catches.csv."
 ssChk := BfSmartOn ? "Checked" : ""
-Gui, Add, CheckBox, x%CX% y1014 w560 h20 c%ColorText% vBfSmartOn %ssChk% gSessionSettingChanged HwndhC, Smart steering: learns how each rod's bar moves and plans ahead (test)
+Gui, Add, CheckBox, x%CX% y1014 w330 h20 c%ColorText% vBfSmartOn %ssChk% gSessionSettingChanged HwndhC, Smart steering: plans ahead with the rod's movement (test)
 GeneralCtrls.Push(hC)
 IconTips[hC] := "Every fight teaches BlueFisch how the rod in hand moves: how fast its bar speeds up while held,`nslows down when let go, and its top speed (kept per rod in Tuning.ini, learned with this box off too).`nWith the box ticked it steers with that: each moment it plays the next half second forward for`nmany ways of holding and letting go, and picks the one that keeps the fish nearest the middle.`nNormal rods and Halibut Harpoon only, and only once the rod has been learned (a fight or two);`nuntil then, and for other rods, the usual steering plays."
+dgX := CX + 340
+dgChk := BfDodgeOn ? "Checked" : ""
+Gui, Add, CheckBox, x%dgX% y1014 w220 h20 c%ColorText% vBfDodgeOn %dgChk% gSessionSettingChanged HwndhC, Dodge boss attacks
+GeneralCtrls.Push(hC)
+IconTips[hC] := "Boss and hunt fish (Wyvern, Legionnaire Lamprey, Kerauno Wyrm, Styx Angler, Helios Sunray,`nTidecrasher Archon, Olympian Devil...) mark a spot on the bar - red, yellow, purple or a blue !`n- a moment before an attack lands there. BlueFisch moves the bar out from under the mark,`nas near the fish as it can, and back once it has gone. Normal rods only."
 
 hC := AddPanel(CARDX, 1052, CARDW, 168)
 GeneralCtrls.Push(hC)
@@ -28770,6 +29223,7 @@ BfVersionNotesLoad:
 if (IsObject(VersionNotes) and VersionNotes.Length())
 	return
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.8.1", ["Lullaby: the bar is steered as on other rods, and a press only starts while the metronome is on white (once started it is held as long as needed); a press on black only when the fish is about to get away", "Apollo's Sunshot: its bar, about as dark as the track, is now found by its colour, and its fish line by its pale edges (before, the minigame wasn't even noticed)", "A rod whose bar nothing else finds is looked for by its colour, and learned that way", "Dodge boss attacks (General, on): when a boss marks the spot it will hit (Wyvern, Legionnaire Lamprey, Kerauno Wyrm, Styx Angler, Tidecrasher Archon...), the bar moves out from under the mark"], 1])
 VersionNotes.Push(["BlueFisch 2.8.0", ["Boss fish: fights with Megalodon, Kraken, Scylla, Bloop Fish, Olympian Devil and other hunt fish are played to the end - up to 30 minutes while the fish still moves (they reel 80-95 % slower; before, a fight was given up after 5 minutes)", "When a boss throws the bar to the side and the button does nothing, BlueFisch waits it out and carries on, and that fight doesn't spoil the rod's learned steering or tuning", "The README has a boss guide: what each boss does in the minigame and how to win it"], 1])
 VersionNotes.Push(["BlueFisch 2.7.10", ["Fixed: All changes in the What's new window broke the main window", "Versions page: long notes are shown in full instead of cut off after one line"]])
 VersionNotes.Push(["BlueFisch 2.7.9", ["After an update with something bigger in it, a What's new window shows those changes once (smaller fixes are only counted - all of them stay on the Versions page)"]])
@@ -30751,6 +31205,8 @@ GuiControlGet, BfTuneOn, 1:, BfTuneOn
 GuiControlGet, BfOcrOn, 1:, BfOcrOn
 GuiControlGet, BfSmartOn, 1:, BfSmartOn
 IniWrite, %BfSmartOn%, %SettingsFile%, GUI, SmartSteer
+GuiControlGet, BfDodgeOn, 1:, BfDodgeOn
+IniWrite, %BfDodgeOn%, %SettingsFile%, GUI, DodgeBoss
 IniWrite, %BfTuneOn%, %SettingsFile%, GUI, SelfTune
 gosub, CastLearnRefresh
 IniWrite, %BfOcrOn%, %SettingsFile%, GUI, ReadCatchText
