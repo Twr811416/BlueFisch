@@ -28654,6 +28654,9 @@ return
 
 WnAll:
 Gui, Wn:Destroy
+; a button in the Wn window makes Wn this thread's default GUI: the main window back first, or
+;   the Versions page was built into the closed window
+Gui, 1:Default
 gosub, ShowGuiFromTray
 TargetSection := "Versions"
 gosub, ShowSection
@@ -28682,6 +28685,7 @@ BfVersionNotesLoad:
 if (IsObject(VersionNotes) and VersionNotes.Length())
 	return
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.7.10", ["Fixed: All changes in the What's new window broke the main window", "Versions page: long notes are shown in full instead of cut off after one line"]])
 VersionNotes.Push(["BlueFisch 2.7.9", ["After an update with something bigger in it, a What's new window shows those changes once (smaller fixes are only counted - all of them stay on the Versions page)"]])
 VersionNotes.Push(["BlueFisch 2.7.8", ["A Request a rod fix button at the top of the window and in the sidebar, going straight to the form"]])
 VersionNotes.Push(["BlueFisch 2.7.7", ["About: which rods play well, which are still being improved and which aren't supported yet (from the community fight data)", "About > Request a rod fix: say which rod and what goes wrong, with your last fight's recording if you like - sent only when you press Send", "Equipping a rod that is still being improved says so once"], 1])
@@ -28926,9 +28930,14 @@ VersionsCtrls.Push(hC)
 SpecialBrushes[hC] := {brush: hBrushBG, text: ColorMutedBGR}
 
 VerY := 180
+; a note longer than a line wraps: each gets the lines it needs (about 92 characters a line), or
+;   the rest of it was cut off
+VerLineChars := 92
 for vi, vn in VersionNotes
 	{
-	VerCardH := 44 + (vn[2].Length() * 20) + 10
+	VerCardH := 44 + 10
+	for li, ln in vn[2]
+		VerCardH += 20 * Ceil((StrLen(ln) + 3) / VerLineChars)
 	hC := AddPanel(CARDX, VerY, CARDW, VerCardH)
 	VersionsCtrls.Push(hC)
 	Gui, Font, s11 Bold cFFFFFF, Segoe UI
@@ -28940,10 +28949,11 @@ for vi, vn in VersionNotes
 	VerLY := VerY + 44
 	for li, ln in vn[2]
 		{
-		Gui, Add, Text, x%CX% y%VerLY% w%TXW% h20 HwndhC, % "•  " . ln
+		VerLH := 20 * Ceil((StrLen(ln) + 3) / VerLineChars)
+		Gui, Add, Text, x%CX% y%VerLY% w%TXW% h%VerLH% HwndhC, % "•  " . ln
 		VersionsCtrls.Push(hC)
 		SpecialBrushes[hC] := {brush: hBrushCard, text: 0xFFFFFF}
-		VerLY += 20
+		VerLY += VerLH
 		}
 	VerY += VerCardH + 10
 	}
