@@ -25558,6 +25558,12 @@ Gui, Font, s8 Norm c%ColorMuted%, Segoe UI
 Gui, Add, Text, x22 y42 w320 h16 HwndhSubtitle, BlueFisch %BfVerText%  •  by 816  •  based on DeepFish 1.0.4 by Yato
 SpecialBrushes[hSubtitle] := {brush: hBrushBG, text: ColorMutedBGR}
 
+; asking for a rod to be fixed, where everyone sees it (About > Request a rod fix)
+Gui, Font, s9 Bold cFFFFFF, Segoe UI
+Gui, Add, Text, x340 y22 w142 h28 Center +0x100 +0x200 gReqBtnClick HwndhReqBtnTop, 🛠  Request a rod fix
+SpecialBrushes[hReqBtnTop] := {brush: hBrushAccent, text: 0xFFFFFF}
+RoundCtrl(hReqBtnTop, 142, 28, 14)
+
 Gui, Font, s9 Bold c%ColorMuted%, Segoe UI
 Gui, Add, Text, x490 y22 w130 h28 Center +0x100 +0x200 vRunStatusText HwndhRunStatus, ●  Idle
 SpecialBrushes[hRunStatus] := {brush: hBrushPanel, text: ColorMutedBGR}
@@ -25675,13 +25681,16 @@ Gui, Add, Text, x12 y%VersionsBtnY% w152 h28 Center +0x100 +0x200 gVersionsClick
 SpecialBrushes[hVersionsBtn] := {brush: hBrushBorder, text: ColorRedBGR}
 RoundCtrl(hVersionsBtn, 152, 28, 7)
 
+Gui, Font, s9 Bold cFFFFFF, Segoe UI
+ReqBtnY := WINH - 48
+Gui, Add, Text, x12 y%ReqBtnY% w152 h28 Center +0x100 +0x200 gReqBtnClick HwndhReqBtnSide, 🛠  Request a rod fix
+SpecialBrushes[hReqBtnSide] := {brush: hBrushAccent, text: 0xFFFFFF}
+RoundCtrl(hReqBtnSide, 152, 28, 7)
+
 Gui, Font, s8 Norm c%ColorMuted%, Segoe UI
-SideFootY := WINH - 42
-Gui, Add, Text, x14 y%SideFootY% w156 h16 HwndhSideFoot1, F9  ·  Colors
+SideFootY := WINH - 17
+Gui, Add, Text, x14 y%SideFootY% w156 h16 HwndhSideFoot1, F9  ·  Colors  ·  by 816
 SpecialBrushes[hSideFoot1] := {brush: hBrushPanel, text: ColorMutedBGR}
-SideFootY += 16
-Gui, Add, Text, x14 y%SideFootY% w156 h16 HwndhSideFoot2, BlueFisch  ·  by 816
-SpecialBrushes[hSideFoot2] := {brush: hBrushPanel, text: ColorMutedBGR}
 
 Gui, Font, s9 Bold c%ColorMuted%, Segoe UI
 Gui, Add, Text, x%CARDX% y122 w150 h30 Center +0x100 +0x200 vMiniTabSetup gMiniTabClick HwndhMT, Setup
@@ -28577,6 +28586,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.7.8", ["A Request a rod fix button at the top of the window and in the sidebar, going straight to the form"]])
 VersionNotes.Push(["BlueFisch 2.7.7", ["About: which rods play well, which are still being improved and which aren't supported yet (from the community fight data)", "About > Request a rod fix: say which rod and what goes wrong, with your last fight's recording if you like - sent only when you press Send", "Equipping a rod that is still being improved says so once"]])
 VersionNotes.Push(["BlueFisch 2.7.6", ["The first-run diagnostic data notice is a proper BlueFisch window: what is sent in two short lists, and Full / Basic / Off to pick right there"]])
 VersionNotes.Push(["BlueFisch 2.7.5", ["New installs start with diagnostic data on Full, with a notice saying what is sent and where to turn it down (General > Help improve BlueFisch); a choice made before is kept", "Nutcracker Caster (Fischmas 3) added to the rod list"]])
@@ -28845,6 +28855,19 @@ return
 VersionsClick:
 TargetSection := "Versions"
 gosub, ShowSection
+return
+
+; the Request a rod fix buttons (header and sidebar): About, scrolled down to the form
+ReqBtnClick:
+TargetSection := "About"
+gosub, ShowSection
+; to the bottom, where the form is: the page's length worked out first, then scrolled the way the
+;   mouse wheel scrolls (which redraws what moved)
+CollectVisible()
+ApplyScroll()
+ScrollBy(100000)
+if (hBfReqStatus)
+	GuiControl, 1:Focus, BfReqRod
 return
 
 ;====================================================================================================;

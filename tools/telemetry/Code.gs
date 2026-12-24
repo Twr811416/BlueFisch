@@ -15,6 +15,7 @@
  */
 
 const MAX_BYTES = 40000;          // a normal report is 1-3 KB, with 120 fight lines about 25 KB
+const MAX_REQUESTS_PER_HOUR = 60; // rod fix requests from everyone together
 const MAX_PER_10_MIN = 30;        // per install ID (a busy run sends a slip recording most fights)
 const TUNE_MIN_PLAYERS = 3;       // community tuning only from this many different players
 const TUNE_MIN_FIGHTS = 30;       //   and this many fights
@@ -457,15 +458,45 @@ function storeFight(d) {
 // a player asking for a rod to be fixed or supported (About > Request a rod fix in the app), with
 //   their last fight's recording when they ticked the box for it
 function storeRequest(d) {
-  const csv = String(d.csv || '').replace(/^\uFEFF/, '').slice(0, 120000);
+  // anyone can send these, so: a cap on all requests together (a made-up install ID gets past the
+  //   per-install one), and only a well-formed recording is kept
+  const cache = CacheService.getScriptCache();
+  const all = Number(cache.get('requestsHour') || 0);
+  if (all >= MAX_REQUESTS_PER_HOUR) return;
+  cache.put('requestsHour', String(all + 1), 3600);
+  const csv = cleanRecording(d.csv);
   let link = '';
-  if (/^ms,/.test(csv)) {
+  if (csv) {
     const name = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd_HH-mm-ss') + '_request_'
       + String(d.rod || 'rod').replace(/[^A-Za-z0-9' -]/g, '').slice(0, 30) + '_' + d.id.slice(0, 6) + '.csv';
     link = fightFolder().createFile(name, csv, MimeType.CSV).getUrl();
   }
   add('Requests', [[new Date(), d.id, str(d.nick, 24), str(d.v, 16), str(d.rod, 60), str(d.problem, 40),
-    str(d.note, 500), str(d.inhand, 60), link]]);
+    str(noLinks(d.note), 400), str(d.inhand, 60), link]]);
+}
+
+// a fight recording as BlueFisch writes it - a header, then rows of numbers (a few cells are a
+//   plain word, and the last line can be a note like "report taken here") - or nothing. Every cell
+//   is a number or letters/digits/spaces only, so it can't hold a formula or a script when the file
+//   is opened (in Sheets a cell starting with = + - or @ would be one).
+function cleanRecording(raw) {
+  const lines = String(raw || '').replace(/^\uFEFF/, '').replace(/\r/g, '').split('\n');
+  if (!/^ms,[A-Za-z,]+$/.test(lines[0] || '')) return '';
+  const out = [lines[0]];
+  for (let i = 1; i < lines.length && out.length <= 2000; i++) {
+    const ln = lines[i].trim();
+    if (ln === '') continue;
+    const ok = ln.split(',').every(c => c === '' || /^-?\d+(\.\d+)?$/.test(c) || /^[A-Za-z][A-Za-z0-9 %().]{0,40}$/.test(c));
+    if (!ok) return '';
+    out.push(ln);
+  }
+  return out.length > 1 ? out.join('\n') : '';
+}
+
+// links and invites out of free text (a request note is only ever read by you)
+function noLinks(t) {
+  return String(t || '').replace(/(https?:\/\/|www\.)\S+/gi, '[link removed]')
+    .replace(/\b(discord\.gg|discord(app)?\.com\/invite|bit\.ly|t\.me)\/\S+/gi, '[link removed]');
 }
 
 function fightFolder() {
