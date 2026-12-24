@@ -14,6 +14,29 @@ Most rods play with the normal steering, and many have been fished hundreds of t
 
 A rod that doesn't play well? In BlueFisch, **About > Request a rod fix** - say which rod and what goes wrong. Requests decide what gets fixed next.
 
+## Boss fish
+
+Boss and hunt fish use the normal reeling bar, with attacks on top. They also reel much slower (80-95 %), so one fight can last several minutes. The figures below come from the community wikis and guides and vary a little between them.
+
+| Fish | What it does in the minigame | How to win it |
+|---|---|---|
+| **Megalodon** (Megalodon Hunt, Ancient Isle) | A rampage takes about 25 % of your progress and shrinks the bar 15 % for 2 s. Moves erratically. Ancient Megalodon: 35 % and 25 %. | A rod that holds 50,000 kg or more (80,000 for Ancient), or Herculean / Invincible. Deep Coral bait (+50 resilience) calms it. |
+| **Kraken** (Kraken Hunt, Atlantis) | Throws the bar to one side for about 1 s and costs about 8 % progress. Ancient Kraken: reels 95 % slower. | A rod that holds 100,000 kg (Kraken Rod) or an infinite one. |
+| **Scylla** (Scylla Hunt) | Past half progress, a bite shrinks the bar 20 % for 9-15 s and takes 20-30 %. Reels 95 % slower. | 70,000 kg or more. Luck matters more than control. |
+| **Bloop Fish** (Bloop Hunt, after Baby Bloops) | A red meter under the bar drains. When it empties, Line Breaker takes 40 %, shrinks the bar 30 % and throws it to one side for 3 s with the button doing nothing. | 500,000 kg or an infinite rod. Keep the fish steady so the meter drains slowly. |
+| **Olympian Devil** (Wrath of Olympus, after all five statues) | Pulls the bar to one side like the Kraken, plus the attacks of the five Wrath of Olympus fish. Reels 80 % slower, the bar shrinks to a set size and rod passives are off. | A small bar. Pinion's Aria locks the fish to the bar, which beats the pull. |
+| **Tidecrasher Archon** (Poseidon's Storm) | A trident falls on the bar after about 1 s of warning, and a blue orb hovers 2-3 s and then drops. Each hit costs progress. Afterwards a 60 s boss fight adds a tsunami that covers half the bar. | Move the bar out from under the warning. A low-control rod dodges more easily. |
+| **Leviathans, Colossal Dragons, Phantom Megalodon** | Heavy fish (65,000-150,000 kg). The guides list no special attacks. | A rod that holds their weight. |
+
+**What BlueFisch does:**
+
+- A fight is played to the end while the fish is still moving, for up to 30 minutes. Before 2.8.0 it gave up at 5 minutes.
+- A shrunk bar is followed as it shrinks and grows back.
+- When the bar is thrown to the side and the button does nothing, BlueFisch waits it out. It then carries on.
+- Those fights don't count against the rod's learned steering, its self-tuning or the community tuning.
+
+**Not yet:** dodging the Tidecrasher Archon's tridents and orbs, the tsunami, and the Flame Slasher's flames. BlueFisch has no pictures of what they look like on screen yet. If you fight one, press **F12** during the fight and send the report.
+
 ## Install
 
 1. **[Download BlueFisch.zip](https://github.com/Twr811416/BlueFisch/raw/main/BlueFisch.zip)**

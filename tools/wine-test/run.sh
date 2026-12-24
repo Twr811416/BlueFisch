@@ -76,7 +76,7 @@ trap cleanup EXIT
 GL="$WORK/out/games.log"; : > "$GL"
 W() { winepath -w "$1" 2>/dev/null || echo "Z:${1//\//\\}"; }
 # account A bites fast and needs 2 shakes; B bites slower and goes straight to the reel
-(cd "$WORK/roblox" && "$WINE" RobloxPlayerBeta.exe fakegame.ahk A "$(W "$GL")" 1500 0 >/dev/null 2>&1 &)
+(cd "$WORK/roblox" && "$WINE" RobloxPlayerBeta.exe fakegame.ahk A "$(W "$GL")" 1500 0 "${BF_BOSS:-0}" >/dev/null 2>&1 &)
 sleep 3
 if [ "$MODE" = "duo" ]; then
 	(cd "$WORK/roblox" && "$WINE" RobloxPlayerBeta.exe fakegame.ahk B "$(W "$GL")" 3000 0 >/dev/null 2>&1 &)

@@ -7,6 +7,7 @@ under Wine, against fake Roblox windows on a virtual 1920x1080 screen. Nothing i
 ```
 tools/wine-test/run.sh check          # load-check every script (syntax errors with line numbers)
 tools/wine-test/run.sh solo [secs]    # one fake Roblox window, normal fishing
+BF_BOSS=1 tools/wine-test/run.sh solo 150   # the fake fish is a boss: throws the bar, shrinks it, reels slowly
 tools/wine-test/run.sh duo  [secs]    # Two Accounts: two fake Roblox windows, one BlueFisch
 ```
 

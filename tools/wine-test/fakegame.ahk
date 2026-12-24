@@ -7,12 +7,15 @@
 ;   full = caught, empty = lost. Every input it receives and every event goes to a log, so a test
 ;   can check which window got what.
 ;   Args: name  logfile  biteMs  [shakesNeeded - Enter presses before the reel; 0 (default) = none,
-;   shakes have little bearing on the tests]
+;   shakes have little bearing on the tests]  [boss - 1 = a boss fish: every 5-8 s it throws the bar
+;   to one side for 1.5 s (the mouse does nothing meanwhile) and shrinks it by a quarter, and
+;   progress fills at a third of the speed, as boss and hunt fish do]
 #NoEnv
 #SingleInstance Off
 #Persistent
 SetBatchLines, -1
 Name := A_Args[1], LogF := A_Args[2], BiteMs := A_Args[3] + 0, ShakesNeeded := (A_Args[4] != "") ? A_Args[4] + 0 : 0
+Boss := (A_Args[5] = "1"), ThrowUntil := 0, NextThrow := 0, Throws := 0
 State := "idle", RodOut := true, Held := false, Shakes := 0
 Gui, +LastFound -Caption +HwndGameHwnd
 Gui, Color, 2F4F6F
@@ -125,6 +128,7 @@ StartReel() {
 	global
 	State := "reel", BarX := (TrL + TrR) / 2 - BarW / 2, BarV := 0, FishX := (TrL + TrR) / 2, Progress := 30, ReelT := A_TickCount
 	FishTgt := FishX
+	BarW0 := BarW, NextThrow := A_TickCount + 4000, ThrowUntil := 0, Throws := 0
 	Paint(true)
 	L("reel start")
 	GuiControl,, Info, % Name . ": reeling"
@@ -134,7 +138,9 @@ EndReel(how) {
 	global
 	State := "idle"
 	Paint(false)
-	L(how . " " . Round((A_TickCount - ReelT) / 1000, 1) . "s")
+	if (Boss)
+		BarW := BarW0
+	L(how . " " . Round((A_TickCount - ReelT) / 1000, 1) . "s" . (Boss ? " after " . Throws . " throws" : ""))
 	GuiControl,, Info, % Name . ": " . how
 }
 
@@ -150,8 +156,24 @@ if (State = "bobber" and A_TickCount >= BiteAt)
 if (State != "reel")
 	return
 dt := 0.016
-BarV += (Held ? 1100 : -1100) * dt
-BarV := Max(-500, Min(500, BarV))
+if (Boss and !ThrowUntil and A_TickCount >= NextThrow)
+	{
+	Random, ThrowDir, 0, 1
+	ThrowDir := ThrowDir ? 1 : -1, ThrowUntil := A_TickCount + 1500, Throws++
+	BarX += (BarW0 - BarW0 * 0.75) / 2, BarW := BarW0 * 0.75
+	L("throw " . (ThrowDir > 0 ? "right" : "left"))
+	}
+if (ThrowUntil and A_TickCount >= ThrowUntil)
+	{
+	ThrowUntil := 0, BarX -= (BarW0 - BarW) / 2, BarW := BarW0
+	Random, nt, 5000, 8000
+	NextThrow := A_TickCount + nt
+	}
+if (ThrowUntil)
+	BarV := ThrowDir * 900
+else
+	BarV += (Held ? 1100 : -1100) * dt
+BarV := Max(-900, Min(900, BarV))
 BarX += BarV * dt
 if (BarX < TrL)
 	BarX := TrL, BarV := 0
@@ -163,7 +185,7 @@ if (Abs(FishX - FishTgt) < 4)
 	}
 FishX += (FishTgt > FishX ? 1 : -1) * 120 * dt
 inBar := (FishX >= BarX and FishX <= BarX + BarW)
-Progress += (inBar ? 12 : -10) * dt
+Progress += (inBar ? (Boss ? 4 : 12) : (Boss ? -4 : -10)) * dt
 Paint(true)
 if (Progress >= 100)
 	EndReel("caught")

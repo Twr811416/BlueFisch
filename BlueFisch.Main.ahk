@@ -2095,7 +2095,9 @@ BarCalcFailsafeCounter++
 ; This failsafe is for a bar that never shows up. It used to keep counting once the fight had
 ; started, so any fight longer than the limit (60 s by default) was abandoned mid-reel. Once
 ; the bar is being played it only acts as a 5-minute safety net for a stuck fight.
-BarCalcLimit := MgFightMode ? 300 : BarCalculationFailsafe
+; Boss and hunt fish reel 80-95 % slower, so their fights can run well past 5 minutes: while
+;   the fish is still moving (seen in the last 20 s) a fight may go on for up to 30 minutes.
+BarCalcLimit := MgFightMode ? ((MgAliveT and A_TickCount - MgAliveT < 20000) ? 1800 : 300) : BarCalculationFailsafe
 if (!MgFightMode)
 	Tip(10, "Failsafe: " . BarCalcFailsafeCounter . "/" . BarCalcLimit)
 if (BarCalcFailsafeCounter >= BarCalcLimit)
@@ -2251,6 +2253,7 @@ Tip(8, "Bar Size: " . WhiteBarSize)
 HalfBarSize := WhiteBarSize/2
 MgLastSig := -1
 MgStaticN := 0
+BfBossReset()
 BarSizeBadN := 0
 BarSizePend := 0
 BarSizePendN := 0
@@ -3163,6 +3166,7 @@ if (!FoundBar)
 	}
 
 BarX := RunLeft + (RunWidth/2)
+BfBossTick(RunLeft, RunWidth, FishX, PrecisionDown)
 ; self-tune score: how much of the fight the fish sits inside the bar (for Pinions Aria FishX is
 ;   the planner's target, the note or the fish: the score is how well the bar follows it)
 if (BfTuneActive and FishX >= 0 and RunWidth > 8)
@@ -3214,7 +3218,8 @@ if (PrevSampleT > 0)
 		BarVel := VsA*rawBarVel + (1-VsA)*BarVel
 		FishVel := VsA*rawFishVel + (1-VsA)*FishVel
 		; every frame teaches Smart steering how this rod's bar moves (on or off)
-		BfPhysLearn(tNowP / QpcFreq, BarX, PrecisionDown, RunWidth / 2)
+		if (!BfBossN)
+			BfPhysLearn(tNowP / QpcFreq, BarX, PrecisionDown, RunWidth / 2)
 		PrevBarX := BarX
 		PrevFishX := FishX
 		PrevSampleT := tNowP
@@ -3240,7 +3245,7 @@ if (BfSmartOn and !BfSmartOff and FishX >= 0 and RunWidth > 8 and !SteadyTarget
 	; the moment the fish slips out of the bar under it (2 frames), the usual steering takes this
 	;   fight over: a wrong idea of the rod must never cost more than that
 	BfSmartUsed := true
-	BfSmartOutN := (Abs(FishX - BarX) > RunWidth / 2) ? BfSmartOutN + 1 : 0
+	BfSmartOutN := (!BfBossCalm() and Abs(FishX - BarX) > RunWidth / 2) ? BfSmartOutN + 1 : 0
 	if (BfSmartOutN >= 2)
 		{
 		BfSmartOff := true
@@ -3564,6 +3569,8 @@ send {rbutton up}
 PrecisionDown := false
 MgInPlay := false
 BfLog("Rod minigame over (" . (MgOverWhy = "" ? "bar gone" : MgOverWhy) . ")")
+if (BfBossN)
+	BfLog("Boss fight: the bar was thrown to the side " . BfBossN . " time(s), " . Round(BfFightT ? (A_TickCount - BfFightT) / 1000 : 0) . " s in all")
 if (SpecialRod = "Pinions Aria")
 	BfPnFightEnd()
 if (BfWatch)
@@ -6160,6 +6167,83 @@ BfTelLog(why) {
 ;   fish nearest the middle of the bar, with a heavy cost on the fish leaving it. Until a rod has
 ;   been learned (about 4 s of each), the usual steering plays it.
 
+; ---- Boss fish -------------------------------------------------------------------------------------
+; Boss and hunt fish (Megalodon, Kraken, Scylla, Bloop Fish, Olympian Devil...) use the normal bar,
+;   with attacks on top. What the wikis and guides list (community numbers, they vary a bit):
+;   - Kraken: now and then throws the bar to one side, holding it there for about 1 s (8 % progress)
+;   - Bloop Fish (Line Breaker): takes 40 % progress, shrinks the bar 30 % and throws it to one
+;     side for 3 s with the button doing nothing
+;   - Olympian Devil: pulls the bar to one side like the Kraken, plus the other Wrath of Olympus
+;     fishes' attacks; the bar shrinks to a set size
+;   - Megalodon: a rampage takes 25 % progress and shrinks the bar 15 % for 2 s
+;     (Ancient Megalodon: 35 % and 25 %)
+;   - Scylla: above half progress a bite shrinks the bar 20 % for 9-15 s and takes 20-30 %
+;   - reeling 80-95 % slower on most of them, so a fight lasts minutes
+; A shrunk bar is followed by the usual width check. A thrown bar shows as the bar pinned to a wall
+;   while the button pushes it away: that is counted as a boss attack. For that fight the rod's
+;   learned movement, its self-tuning and the shared fight summary leave it out (the attacks say
+;   nothing about the rod), and Smart steering doesn't take the fish leaving the bar under a throw,
+;   or for a moment after it, as its own slip.
+BfBossReset() {
+	global BfBossN, BfBossOn, BfBossPinT, BfBossEndT, BfBossInT, BfBossHeld, BfBossLongT, MgAliveT, MgAliveFx
+	BfBossN := 0, BfBossOn := false, BfBossPinT := 0, BfBossEndT := 0, BfBossInT := A_TickCount, BfBossHeld := -1
+	BfBossLongT := 0, MgAliveT := A_TickCount, MgAliveFx := -1
+}
+
+BfBossTick(left, width, fishX, held) {
+	global BfBossN, BfBossOn, BfBossPinT, BfBossEndT, BfBossInT, BfBossHeld, BfBossLongT, MgAliveT, MgAliveFx
+	global FishBarLeft, FishBarRight, BfFightT, SpecialRod
+	now := A_TickCount
+	; the fish still moving: the fight is going (see BarCalculationFailsafe)
+	if (fishX >= 0 and (MgAliveFx < 0 or Abs(fishX - MgAliveFx) > 4))
+		MgAliveT := now, MgAliveFx := fishX
+	if (held != BfBossHeld)
+		BfBossHeld := held, BfBossInT := now
+	; a long fight: once, at 2 minutes
+	if (!BfBossLongT and BfFightT and now - BfFightT > 120000)
+		{
+		BfBossLongT := now
+		BfLog("Long fight (2 min) - likely a boss or hunt fish that reels slowly; it is played to the end")
+		BfToast("Long fight - likely a boss fish. BlueFisch keeps going", "info", 5000)
+		BfShotMaybe("long fight", "long")
+		}
+	; Dreambreaker turns the button around now and then: no telling a throw from that
+	if (width < 8 or FishBarRight - FishBarLeft < 50 or SpecialRod = "Dreambreaker")
+		return
+	; held moves the bar right, let go lets it fall left: pinned to the wall the button pushes away from
+	pinned := (held and left <= FishBarLeft + 8) or (!held and left + width >= FishBarRight - 8)
+	if (!pinned)
+		{
+		if (BfBossOn)
+			{
+			BfBossOn := false, BfBossEndT := now
+			BfLog("Boss attack over - the bar answers again")
+			}
+		BfBossPinT := 0
+		return
+		}
+	if (!BfBossPinT)
+		BfBossPinT := now
+	; 0.6 s with the button pushing and the bar not moving off the wall (any rod's bar leaves it
+	;   well within that, the heavy Halibut Harpoon's included)
+	if (!BfBossOn and now - Max(BfBossPinT, BfBossInT) >= 600)
+		{
+		BfBossOn := true, BfBossN := BfBossN + 1
+		BfLog("Boss attack: the bar was thrown to the " . (held ? "left" : "right") . " side and the button does nothing for now - waiting it out")
+		if (BfBossN = 1)
+			{
+			BfToast("Boss attack - bar thrown to the side. BlueFisch keeps going", "warn", 4000)
+			BfShotMaybe("boss attack", "boss")
+			}
+		}
+}
+
+; under a boss's throw, or for 0.8 s after it ended
+BfBossCalm() {
+	global BfBossOn, BfBossEndT
+	return BfBossOn or (BfBossEndT and A_TickCount - BfBossEndT < 800)
+}
+
 BfPhysLearn(t, barX, held, halfW) {
 	global BfPhys, BfPhysHeld, BfPhysHeldT, BfPhysChg, BfPhysBuf, BfPhysFitT, FishBarLeft, FishBarRight
 	static win := 0.25, lat := 0.07
@@ -6498,13 +6582,13 @@ BfBrakeDecide(barX, barV, fishX, held) {
 ;   same crop (the nearest real pixel colours, a bar 20+ px wide, a fish 3-40 px) and keeps them for
 ;   that rod in rodcolors.ini; the sheet shares them with everyone. At most one try per rod a run.
 
-BfShotMaybe(why) {
+BfShotMaybe(why, key := "") {
 	global BfTelOn, BfShotOn, BfTelUrl, BfShotReq, BfShotDone, BfRodName, UiEdgeOn, RobloxHwnd
 	if (BfTelOn != 1 or BfShotOn != 1 or BfTelUrl = "" or IsObject(BfShotReq) or !RobloxHwnd)
 		return
 	if (!IsObject(BfShotDone))
 		BfShotDone := {}
-	k := "k" . BfKey(BfRodName != "" ? BfRodName : "unknown")
+	k := (key != "") ? "x" . key : "k" . BfKey(BfRodName != "" ? BfRodName : "unknown")
 	if (BfShotDone.HasKey(k) or BfShotDone.Count() >= 4)
 		return
 	CaptureStrip()
@@ -11178,9 +11262,10 @@ BfTelRod() {
 ;   the fish was inside the bar. ok turns 0 when no catch pop-up follows.
 BfTelFightSum(why, n, inside) {
 	global BfTel, BfTelOn, BfRodName, BfRodEnch, SpecialRod, ControlMode, Kp, Kd, StoppingDistanceMultiplier
-	global WhiteBarSize, FishBarLeft, FishBarRight, BfFightT, BfPnLand, BfPnCatch, BfWatch
-	; a fight you played is a lesson, not a result of BlueFisch's steering values
-	if (BfWatch)
+	global WhiteBarSize, FishBarLeft, FishBarRight, BfFightT, BfPnLand, BfPnCatch, BfWatch, BfBossN
+	; a fight you played is a lesson, not a result of BlueFisch's steering values, and a boss's
+	;   attacks say nothing about them either
+	if (BfWatch or BfBossN)
 		return
 	if (BfTelOn != 1 or !IsObject(BfTel) or n < 40 or ControlMode = "Manual" or BfTel.fl.MaxIndex() >= 120)
 		return
@@ -11758,14 +11843,14 @@ BfTuneStart() {
 ;   else try - step; if both lose, shrink that step (x0.6) and move on to the next value.
 BfTuneFinish(why) {
 	global BfTuneActive, BfTuneKeyNow, BfTrkN, BfTrkIn, BfTrkSlip, DataDir, Kp, Kd, StoppingDistanceMultiplier
-	global BfProfKp, BfProfKd, BfProfSd, SpecialRod, BfPnLand, BfPnCatch, BfWatch, BfPnMinProg
+	global BfProfKp, BfProfKd, BfProfSd, SpecialRod, BfPnLand, BfPnCatch, BfWatch, BfPnMinProg, BfBossN
 	static names := ["Kp", "Kd", "Sd"], d0 := [0.05, 0.05, 0.3], dMin := [0.01, 0.01, 0.05], dMax := [0.2, 0.2, 1.0]
 	static lo := [0.15, 0.05, 1.0], hi := [1.2, 1.0, 6.0]
 	if (!BfTuneActive)
 		return
 	BfTuneActive := false
 	Kp := BfProfKp, Kd := BfProfKd, StoppingDistanceMultiplier := BfProfSd
-	if (BfTrkN < 60 or why = "forcereset" or why = "stopped" or BfWatch)
+	if (BfTrkN < 60 or why = "forcereset" or why = "stopped" or BfWatch or BfBossN)
 		return
 	; time on the fish, less 4 points for each time it slipped out: a perfect catch (never out)
 	;   is what is aimed for, so one fight with a slip scores clearly below a clean one
@@ -28685,6 +28770,7 @@ BfVersionNotesLoad:
 if (IsObject(VersionNotes) and VersionNotes.Length())
 	return
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.8.0", ["Boss fish: fights with Megalodon, Kraken, Scylla, Bloop Fish, Olympian Devil and other hunt fish are played to the end - up to 30 minutes while the fish still moves (they reel 80-95 % slower; before, a fight was given up after 5 minutes)", "When a boss throws the bar to the side and the button does nothing, BlueFisch waits it out and carries on, and that fight doesn't spoil the rod's learned steering or tuning", "The README has a boss guide: what each boss does in the minigame and how to win it"], 1])
 VersionNotes.Push(["BlueFisch 2.7.10", ["Fixed: All changes in the What's new window broke the main window", "Versions page: long notes are shown in full instead of cut off after one line"]])
 VersionNotes.Push(["BlueFisch 2.7.9", ["After an update with something bigger in it, a What's new window shows those changes once (smaller fixes are only counted - all of them stay on the Versions page)"]])
 VersionNotes.Push(["BlueFisch 2.7.8", ["A Request a rod fix button at the top of the window and in the sidebar, going straight to the form"]])
