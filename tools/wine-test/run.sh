@@ -60,6 +60,8 @@ rm -rf "$DOCS"; mkdir -p "$DOCS"
 	echo "[Meta]"; echo "WizardDone=1"
 } > "$DOCS/Settings.ini"
 printf '[Run]\nWasRunning=1\nClean=1\n' > "$DOCS/Runtime.ini"
+# a special rod mode for the test (BF_SPECIAL=Lullaby ...), as the profile's Special rod setting
+[ -n "${BF_SPECIAL:-}" ] && { mkdir -p "$DOCS/Profiles"; printf '[Minigame]\nSpecialRod=%s\n' "$BF_SPECIAL" > "$DOCS/Profiles/Default.ini"; }
 
 DISP=:77
 Xvfb $DISP -screen 0 1920x1080x24 >/dev/null 2>&1 &
@@ -76,7 +78,13 @@ trap cleanup EXIT
 GL="$WORK/out/games.log"; : > "$GL"
 W() { winepath -w "$1" 2>/dev/null || echo "Z:${1//\//\\}"; }
 # account A bites fast and needs 2 shakes; B bites slower and goes straight to the reel
-(cd "$WORK/roblox" && "$WINE" RobloxPlayerBeta.exe fakegame.ahk A "$(W "$GL")" 1500 0 "${BF_BOSS:-0}" "${BF_SKIN:-}" >/dev/null 2>&1 &)
+if [ -n "${BF_REPLAY:-}" ]; then
+	# a recording instead of the fake game (see replay.ahk)
+	cp "$HERE/replay.ahk" "$WORK/roblox/"
+	(cd "$WORK/roblox" && "$WINE" RobloxPlayerBeta.exe replay.ahk A "$(W "$GL")" "$(W "$BF_REPLAY")" >/dev/null 2>&1 &)
+else
+	(cd "$WORK/roblox" && "$WINE" RobloxPlayerBeta.exe fakegame.ahk A "$(W "$GL")" 1500 0 "${BF_BOSS:-0}" "${BF_SKIN:-}" >/dev/null 2>&1 &)
+fi
 sleep 3
 if [ "$MODE" = "duo" ]; then
 	(cd "$WORK/roblox" && "$WINE" RobloxPlayerBeta.exe fakegame.ahk B "$(W "$GL")" 3000 0 >/dev/null 2>&1 &)

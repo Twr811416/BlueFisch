@@ -405,6 +405,8 @@ LullArmA := []
 LullClrT := []
 LullActive := false
 LullSeen := false
+LullUpRun := 0
+LullGoneT := 0
 LullGoneN := 0
 LullClicks := 0
 LullHitSec := 0
@@ -2408,6 +2410,8 @@ LullArmA := []
 LullClrT := []
 LullActive := false
 LullSeen := false
+LullUpRun := 0
+LullGoneT := 0
 LullGoneN := 0
 LullClicks := 0
 NoteAllN := 0
@@ -2503,13 +2507,21 @@ if (UiHandsOff(false))
 if (SpecialRod = "Lullaby")
 	{
 	LullHit := LullScan()
-	LullBarUp := (LullActive and (BarPresent() or FishLineVisible()))
-	if (LullActive)
-		LullSeen := true, LullGoneN := 0
-	else if (LullSeen)
+	LullBarUp := BarPresent()
+	; the fight is over when the bar hasn't been seen for 1.2 s. The metronome alone said little:
+	;   the glow and effects hide it now and then (25 frames without it, a fraction of a second,
+	;   ended fights after 2-6 s on a recording), and bright scenery can pass for it
+	;   (a bar seen in one frame alone, as the catch picture now and then gives, doesn't count)
+	LullUpRun := LullBarUp ? LullUpRun + 1 : 0
+	if (LullUpRun >= 3)
+		LullSeen := true, LullGoneN := 0, LullGoneT := 0
+	else if (!LullBarUp and (LullSeen or LullActive))
 		{
+		LullSeen := true
 		LullGoneN := LullGoneN + 1
-		if (LullGoneN >= 25)
+		if (!LullGoneT)
+			LullGoneT := A_TickCount
+		if (LullGoneN >= 25 and A_TickCount - LullGoneT >= 1200)
 			{
 			MgOverWhy := "lullaby-done"
 			goto BarMinigameOver
@@ -2532,7 +2544,7 @@ if (SpecialRod = "Lullaby")
 	;   (PrecisionHold / PrecisionRelease hold presses back until the metronome is on white)
 	LullFx := GetFishPos()
 	MoveHudBarSpan(RunLeft, RunWidth)
-	Tip(9, "Lullaby: metronome on " . (LullOnWhite ? "white" : "black") . ", " . LullSecN . " white part(s)")
+	Tip(9, "Lullaby: metronome " . (!LullActive ? "not seen" : LullOnWhite ? "on white" : "on black") . ", " . LullSecN . " white part(s)")
 	if (LullFx >= 0 and RunWidth > 8)
 		{
 		FishX := LullFx
@@ -3510,7 +3522,7 @@ goto BarMinigame2
 PrecisionHold:
 ; Lullaby: a press may only start with the metronome on white - unless the fish is about to
 ;   leave the bar on the right (a press on black only costs some progress)
-if (SpecialRod = "Lullaby" and !PrecisionDown and LullBarUp and !LullOnWhite
+if (SpecialRod = "Lullaby" and !PrecisionDown and LullBarUp and LullActive and !LullOnWhite
 	and !(FishX >= 0 and RunWidth > 0 and FishX > RunLeft + RunWidth * 0.85))
 	return
 if (!PrecisionDown)
@@ -3538,7 +3550,7 @@ return
 PrecisionRelease:
 ; Lullaby: once let go, it can only be pressed again on white - so off white, a press is kept
 ;   until the fish is in the left third of the bar or past it
-if (SpecialRod = "Lullaby" and PrecisionDown and LullBarUp and !LullOnWhite
+if (SpecialRod = "Lullaby" and PrecisionDown and LullBarUp and LullActive and !LullOnWhite
 	and FishX >= 0 and RunWidth > 0 and FishX > RunLeft + RunWidth / 3)
 	return
 if (PrecisionDown)
@@ -6528,13 +6540,15 @@ BfLullBar() {
 			}
 		if (s0 >= 0 and e0 - s0 > be - bs)
 			bs := s0, be := e0
-		if (bs >= 0 and be - bs >= CaptureW * 0.05)
+		if (bs >= 0 and be - bs >= CaptureW * 0.4)
 			ls.Push(bs), rs.Push(be + step)
 		}
 	if (ls.Length() < 2)
 		return false
 	l := MedianOf(ls), r := MedianOf(rs)
-	if (r - l < CaptureW * 0.05)
+	; Lullaby's bar is always wide (59-81 % of the track on the recordings); the catch picture
+	;   after a fight is bright too, but narrower
+	if (r - l < CaptureW * 0.4)
 		return false
 	RunLeft := FishBarLeft + l, RunWidth := r - l
 	BarScanRow := Round((CaptureH - 1) * 0.5)
@@ -29478,6 +29492,7 @@ BfVersionNotesLoad:
 if (IsObject(VersionNotes) and VersionNotes.Length())
 	return
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.8.3", ["Lullaby: a fight no longer ends after a few seconds when the glow hides the metronome - it ends when the bar has gone for 1.2 s; while the metronome can't be seen, presses aren't held back", "Lullaby: the catch picture after a fight is no longer taken for the bar"]])
 VersionNotes.Push(["BlueFisch 2.8.2", ["Lullaby: its wide pastel bar is read properly (it was read as 66 px wide instead of about 590), and its fish line told apart from the star in the bar's middle; steering it is on/off - held while the fish is right of the bar's middle, let go once it is in the left third", "A rod nobody has confirmed yet sends three pictures from the start of its first fight to the vision AI (diagnostic data Full; once per rod); its colours are only changed if its fights go badly"]])
 VersionNotes.Push(["BlueFisch 2.8.1", ["Lullaby: the bar is steered as on other rods, and a press only starts while the metronome is on white (once started it is held as long as needed); a press on black only when the fish is about to get away", "Apollo's Sunshot: its bar, about as dark as the track, is now found by its colour, and its fish line by its pale edges (before, the minigame wasn't even noticed)", "A rod whose bar nothing else finds is looked for by its colour, and learned that way", "Dodge boss attacks (General, on): when a boss marks the spot it will hit (Wyvern, Legionnaire Lamprey, Kerauno Wyrm, Styx Angler, Tidecrasher Archon...), the bar moves out from under the mark"], 1])
 VersionNotes.Push(["BlueFisch 2.8.0", ["Boss fish: fights with Megalodon, Kraken, Scylla, Bloop Fish, Olympian Devil and other hunt fish are played to the end - up to 30 minutes while the fish still moves (they reel 80-95 % slower; before, a fight was given up after 5 minutes)", "When a boss throws the bar to the side and the button does nothing, BlueFisch waits it out and carries on, and that fight doesn't spoil the rod's learned steering or tuning", "The README has a boss guide: what each boss does in the minigame and how to win it"], 1])

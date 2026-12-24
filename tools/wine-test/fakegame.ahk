@@ -12,7 +12,8 @@
 ;   progress fills at a third of the speed, as boss and hunt fish do; every 3-5 s it also marks a
 ;   red patch (an eighth of the track) where the bar is, and 1.5 s later "hits" it: a bar still
 ;   over it loses 15 progress - logged as hit or dodged]  [skin - apollo = Apollo's Sunshot's colours,
-;   measured from a screenshot: a bar about as dark as the track, told apart only by its hue]
+;   measured from a screenshot: a bar about as dark as the track, told apart only by its hue;
+;   lullaby = Lullaby's bright pastel bar with a dark star in its middle; no metronome]
 #NoEnv
 #SingleInstance Off
 #Persistent
@@ -35,6 +36,8 @@ BrBg := Brush(0x2F4F6F), BrTrack := Brush(0x101218), BrBar := Brush(0xF1F1F1), B
 Skin := A_Args[6]
 if (Skin = "apollo")
 	BrTrack := Brush(0x2C242C), BrBar := Brush(0x412A20), BrFish := Brush(0x37241B), BrEdge := Brush(0xA0745D), BrRim := Brush(0xCFA188)
+if (Skin = "lullaby")
+	BrTrack := Brush(0x4A4A50), BrBar := Brush(0xF8EEC6), BrFish := Brush(0x3A3A3C), BrStar := Brush(0x1F1F21)
 BrProgBg := Brush(0x202020), BrProg := Brush(0xFFFFFF), BrMark := Brush(0xE02828)
 OnMessage(0x201, "OnDown")
 OnMessage(0x202, "OnUp")
@@ -84,6 +87,11 @@ Paint(shown) {
 			Box(hdc, BarX, TrT, 1, TrH, BrRim), Box(hdc, BarX + BarW - 1, TrT, 1, TrH, BrRim)
 			Box(hdc, FishX - 5, TrT, 10, TrH, BrFish)
 			Box(hdc, FishX - 5, TrT, 1, TrH, BrEdge), Box(hdc, FishX + 4, TrT, 1, TrH, BrEdge)
+			}
+		else if (Skin = "lullaby")
+			{
+			Box(hdc, BarX + BarW / 2 - 9, TrT + TrH / 4, 18, TrH / 2, BrStar)
+			Box(hdc, FishX - 4, TrT, 8, TrH, BrFish)
 			}
 		else
 			Box(hdc, FishX - 3, TrT, 6, TrH, BrFish)

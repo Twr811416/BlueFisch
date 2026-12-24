@@ -9,6 +9,8 @@ tools/wine-test/run.sh check          # load-check every script (syntax errors w
 tools/wine-test/run.sh solo [secs]    # one fake Roblox window, normal fishing
 BF_BOSS=1 tools/wine-test/run.sh solo 150   # the fake fish is a boss: throws the bar, marks attacks, reels slowly
 BF_SKIN=apollo tools/wine-test/run.sh solo  # Apollo's Sunshot's colours: a bar only its hue tells from the track
+BF_SKIN=lullaby BF_SPECIAL=Lullaby tools/wine-test/run.sh solo   # Lullaby's look and mode (no metronome)
+BF_REPLAY=<folder of .jpg frames> BF_SPECIAL=Lullaby tools/wine-test/run.sh solo   # replay a screen recording as the Roblox window (replay.ahk)
 tools/wine-test/run.sh duo  [secs]    # Two Accounts: two fake Roblox windows, one BlueFisch
 ```
 
