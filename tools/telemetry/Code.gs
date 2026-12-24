@@ -42,6 +42,7 @@ const HEAD = {
   Lessons: ['Received', 'Install ID', 'Nickname', 'Version', 'Rod', 'Enchantments', 'Mode', 'Control', 'On fish %',
     'Notes landed', 'Notes caught', 'Recording'],
   Reports: ['Received', 'Install ID', 'Nickname', 'Version', 'Why', 'Method', 'Rod', 'Special rod', 'Log'],
+  Requests: ['Received', 'Install ID', 'Nickname', 'Version', 'Rod', 'Problem', 'Note', 'Rod in hand', 'Recording'],
   'Community tuning': ['Type', 'Rod', 'Enchantments', 'Control', 'Bar width %', 'Kp', 'Kd', 'Stopping', 'Fights',
     'Players', 'Best fights: on fish %', 'All fights: on fish %', 'Updated']
 };
@@ -53,7 +54,7 @@ function doPost(e) {
     const raw = (e && e.postData && e.postData.contents) || '';
     if (!raw || raw.length > MAX_SHOT_BYTES) return reply('rejected');
     const d = JSON.parse(raw);
-    const big = d && (d.kind === 'fight' || d.kind === 'log' || d.kind === 'lesson');
+    const big = d && (d.kind === 'fight' || d.kind === 'log' || d.kind === 'lesson' || d.kind === 'request');
     if (d && d.kind !== 'shot' && raw.length > (big ? MAX_FIGHT_BYTES : MAX_BYTES)) return reply('rejected');
     if (!d || !/^[0-9a-f]{16}$/.test(d.id || '')) return reply('rejected');
     const cache = CacheService.getScriptCache();
@@ -69,6 +70,7 @@ function doPost(e) {
       else if (d.kind === 'crash') storeCrash(d);
       else if (d.kind === 'log') storeLog(d);
       else if (d.kind === 'lesson') storeLesson(d);
+      else if (d.kind === 'request') storeRequest(d);
       else store(d);
     } finally { lock.releaseLock(); }
     return reply('ok');
@@ -450,6 +452,20 @@ function storeFight(d) {
   const file = fightFolder().createFile(name, csv, MimeType.CSV);
   add('Lost fights', [[new Date(), d.id, str(d.nick, 24), str(d.v, 16), str(d.rod, 40), str(d.ench, 40), str(d.mode, 24),
     str(d.control, 12), str(d.why, 16), Math.max(0, csv.split('\n').length - 2), file.getUrl()]]);
+}
+
+// a player asking for a rod to be fixed or supported (About > Request a rod fix in the app), with
+//   their last fight's recording when they ticked the box for it
+function storeRequest(d) {
+  const csv = String(d.csv || '').replace(/^\uFEFF/, '').slice(0, 120000);
+  let link = '';
+  if (/^ms,/.test(csv)) {
+    const name = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd_HH-mm-ss') + '_request_'
+      + String(d.rod || 'rod').replace(/[^A-Za-z0-9' -]/g, '').slice(0, 30) + '_' + d.id.slice(0, 6) + '.csv';
+    link = fightFolder().createFile(name, csv, MimeType.CSV).getUrl();
+  }
+  add('Requests', [[new Date(), d.id, str(d.nick, 24), str(d.v, 16), str(d.rod, 60), str(d.problem, 40),
+    str(d.note, 500), str(d.inhand, 60), link]]);
 }
 
 function fightFolder() {

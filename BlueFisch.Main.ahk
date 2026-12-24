@@ -8680,6 +8680,16 @@ BfRodApply() {
 	BfRodApplied := true
 	; what the panel shows
 	rodShown := (BfRodName != "") ? ((BfRodEnch != "") ? BfRodEnch . " " : "") . BfRodName : "Rod not recognised"
+	; a rod still being worked on: said once a run
+	global BfWipTold
+	if (!IsObject(BfWipTold))
+		BfWipTold := {}
+	wipS := BfRodWip(BfRodName)
+	if (wipS != "" and !BfWipTold.HasKey(BfRodName))
+		{
+		BfWipTold[BfRodName] := 1
+		BfToast(BfRodName . " is " . wipS . " - watch it for a few fights. About > Request a rod fix says what goes wrong", "info", 8000)
+		}
 	modeShown := (want = "None") ? "normal" : want . " mode"
 	BfRodWarn := false
 	if (set = "Auto" and BfRodName = "")
@@ -10771,6 +10781,24 @@ BfLog("Background test: " . StrReplace(BgTxt, "`r`n", " | "))
 Run, explore "%BgDir%"
 MsgBox, 0x40040, BlueFisch - background test, % "Done.`n`n" . BgTxt . "`nNow look at Roblox: is the rod in your hand, and was a cast made (and after which step, if you saw it)? Send the folder that just opened and your answer."
 return
+
+; Rod support, from the community fight data (December 2026). BfRodWip: rods still being worked on,
+;   or not supported yet - equipping one says so once a run.
+BfRodSupportText() {
+	return "Plays well (hundreds of fights, almost never loses the bar): Shady, Olympian Godbreaker,`n"
+		. "Volcanic, Plaguereaver, Sunken, Seraphic, Scavenger, Merlin's Staff.`n`n"
+		. "Still being improved - watch a few fights before leaving it: Fabulous Rod,`n"
+		. "Halibut Harpoon, Pinion's Aria, Onirifalx, Nate's Blade.`n`n"
+		. "Not supported yet (special tricks): D.R.E.D., Black Fairy, Rod of the Singularity.`n"
+		. "Any other rod: not tested much yet - it may well work. Tell us below if not."
+}
+BfRodWip(name) {
+	static wip := {"fabulous rod": "being improved", "halibut harpoon": "being improved", "pinion's aria": "being improved"
+		, "onirifalx": "being improved", "nates blade": "being improved"
+		, "d.r.e.d.": "not supported yet", "black fairy": "not supported yet", "rod of the singularity": "not supported yet"}
+	StringLower, k, name
+	return wip.HasKey(k) ? wip[k] : ""
+}
 
 ; ---- Two Accounts: one BlueFisch, two Roblox windows ---------------------------------------------
 ; Roblox ignores input sent to a window that isn't in front (Test background mode), so the two
@@ -28350,6 +28378,98 @@ Gui, Add, Text, x%CX% y424 w%TXW% h76 cFFFFFF HwndhAbtLic, %AboutLic%
 AboutCtrls.Push(hAbtLic)
 SpecialBrushes[hAbtLic] := {brush: hBrushCard, text: 0xFFFFFF}
 
+; ---- which rods are known to work, and asking for one to be fixed ----
+hC := AddPanel(CARDX, 514, CARDW, 172)
+AboutCtrls.Push(hC)
+Gui, Font, s8 Bold c%ColorMuted%, Segoe UI
+Gui, Add, Text, x%CX% y524 w%TXW% h16 HwndhC, ROD SUPPORT
+AboutCtrls.Push(hC)
+Gui, Font, s9 Norm cFFFFFF, Segoe UI
+Gui, Add, Text, x%CX% y546 w%TXW% h134 cFFFFFF HwndhC, % BfRodSupportText()
+AboutCtrls.Push(hC)
+SpecialBrushes[hC] := {brush: hBrushCard, text: 0xFFFFFF}
+
+hC := AddPanel(CARDX, 696, CARDW, 222)
+AboutCtrls.Push(hC)
+Gui, Font, s8 Bold c%ColorMuted%, Segoe UI
+Gui, Add, Text, x%CX% y706 w%TXW% h16 HwndhC, REQUEST A ROD FIX
+AboutCtrls.Push(hC)
+Gui, Font, s9 Norm cFFFFFF, Segoe UI
+Gui, Add, Text, x%CX% y728 w%TXW% h32 cFFFFFF HwndhC, A rod that doesn't play well, or isn't supported yet? Say which and what goes`nwrong - requests decide what gets fixed next.
+AboutCtrls.Push(hC)
+SpecialBrushes[hC] := {brush: hBrushCard, text: 0xFFFFFF}
+Gui, Add, Text, x%CX% y770 w70 h22 +0x200 cFFFFFF HwndhC, Rod:
+AboutCtrls.Push(hC)
+SpecialBrushes[hC] := {brush: hBrushCard, text: 0xFFFFFF}
+BfReqRodInit := BfRodName
+Gui, Add, Edit, % "x" . (CX + 74) . " y770 w220 h22 vBfReqRod HwndhC", %BfReqRodInit%
+AboutCtrls.Push(hC)
+ThemedCtrls.Push(hC)
+Gui, Add, DropDownList, % "x" . (CX + 304) . " y770 w220 h200 vBfReqProb HwndhC", Bar or fish not found||Jitters or slides about|Loses the fish / lots of slips|Its special trick isn't handled|Not supported at all|Something else
+AboutCtrls.Push(hC)
+ThemedCtrls.Push(hC)
+Gui, Add, Text, x%CX% y802 w70 h22 +0x200 cFFFFFF HwndhC, Note:
+AboutCtrls.Push(hC)
+SpecialBrushes[hC] := {brush: hBrushCard, text: 0xFFFFFF}
+Gui, Add, Edit, % "x" . (CX + 74) . " y802 w450 h22 vBfReqNote Limit400 HwndhC"
+AboutCtrls.Push(hC)
+ThemedCtrls.Push(hC)
+Gui, Add, CheckBox, x%CX% y834 w340 h20 vBfReqRec Checked cFFFFFF HwndhC, Include my last fight's recording (bar and fish positions)
+AboutCtrls.Push(hC)
+SpecialBrushes[hC] := {brush: hBrushCard, text: 0xFFFFFF}
+Gui, Add, Button, % "x" . (CX + 384) . " y830 w140 h26 gBfReqSend HwndhC", Send request
+AboutCtrls.Push(hC)
+ThemedCtrls.Push(hC)
+Gui, Font, s8 Norm c%ColorMuted%, Segoe UI
+Gui, Add, Text, x%CX% y864 w%TXW% h46 HwndhBfReqStatus, Sends the rod, what you picked and wrote, your BlueFisch version and (ticked) your last`nfight's recording - nothing else, and only when you press Send.
+AboutCtrls.Push(hBfReqStatus)
+SpecialBrushes[hBfReqStatus] := {brush: hBrushCard, text: ColorMutedBGR}
+Gui, Font, s9 Norm cFFFFFF, Segoe UI
+
+return
+
+; a rod fix request (About > Request a rod fix): what the player typed and picked, the rod in hand,
+;   and when ticked the newest recording in Logs\Fights. Sent when they press Send, whatever the
+;   diagnostic data setting, at most one a minute.
+BfReqSend:
+GuiControlGet, BfReqRodV, 1:, BfReqRod
+GuiControlGet, BfReqProbV, 1:, BfReqProb
+GuiControlGet, BfReqNoteV, 1:, BfReqNote
+GuiControlGet, BfReqRecV, 1:, BfReqRec
+BfReqRodV := Trim(BfReqRodV)
+if (BfReqRodV = "")
+	BfReqRodV := BfRodName
+if (BfReqRodV = "")
+	{
+	GuiControl, 1:, %hBfReqStatus%, Type the rod's name first.
+	return
+	}
+if (BfTelUrl = "" or BfTelId = "")
+	{
+	GuiControl, 1:, %hBfReqStatus%, Requests can't be sent from this copy (it has no address to send to).
+	return
+	}
+if (BfReqLastT and A_TickCount - BfReqLastT < 60000)
+	{
+	GuiControl, 1:, %hBfReqStatus%, Sent a moment ago - wait a minute before the next one.
+	return
+	}
+BfReqCsv := "", BfReqNewest := "", BfReqNewT := 0
+if (BfReqRecV)
+	{
+	Loop, Files, %DataDir%\Logs\Fights\*.csv
+		if (A_LoopFileTimeModified > BfReqNewT)
+			BfReqNewT := A_LoopFileTimeModified, BfReqNewest := A_LoopFileFullPath
+	if (BfReqNewest != "")
+		FileRead, BfReqCsv, %BfReqNewest%
+	}
+BfReqD := {kind: "request", v: BfVer, id: BfTelId, nick: BfTelNick, rod: SubStr(BfReqRodV, 1, 60), problem: BfReqProbV
+	, note: SubStr(Trim(BfReqNoteV), 1, 400), inhand: Trim(BfRodEnch . " " . BfRodName), csv: SubStr(BfReqCsv, 1, 100000)}
+BfTelPost(BfJson(BfReqD))
+BfReqLastT := A_TickCount
+BfLog("Rod fix request sent: " . BfReqRodV . " - " . BfReqProbV . ((BfReqCsv != "") ? " (with a recording)" : ""))
+GuiControl, 1:, BfReqNote
+GuiControl, 1:, %hBfReqStatus%, % "Sent - thanks! Requests for " . BfReqRodV . " are now on the list." . ((BfReqRecV and BfReqCsv = "") ? "`n(No recording yet - fish a fight with it first to include one.)" : "")
 return
 
 ;====================================================================================================;
@@ -28457,6 +28577,7 @@ return
 BuildVersionsSection:
 
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.7.7", ["About: which rods play well, which are still being improved and which aren't supported yet (from the community fight data)", "About > Request a rod fix: say which rod and what goes wrong, with your last fight's recording if you like - sent only when you press Send", "Equipping a rod that is still being improved says so once"]])
 VersionNotes.Push(["BlueFisch 2.7.6", ["The first-run diagnostic data notice is a proper BlueFisch window: what is sent in two short lists, and Full / Basic / Off to pick right there"]])
 VersionNotes.Push(["BlueFisch 2.7.5", ["New installs start with diagnostic data on Full, with a notice saying what is sent and where to turn it down (General > Help improve BlueFisch); a choice made before is kept", "Nutcracker Caster (Fischmas 3) added to the rod list"]])
 VersionNotes.Push(["BlueFisch 2.7.4", ["The settings window's scrollbar shows: pages longer than the window (General is twice its height) had one, but its thumb was never drawn - the track painted over it - and it only appeared after a first scroll, so nothing said there was more below"]])
