@@ -39,6 +39,11 @@ but what a player could see.
   tables write `t := [], t[0] := 0`.
 - Check a port against its prototype on the same pixels (tools/sandbox) before trusting it.
 - `python3 tools/ahkcheck.py BlueFisch.Main.ahk` and `tools/wine-test/run.sh check` must pass.
+- Branches: work happens on `dev` (test builds; testers switch to it from the tray menu with the
+  tester code). `main` is what every player updates from: only tested, finished steps are merged
+  into it. Never push unfinished work to `main`. If a release is bad, push a new version that
+  restores the old files (players only update when they press Update).
+- dev versions run ahead of main (main 2.8.x, dev 2.9.x); a merge to main gets a main version.
 - Releases: bump `version=` in manifest.txt, update the file hashes, rebuild BlueFisch.zip.
   Running copies only offer the update; they never install by themselves.
 - Changelog (VersionNotes) only for big player-facing features, not fixes.
