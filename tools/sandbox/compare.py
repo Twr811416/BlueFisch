@@ -62,7 +62,8 @@ def align(truth, ts, fight):
         if e:
             m = sorted(e)[len(e) // 2]
             if m < best[0]: best = (m, off)
-    return best[1]
+    # a real match is within a few px: further off means it was matched to the wrong moment
+    return best[1] if best[0] <= 40 else None
 
 def pct(xs, q): xs = sorted(xs); return xs[min(len(xs) - 1, int(len(xs) * q))] if xs else float('nan')
 

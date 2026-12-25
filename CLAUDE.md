@@ -72,6 +72,19 @@ but what a player could see.
 - **Input:** one component owns releasing input on pause, stop or failure. Estimation and control
   stay separate.
 
+## Guarding against the assistant's own habits
+
+Independent testers found recent models claim more fixes than they make, raise false alarms, wander
+into unrelated bugs and ask for approval too often. This project has seen the first two. So:
+
+- "Fixed" needs a check that failed before the change and passes after it. For a list of fixes,
+  give each its own status; never a total.
+- A bug is "suspected" until it is reproduced. A bad number is first a question about the
+  measurement, then about the code.
+- A test that passes because nothing happened is worthless: always include a case that must
+  succeed. Don't measure while other heavy jobs run.
+- Unrelated problems are noted, not fixed. Don't re-ask what 816 has already answered.
+
 ## Rebuild plan and findings (docs/engineering-handbook.pdf - read it before rebuild work)
 
 The handbook (standard, technical assessment of main 2.8.13, hotfix brief) is the reference.
@@ -92,7 +105,9 @@ available here, so tests run the real AutoHotkey.
      purpose (run it after changing a test tool). `run.sh check` also runs
      `tools/manifestcheck.py`; run that before every commit that touches a player file.
      `compare.py --check PCT` counts frames with no reading as wrong.
-  1. Diagnostics consent: nothing saved until OK; one send-time check per report kind
+  1. (Reproduced: `tools/wine-test/consent.py` runs the real build against a local receiver and
+     must pass when this is done. 816: players already on Full are NOT asked again.)
+     Diagnostics consent: nothing saved until OK; one send-time check per report kind
      (queued reports, pictures and retries included); no log on Basic; player-sent rod
      requests stay allowed; the dialog explains the bar picture and where it goes.
   2. Capture validity: all 22 BitBlt calls checked (strip, note, SpCap for spear/harpoon,

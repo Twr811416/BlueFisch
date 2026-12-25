@@ -20,7 +20,8 @@ BfSeeShadow(pBits, W, H, out) {
 	DllCall("QueryPerformanceCounter", "Int64*", qn)
 	BfTrk("update", out, qn / (QpcFreq ? QpcFreq : 1000), W)
 	g := BfTrk("get")
-	out.barL := g.ok ? g.barMid - (g.barW > 0 ? g.barW : 0) / 2 : -1
+	; below 0 means "not seen" to whoever reads this: at the left wall the side is 0
+	out.barL := g.ok ? Max(0, g.barMid - (g.barW > 0 ? g.barW : 0) / 2) : -1
 	out.barR := g.ok ? g.barMid + (g.barW > 0 ? g.barW : 0) / 2 : -1
 	if (g.ok and g.barW <= 0)
 		out.barL := -1, out.barR := -1

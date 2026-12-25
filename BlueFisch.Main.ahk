@@ -5105,7 +5105,8 @@ BfRecFrame(fish, note, target, onNote) {
 	if (BfPipeOn())
 		{
 		pr := BfPipe()
-		see := {barL: pr.ok ? pr.mid - pr.w / 2 : -1, barR: pr.ok ? pr.mid + pr.w / 2 : -1, fish: pr.fishOk ? pr.fish : -1}
+		; (at the left wall the side can work out a hair below 0: that is 0, not "not seen")
+		see := {barL: pr.ok ? Max(0, pr.mid - pr.w / 2) : -1, barR: pr.ok ? pr.mid + pr.w / 2 : -1, fish: pr.fishOk ? pr.fish : -1}
 		}
 	else if (shOn)
 		BfSeeShadow(pCaptureBits, CaptureW, CaptureH, see)
