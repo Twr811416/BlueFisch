@@ -36,15 +36,20 @@ AHK="$WORK/app/BlueFisch.exe"
 
 # load check (real AutoHotkey, nothing run): BlueFisch, the launcher, and the test's own scripts
 loadcheck() {
-	local rc=0 f out
+	local rc=0 f out code
 	for f in "$WORK/app/BlueFisch.Main.ahk" "$WORK/app/BlueFisch.ahk" "$WORK/roblox/fakegame.ahk" "$HERE/stop.ahk"; do
-		out=$(cd "$(dirname "$f")" && xvfb-run -a "$WINE" "$AHK" /ErrorStdOut /iLib NUL "$(basename "$f")" 2>&1 | grep -v 'X connection' || true)
-		if [ -z "$out" ]; then echo "ok    $(basename "$f") loads"; else echo "FAIL  $(basename "$f")"; echo "$out"; rc=1; fi
+		# judged by AutoHotkey's own exit code as well as by what it printed
+		code=0
+		out=$(cd "$(dirname "$f")" && xvfb-run -a "$WINE" "$AHK" /ErrorStdOut /iLib NUL "$(basename "$f")" 2>&1) || code=$?
+		out=$(grep -v 'X connection' <<<"$out" || true)
+		if [ -z "$out" ] && [ "$code" = 0 ]; then echo "ok    $(basename "$f") loads"
+		else echo "FAIL  $(basename "$f") (exit code $code)"; echo "$out"; rc=1; fi
 	done
 	return $rc
 }
 if [ "$MODE" = "check" ]; then
-	loadcheck; exit $?
+	rc=0; python3 "$REPO/tools/manifestcheck.py" || rc=1
+	loadcheck || rc=1; exit $rc
 fi
 loadcheck || { echo "not running the fishing test: a script doesn't load"; exit 1; }
 
@@ -64,7 +69,7 @@ printf '[Run]\nWasRunning=1\nClean=1\n' > "$DOCS/Runtime.ini"
 # BF_TESTROD="Astraeus Serenade": the rod in hand (the test window has no hotbar to read it from)
 [ -n "${BF_SPECIAL:-}" ] && { mkdir -p "$DOCS/Profiles"; printf '[Minigame]\nSpecialRod=%s\n' "$BF_SPECIAL" > "$DOCS/Profiles/Default.ini"; }
 
-DISP=:77
+DISP="${BF_DISPLAY:-:77}"   # two runs at once: give each its own BF_DISPLAY and BF_WINEPREFIX
 Xvfb $DISP -screen 0 1920x1080x24 >/dev/null 2>&1 &
 XPID=$!
 export DISPLAY=$DISP
@@ -103,7 +108,7 @@ if [ -n "${BF_APP:-}" ]; then
 	# another macro in BlueFisch's place (BF_APP=<script.ahk>, e.g. DeepFish, for side-by-side
 	#   comparisons - never committed). Its settings sit next to it: first-run screens done,
 	#   start/stop on F8. A helper presses its window's Start (which only arms it), then F8 (SendLevel 1: hotkeys ignore keys
-#   sent by other AutoHotkey scripts at the default level)
+	#   sent by other AutoHotkey scripts at the default level)
 	cp "$BF_APP" "$WORK/app/Rival.ahk"
 	printf '[Meta]\nFirstRunDone=1\n[GUI]\nReadThisAccepted=1\n[Hotkeys]\nStartStop=F8\n' > "$WORK/app/Settings.ini"
 	(cd "$WORK/app" && "$WINE" "$AHK" Rival.ahk >/dev/null 2>&1 &)
@@ -128,9 +133,14 @@ if [ -n "${BF_SANDBOX:-}" ]; then
 	# what BlueFisch saw (its fight recordings) against what was really there
 	mkdir -p "$WORK/out/fights"; cp "$DOCS"/Logs/Fights/*.csv "$WORK/out/fights/" 2>/dev/null || true
 	echo "--- what BlueFisch saw against what was there"
-	python3 "$REPO/tools/sandbox/compare.py" "$WORK/out/run.json" "$WORK"/out/fights/*.csv 2>/dev/null | tail -1
+	rc=0; shopt -s nullglob; fights=("$WORK"/out/fights/*.csv); shopt -u nullglob
+	if [ -z "${BF_APP:-}" ]; then
+		# BF_LAB_MIN=60: also fail below 60 % right; without it any compared frame will do
+		python3 "$REPO/tools/sandbox/compare.py" "$WORK/out/run.json" "${fights[@]}" --check "${BF_LAB_MIN:-0}" | tail -2 || rc=1
+	fi
 	echo "--- rod lab ($BF_SANDBOX): what happened in the game"
 	grep -E "caught|got away|^end" "$WORK/out/lab.log" || cat "$SB/bridge.out"
-	exit 0
+	python3 "$HERE/check.py" "$([ -n "${BF_APP:-}" ] && echo rival || echo lab)" "$WORK/out" || rc=1
+	exit $rc
 fi
 python3 "$HERE/check.py" "$MODE" "$WORK/out"

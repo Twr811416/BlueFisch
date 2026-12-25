@@ -1,4 +1,5 @@
-"""Reads the fake games' log (and BlueFisch's) after run.sh and checks what happened."""
+"""Reads the logs after run.sh and checks what happened. Modes: solo, duo, lab (the rod lab),
+rival (another macro in the lab: no BlueFisch log to check). Exit 1 if any check fails."""
 import sys, os, re
 mode, out = sys.argv[1], sys.argv[2]
 ev = []
@@ -22,6 +23,17 @@ def need(cond, msg):
     print(('ok    ' if cond else 'FAIL  ') + msg)
     if not cond: fails.append(msg)
 caught = {n: sum(1 for _, m, x in ev if m == n and x.startswith('caught')) for n in names}
+if mode in ('lab', 'rival'):
+    p = os.path.join(out, 'lab.log')
+    lab = open(p, encoding='utf-8', errors='replace').read() if os.path.exists(p) else ''
+    need(re.search(r'^end\t', lab, re.M), 'the lab ran to its end')
+    need(re.search(r'^\d+\tcaught$', lab, re.M), 'the lab saw 1+ catches')
+if mode != 'rival':
+    # a run only counts if BlueFisch itself says it ran cleanly
+    need(bf, "BlueFisch wrote its log")
+    need('BlueFisch closing (' in bf, 'BlueFisch closed normally')
+    errs = [ln for ln in bf.splitlines() if re.search(r'\bERROR: ', ln)]
+    need(not errs, 'no errors in its log' + (f' ({len(errs)}: {errs[0][:120]})' if errs else ''))
 if mode == 'solo':
     need(caught.get('A', 0) >= 2, 'the window was fished: 2+ catches')
 if mode == 'duo':

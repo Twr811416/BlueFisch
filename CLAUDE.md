@@ -88,8 +88,10 @@ available here, so tests run the real AutoHotkey.
   missed detections, catches, resources, by mode, with sample counts and run-to-run variation.
   A speed gain counts only if it repeats beyond that variation.
 - **Fixes for the current build (in order, each its own dev commit):**
-  0. Test harness tells the truth: loader exit codes, solo run needs a clean log, comparisons
-     fail on zero coverage.
+  0. DONE. The harness tells the truth: `tools/wine-test/selftest.sh` breaks every check on
+     purpose (run it after changing a test tool). `run.sh check` also runs
+     `tools/manifestcheck.py`; run that before every commit that touches a player file.
+     `compare.py --check PCT` counts frames with no reading as wrong.
   1. Diagnostics consent: nothing saved until OK; one send-time check per report kind
      (queued reports, pictures and retries included); no log on Basic; player-sent rod
      requests stay allowed; the dialog explains the bar picture and where it goes.

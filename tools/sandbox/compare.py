@@ -6,9 +6,12 @@ BlueFisch plays the lab blind (screen pixels only). Afterwards its own fight rec
 up with the lab's true positions (run.json from bridge.js), and the differences show how often it
 read the bar or the fish wrong.
 
-  python3 compare.py run.json fight1.csv [fight2.csv ...] [--seen out.json] [--base]
+  python3 compare.py run.json fight1.csv [fight2.csv ...] [--seen out.json] [--base] [--check PCT]
 
 --base scores the base reader's shadow columns (seeL, seeR, seeFish) instead of the current reader.
+
+--check PCT makes it a test: exit 1 unless the bar and the fish were each read right in at least
+PCT % of the frames compared. A frame with no reading counts as wrong, and no frames is a failure.
 
 --seen writes run.json again with what BlueFisch read added to each frame (index 7:
 [barL, barR, fish] as read, fish -1 when not seen; 0 where it has no reading), so the lab's
@@ -38,7 +41,8 @@ def load_fight(p, see=False):
         try:
             if see:
                 l, rr = float(r['seeL']), float(r['seeR'])
-                if l < 0: continue
+                if l < 0:                      # not seen: kept, so misses count
+                    out.append((float(r['ms']), None, None, -1.0)); continue
                 out.append((float(r['ms']), (l + rr) / 2, rr - l, float(r['seeFish'])))
             else: out.append((float(r['ms']), float(r['barC']), float(r['barW']), float(r['fish'])))
         except (KeyError, ValueError, TypeError): pass
@@ -62,29 +66,37 @@ def align(truth, ts, fight):
 
 def pct(xs, q): xs = sorted(xs); return xs[min(len(xs) - 1, int(len(xs) * q))] if xs else float('nan')
 
-args = sys.argv[1:]; seen_out = None; use_see = '--base' in args
+args = sys.argv[1:]; seen_out = None; need = None
+if '--check' in args:
+    i = args.index('--check'); need = float(args[i + 1]); del args[i:i + 2]
+use_see = '--base' in args
 if use_see: args.remove('--base')
 if '--seen' in args:
     i = args.index('--seen'); seen_out = args[i + 1]; del args[i:i + 2]
 truth = load_truth(args[0]); ts = [t[0] for t in truth]
 seen = {}                                       # true frame time (ms) -> what BlueFisch read
 allc, allw, allf, n = [], [], [], 0
+okB = okF = 0                                   # frames with the bar / the fish read right
 for p in args[1:]:
     fight = load_fight(p)
     off = align(truth, ts, fight) if fight else None
     if use_see and off is not None: fight = load_fight(p, see=True)   # lined up by the current reader's clock
     if off is None:
         print(f'{p.split("/")[-1]}: could not line up with the lab (no fight there?)'); continue
-    c, w, f, wrongW, wrongF = [], [], [], 0, 0
+    c, w, f, wrongW, wrongF, rows = [], [], [], 0, 0, 0
     for ms, bc, bw, fx in fight:
         t = at(truth, ts, ms + off)
         if not t: continue
+        rows += 1
+        if bc is None: wrongW += 1; wrongF += 1; continue
         c.append(abs(bc - t[0])); w.append(bw - t[1])
         seen[ms + off] = (bc, bw, fx)
+        okB += abs(bc - t[0]) <= 0.1 * t[1] and abs(bw - t[1]) <= 0.1 * t[1]
+        okF += 0 <= fx and abs(fx - t[2]) <= 12
         if fx >= 0: f.append(abs(fx - t[2])); wrongF += abs(fx - t[2]) > 12
         else: wrongF += 1
         wrongW += abs(bw - t[1]) > 0.1 * t[1]
-    k = len(c); n += k; allc += c; allw += w; allf += f
+    k = rows; n += k; allc += c; allw += w; allf += f
     print(f'{p.split("/")[-1]}: {k} frames  bar middle off by {pct(c,.5):.0f} px (90%: {pct(c,.9):.0f})  '
           f'bar width read {pct(w,.5):+.0f} px vs true (wrong {wrongW*100//max(k,1)}% of frames)  '
           f'fish off by {pct(f,.5):.0f} px (wrong or not seen {wrongF*100//max(k,1)}%)')
@@ -102,3 +114,9 @@ if seen_out:
         else:
             bc, bw, fx = seen[best]; fr.append([round(bc - bw / 2), round(bc + bw / 2), round(fx)])
     json.dump(run, open(seen_out, 'w'))
+
+if need is not None:
+    pb, pf = (100 * okB / n, 100 * okF / n) if n else (0, 0)
+    good = n > 0 and pb >= need and pf >= need
+    print(f"{'ok   ' if good else 'FAIL '} {n} frames compared, bar right in {pb:.0f}%, fish right in {pf:.0f}% (needs {need:.0f}%)")
+    sys.exit(0 if good else 1)
