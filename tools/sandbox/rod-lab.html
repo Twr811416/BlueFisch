@@ -76,7 +76,7 @@ button:disabled{opacity:.45;cursor:default}
     <label class="inl"><input id="pbseen" type="checkbox" checked>Show what BlueFisch saw</label>
   </div>
   <div class="bar">
-    <div class="btns"><button id="pz" type="button">Pause</button><button id="rs" type="button">New fish</button><button id="tm" type="button" class="pri">Macro test</button></div>
+    <div class="btns"><button id="pz" type="button">Pause</button><button id="rs" type="button">New fish</button><button id="bfp" type="button" class="pri">BlueFisch in page</button><button id="tm" type="button">Macro test</button></div>
     <div id="stats" class="stats"></div>
   </div>
   <p class="hint" id="tms"></p>
@@ -118,6 +118,7 @@ button:disabled{opacity:.45;cursor:default}
   </div>
 </div>
 
+<script src="bfcore.js"></script>
 <script>
 {
 const cv=document.getElementById('cv'),x=cv.getContext('2d'),wrap=document.getElementById('wrap');
@@ -294,6 +295,37 @@ let DB=null,AS=null;
   const b=el('button','','Watch live');b.type='button';b.addEventListener('click',()=>playRun(v,true));box.append(b);
   if(PB&&PB.live){PB.f=v.frames||PB.f;PB.r=v}},()=>{});
 })();
+// BlueFisch in page: BlueFisch's own pipeline (bfcore.js - line-for-line copies of its modules,
+//   kept identical by tools/sandbox/parity.py) plays the minigame here: it reads only the picture
+//   (the 762 x 29 strip BlueFisch captures at 1920x1080), never the game's numbers.
+const BP={on:false};
+const BP_CAP={x:579,y:910,w:762,h:29};
+// BlueFisch's profile defaults (Kp 0.5, Kd 0.3, stopping distance 3.0, speed smoothing raised to 0.6)
+const BP_PRM={kp:0.5,kd:0.3,stop:3.0,rs:2560/1920,look:0.05,vs:0.6};
+const bpc=document.createElement('canvas');bpc.width=BP_CAP.w;bpc.height=BP_CAP.h;const bpx=bpc.getContext('2d',{willReadFrequently:true});
+function bpOn(){if(!window.BfCore){$('tms').textContent='BlueFisch pipeline (bfcore.js) not loaded.';return}if(PB)stopRun();MAC.on=false;newFish();
+ BP.on=true;BP.see=BfCore.see;BP.trk=BfCore.makeTrk();BP.vel=BfCore.makeVel();BP.steer=BfCore.makeSteer();BP.lastFx=-1;BP.seen=null;
+ $('bfp').textContent='Stop BlueFisch';
+ // rods BlueFisch itself plays with this pipeline (its BfPipeRods); others still use older readers there
+ const onPipe=['astraeus','apollo'].includes($('rod').value);
+ $('tms').textContent='BlueFisch in page: its own reader, filter, speeds and steering (exact copies, checked by parity.py), reading only the picture. Dashed: what it read this frame; solid: the filtered bar and fish it steers by.'+(onPipe?'':' Note: for this rod BlueFisch itself still uses its older reader - this shows the shared pipeline.')}
+function bpOff(){BP.on=false;S.held=false;$('bfp').textContent='BlueFisch in page'}
+$('bfp').addEventListener('click',()=>BP.on?bpOff():bpOn());
+function bpStep(){
+ bpx.drawImage(cv,BP_CAP.x,BP_CAP.y,BP_CAP.w,BP_CAP.h,0,0,BP_CAP.w,BP_CAP.h);
+ const d=bpx.getImageData(0,0,BP_CAP.w,BP_CAP.h).data,n=BP_CAP.w*BP_CAP.h,pix=new Uint32Array(n);
+ for(let i=0,o=0;i<n;i++,o+=4)pix[i]=((d[o+3]<<24)|(d[o]<<16)|(d[o+1]<<8)|d[o+2])>>>0;
+ const t=performance.now()/1000,g0=BP.trk('get');
+ const r=BP.see(pix,BP_CAP.w,BP_CAP.h,g0.barW,BP.lastFx);
+ BP.trk('update',r,t,BP_CAP.w);const g=BP.trk('get');BP.lastFx=g.fishOk?g.fish:-1;
+ BP.raw=r.barL>=0?[r.barL+BP_CAP.x,r.barR+BP_CAP.x,r.fish>=0?r.fish+BP_CAP.x:-1]:null;
+ if(!(g.ok&&g.barW>0&&g.fishOk)){BP.seen=null;S.held=false;return}
+ const v=BP.vel(g.barMid,g.fish,t,BP_PRM.vs,0);
+ const hold=BP.steer({barX:g.barMid,barV:v.barV,fishX:g.fish,fishV:v.fishV,runL:g.barMid-g.barW/2,runW:g.barW,trackL:0,trackR:BP_CAP.w,dt:v.dt},BP_PRM);
+ S.held=!!hold;
+ BP.seen=[g.barMid-g.barW/2+BP_CAP.x,g.barMid+g.barW/2+BP_CAP.x,g.fish+BP_CAP.x]}
+function bpOverlay(){if(BP.raw){x.save();x.globalAlpha=0.6;seenOverlay(BP.raw,'');x.restore()}if(BP.seen){x.save();x.setTransform(1,0,0,1,0,0);x.strokeStyle='#33e0ff';x.lineWidth=3;x.strokeRect(BP.seen[0],T.t-6,BP.seen[1]-BP.seen[0],T.b-T.t+12);x.fillStyle='#33e0ff';x.fillRect(BP.seen[2]-2,T.t-22,4,T.b-T.t+44);
+ x.font='600 22px Outfit, sans-serif';x.textAlign='left';x.fillText('BlueFisch sees',Math.max(10,Math.min(1500,BP.seen[0])),T.t-50);x.restore()}}
 // Macro test: the game fills the screen and plays like the real one (cast, bite, fight) so the real
 //   BlueFisch on this PC can play it - pick this window in BlueFisch's tray menu > Macro test
 let MT=false;
@@ -322,7 +354,7 @@ function renderRuns(docs){const box=$('runs');box.replaceChildren();if(!docs.len
   it.append(el('div','meta',(v.frames?.length||0)+' frames'),m);box.append(it)}}
 function stats(){$('stats').innerHTML=[['catches',S.catches],['got away',S.losses],['% on the fish',S.allT?Math.round(S.onT/S.allT*100):0]].map(([k,v])=>`<span class="stat"><b>${v}</b>${k}</span>`).join('')}
 let last=performance.now(),acc=0;
-function loop(now){const dt=Math.min(0.05,(now-last)/1000);last=now;if(PB){pbStep(dt);if(PB){draw();if($('pbseen').checked)seenOverlay(PB.seen,'what BlueFisch saw')}}else if(!paused){step(dt);draw()}acc+=dt;if(acc>0.25){acc=0;stats()}requestAnimationFrame(loop)}
+function loop(now){const dt=Math.min(0.05,(now-last)/1000);last=now;if(PB){pbStep(dt);if(PB){draw();if($('pbseen').checked)seenOverlay(PB.seen,'what BlueFisch saw')}}else if(!paused){step(dt);draw();if(BP.on){bpStep();bpOverlay()}}acc+=dt;if(acc>0.25){acc=0;stats()}requestAnimationFrame(loop)}
 {const r0=loadPrefs().rod;const k0=(typeof r0==='string'&&RODS[r0])?r0:'astraeus';$('rod').value=k0;setRod(k0)}stats();requestAnimationFrame(loop);
 }
 </script>

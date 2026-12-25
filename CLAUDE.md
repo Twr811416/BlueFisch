@@ -30,6 +30,21 @@ but what a player could see.
   (tools/sandbox), compare what BlueFisch read with the lab's truth (compare.py), and check
   nothing else regressed (tools/wine-test/run.sh). A change is not done until measured.
 
+## Files
+
+- `BlueFisch.Main.ahk`: the program (start-up, the fight loop, the window, special rods' own
+  mechanics). It `#Include`s the modules at its end; they hold functions only.
+- `BlueFisch.See.ahk` (perception: the base reader), `BlueFisch.Track.ahk` (state estimation: the
+  filter and the speeds), `BlueFisch.Steer.ahk` (control: press or release), `BlueFisch.Pipe.ahk`
+  (capture -> reader -> filter, and which rods use it: `BfPipeRods`), `BlueFisch.Telemetry.ahk`,
+  `BlueFisch.Update.ahk`, `BlueFisch.Rods.ahk` (rod detection and modes).
+- `BlueFisch.ahk`: the launcher (updates every file listed in manifest.txt, then starts the program).
+- `tools/sandbox/bfcore.js`: the rod lab's line-for-line copies of the reader, filter, speeds and
+  steering. Change the AutoHotkey function first, copy the change, then run
+  `python3 tools/sandbox/parity.py work <set dir>` - it must say identical.
+- `tools/sandbox/seeset/`: the fixed test set for the reader (make_lab.js, eval.py).
+- A new module file must be added to manifest.txt (and the zip) or players won't get it.
+
 ## Practicalities
 
 - Files are UTF-8 with BOM and CRLF line endings; edit with tools that keep both.

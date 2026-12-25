@@ -100,6 +100,14 @@ for idx,c in logical:
         bad+=1; print('%d: %s  |  %s'%(idx,'; '.join(sorted(set(e))),s[:150]))
 # calls to functions that do not exist stop AutoHotkey v1 at load time
 whole='\n'.join(src)
+# functions defined in the other files of the same program count too (BlueFisch.Main.ahk
+#   #Includes its module files, and each module is part of BlueFisch.Main.ahk)
+import os, glob
+here=os.path.dirname(os.path.abspath(sys.argv[1]))
+if os.path.basename(sys.argv[1]).startswith('BlueFisch.') and os.path.basename(sys.argv[1]) != 'BlueFisch.ahk':
+    for f in glob.glob(os.path.join(here,'BlueFisch.*.ahk')):
+        if os.path.abspath(f)!=os.path.abspath(sys.argv[1]):
+            whole+='\n'+open(f,encoding='utf-8-sig').read()
 defs=set(m.group(1).lower() for m in re.finditer(r'^\s*([A-Za-z_]\w*)\([^)]*\)\s*\{?\s*$',whole,re.M))
 BUILTIN=set('''abs acos asc asin atan ceil chr cos dllcall exp fileexist fileopen floor format func getkeyname getkeysc getkeystate getkeyvk il_add il_create il_destroy instr isbyref isfunc islabel isobject isset ln log ltrim lv_add lv_delete lv_deletecol lv_getcount lv_getnext lv_gettext lv_insert lv_insertcol lv_modify lv_modifycol lv_setimagelist max min mod numget numput objaddref objclone objcount objdelete objgetaddress objgetcapacity objhaskey objinsert objinsertat objlength objmaxindex objminindex objnewenum objpop objpush objrawget objrawset objrelease objremove objremoveat objsetcapacity onclipboardchange onerror onexit onmessage ord registercallback regexmatch regexreplace round rtrim sb_seticon sb_setparts sb_settext sin sqrt strget strlen strput strreplace strsplit substr tan trim tv_add tv_delete tv_get tv_getchild tv_getcount tv_getnext tv_getparent tv_getprev tv_getselection tv_gettext tv_modify tv_setimagelist varsetcapacity winactive winexist comobjactive comobjarray comobjconnect comobjcreate comobject comobjenwrap comobjerror comobjflags comobjget comobjmissing comobjparameter comobjquery comobjtype comobjunwrap comobjvalue array object exception loadpicture menugethandle menugetname hotstring inputhook'''.split())
 for i,raw in enumerate(src,1):

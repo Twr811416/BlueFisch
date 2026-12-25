@@ -25,11 +25,11 @@ if [ ! -f "$WINEPREFIX/system.reg" ]; then
 	"$WINE" wineboot -i >/dev/null 2>&1 || true
 fi
 unzip -o -q -j "$REPO/BlueFisch.zip" BlueFisch/BlueFisch.exe -d "$WORK/app"
-cp "$REPO"/BlueFisch.Main.ahk "$REPO"/BlueFisch.ahk "$REPO"/*.txt "$WORK/app/"
+cp "$REPO"/BlueFisch*.ahk "$REPO"/*.txt "$WORK/app/"
 # a debugging copy of BlueFisch.Main.ahk can stand in for the real one
 [ -n "${BF_MAIN:-}" ] && cp "$BF_MAIN" "$WORK/app/BlueFisch.Main.ahk"
 # Wine reads INI defaults slightly differently from Windows: even that out in the copy
-python3 "$HERE/winecompat.py" "$WORK/app/BlueFisch.Main.ahk" "$WORK/app/BlueFisch.Main.ahk"
+for f in "$WORK"/app/BlueFisch.*.ahk; do python3 "$HERE/winecompat.py" "$f" "$f"; done
 cp "$WORK/app/BlueFisch.exe" "$WORK/roblox/RobloxPlayerBeta.exe"
 cp "$HERE/fakegame.ahk" "$WORK/roblox/"
 AHK="$WORK/app/BlueFisch.exe"

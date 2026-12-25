@@ -17,9 +17,13 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..')
 WINE = '/usr/lib/wine/wine64'
 
 def source(ref):
+    """BlueFisch.Main.ahk followed by its module files (BlueFisch.<Name>.ahk, not the launcher)."""
     if ref == 'work':
-        return open(os.path.join(REPO, 'BlueFisch.Main.ahk'), encoding='utf-8-sig').read()
-    return subprocess.run(['git', '-C', REPO, 'show', ref + ':BlueFisch.Main.ahk'], capture_output=True, check=True).stdout.decode('utf-8-sig')
+        names = sorted(f for f in os.listdir(REPO) if f.startswith('BlueFisch.') and f.endswith('.ahk') and f not in ('BlueFisch.ahk', 'BlueFisch.Main.ahk'))
+        return '\n'.join(open(os.path.join(REPO, f), encoding='utf-8-sig').read() for f in ['BlueFisch.Main.ahk'] + names)
+    ls = subprocess.run(['git', '-C', REPO, 'ls-tree', '--name-only', ref], capture_output=True, check=True).stdout.decode().split()
+    names = sorted(f for f in ls if f.startswith('BlueFisch.') and f.endswith('.ahk') and f not in ('BlueFisch.ahk', 'BlueFisch.Main.ahk'))
+    return '\n'.join(subprocess.run(['git', '-C', REPO, 'show', ref + ':' + f], capture_output=True, check=True).stdout.decode('utf-8-sig') for f in ['BlueFisch.Main.ahk'] + names)
 
 def winpath(p):
     return 'Z:' + os.path.abspath(p).replace('/', '\\')
@@ -29,7 +33,8 @@ def main():
     ahk = sys.argv[3] if len(sys.argv) > 3 else None
     meta = json.load(open(os.path.join(setdir, 'meta.json')))
     src = source(ref)
-    i, j = src.index('BfSeeParams() {'), src.index('; ---- shadow mode:')
+    src = src.replace('\r\n', '\n')
+    i = src.index('BfSeeParams() {'); j = src.index('\n}\n', src.index('BfSeeMean(S, W, n, a, b) {')) + 3
     lines = ['#NoEnv', 'SetBatchLines, -1', 'out := {}, res := ""']
     for m in meta:
         lines.append('FileRead, b%d, *c %s' % (m['k'], winpath(os.path.join(setdir, '%d.bin' % m['k']))))

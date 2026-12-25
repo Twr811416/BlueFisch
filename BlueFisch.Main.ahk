@@ -54,12 +54,10 @@ CoordMode, Tooltip, Relative
 CoordMode, Pixel, Client
 CoordMode, Mouse, Client
 
-
 DllCall("QueryPerformanceFrequency", "Int64*", QpcFreq)
 if (!QpcFreq)
 	QpcFreq := 10000000
 LineHitsFn()
-
 
 ; Settings and profiles live in Documents\BlueFisch on each PC, so they stay with that PC
 ; when the app folder is replaced, moved or downloaded again. Older installs kept them next to
@@ -1319,7 +1317,6 @@ if (DetTesting)
 Tip(1, "BlueFisch by 816")
 Tip(2, "Runtime: 0h 0m 0s")
 
-
 if (DetTesting)
 	goto CalcTipsDone
 gosub, RefreshHints
@@ -1455,7 +1452,6 @@ if (runtimeM >= 60)
 	runtimeM := 0
 	runtimeH++
 	}
-
 
 if WinActive("ahk_id " . RobloxHwnd)
 	{
@@ -2270,7 +2266,6 @@ UiEdgeStart()
 Tip(7, "Current Task: Playing Bar Minigame")
 Tip(8, "Bar Size: " . WhiteBarSize)
 
-
 HalfBarSize := WhiteBarSize/2
 MgLastSig := -1
 MgStaticN := 0
@@ -2439,9 +2434,6 @@ LineBarAge := 99
 MaxLeftToggle := false
 MaxRightToggle := false
 
-PrevBarX := -1
-PrevFishX := -1
-PrevSampleT := 0
 BarVel := 0.0
 FishVel := 0.0
 PrevPosAbs := -1
@@ -2476,7 +2468,7 @@ RemBlackX := -1
 RemTargetX := -1
 CtrAcc := 0
 CtrBias := 0
-BfSteer("reset")
+BfSteer("reset"), BfPipe("reset"), BfVel("reset")
 BfSteerLook := 0.05   ; the steering module's look-ahead in seconds: aims where the fish will be (lab: 74 % on the fish vs 65 % without, one run each)
 EnvGet, BfSteerLookEnv, BF_STEERLOOK   ; rod-lab tests try other values
 if BfSteerLookEnv is number
@@ -2817,15 +2809,6 @@ FishX := GetFishPos()
 ;   about 96 px right of its middle in the recording) and the bar chased itself away from the
 ;   real fish. The fish line has two thin dark purple edges 7 px apart, which the bands don't:
 ;   found that way it is used; for a moment after it was last seen, that place is kept.
-; Astraeus Serenade: its fish line is a thin dark pillar with a lighter rim; the Polaris star at the
-;   bar's middle and the bar's own colours were taken for it (the "fish" sat on the bar's middle)
-if (InStr(BfRodName, "Astraeus"))
-	{
-	if (BfAstraFish(AstFx))
-		FishX := AstFx, AstFishLast := AstFx, AstFishT := A_TickCount
-	else if (AstFishT and A_TickCount - AstFishT < 300)
-		FishX := AstFishLast
-	}
 if (InStr(BfRodName, "Fabulous"))
 	{
 	if (FabFishScan(FabFx))
@@ -3260,46 +3243,18 @@ if (FishX >= 0 and RunWidth > 8)
 CastBlindN := 0
 MoveHudBarSpan(RunLeft, RunWidth)
 
-; --- velocities -------------------------------------------------------------------------------
+; --- velocities (the speed module, BfVel) ------------------------------------------------------
 DllCall("QueryPerformanceCounter", "Int64*", tNowP)
-if (PrevSampleT > 0)
-	{
-	dtP := (tNowP - PrevSampleT) / QpcFreq
-	if (dtP > 0.0005)
-		{
-		rawBarVel := (BarX - PrevBarX) / dtP
-		rawFishVel := (FishX - PrevFishX) / dtP
-		if (Abs(FishX - PrevFishX) > 100)
-			{
-			rawFishVel := 0
-			FishVel := 0
-			}
-		if (TargetIsNote)
-			{
-			rawFishVel := 0
-			FishVel := 0
-			}
-		VsA := VelocitySmoothing
-		if (SpecialRod = "Noiseform" and NoiseRate > 1 and VsA > 0 and VsA < 1)
-			VsA := 1 - ((1 - VsA) ** NoiseRate)
-		if (SpecialRod != "Noiseform" and VsA < 0.6)
-			VsA := 0.6
-		BarVel := VsA*rawBarVel + (1-VsA)*BarVel
-		FishVel := VsA*rawFishVel + (1-VsA)*FishVel
-		; every frame teaches Smart steering how this rod's bar moves (on or off)
-		if (!BfBossFight())
-			BfPhysLearn(tNowP / QpcFreq, BarX, PrecisionDown, RunWidth / 2)
-		PrevBarX := BarX
-		PrevFishX := FishX
-		PrevSampleT := tNowP
-		}
-	}
-else
-	{
-	PrevBarX := BarX
-	PrevFishX := FishX
-	PrevSampleT := tNowP
-	}
+VsA := VelocitySmoothing
+if (SpecialRod = "Noiseform" and NoiseRate > 1 and VsA > 0 and VsA < 1)
+	VsA := 1 - ((1 - VsA) ** NoiseRate)
+if (SpecialRod != "Noiseform" and VsA < 0.6)
+	VsA := 0.6
+BfVv := BfVel(BarX, FishX, tNowP / QpcFreq, VsA, TargetIsNote)
+BarVel := BfVv.barV, FishVel := BfVv.fishV, dtP := BfVv.dt
+; every frame teaches Smart steering how this rod's bar moves (on or off)
+if (BfVv.dt > 0.0005 and !BfBossFight())
+	BfPhysLearn(tNowP / QpcFreq, BarX, PrecisionDown, RunWidth / 2)
 
 ; a boss's warning mark under the bar: steer for the nearest safe place instead of the fish
 if (DgTgt >= 0 and FishX >= 0)
@@ -3377,7 +3332,6 @@ if (SpecialRod = "Noiseform" and (FishX < RunLeft or FishX > RunLeft + RunWidth)
 	NoiseStuckRel := 0
 	NoiseLastBarX := Round(BarX)
 	}
-
 
 if (SpecialRod = "Castbound" and CastStatic
 	and RunLeft > FishBarLeft + 2 and (RunLeft + RunWidth) < FishBarRight - 2
@@ -4452,7 +4406,6 @@ HpDotRed(list, tol, rad, cx, cy) {
 
 ;====================================================================================================;
 
-
 ;====================================================================================================;
 ;
 ;   RELIABILITY
@@ -5139,7 +5092,12 @@ BfRecFrame(fish, note, target, onNote) {
 		shOn := (shEnv != "") ? 1 : 0
 		}
 	see := {barL: -1, barR: -1, fish: -1}
-	if (shOn)
+	if (BfPipeOn())
+		{
+		pr := BfPipe()
+		see := {barL: pr.ok ? pr.mid - pr.w / 2 : -1, barR: pr.ok ? pr.mid + pr.w / 2 : -1, fish: pr.fishOk ? pr.fish : -1}
+		}
+	else if (shOn)
 		BfSeeShadow(pCaptureBits, CaptureW, CaptureH, see)
 	BfRec .= "," . (see.barL >= 0 ? Round(FishBarLeft + see.barL) . "," . Round(FishBarLeft + see.barR) : "-1,-1")
 		. "," . (see.fish >= 0 ? Round(FishBarLeft + see.fish) : -1) . "`r`n"
@@ -5371,15 +5329,6 @@ BfExitHow(wasClean, reason) {
 	if reason in Exit,Menu,Close,Single
 		return "closed"
 	return (reason = "") ? "not recorded" : "other"
-}
-
-; one row in App runs: how the previous run ended and how long it ran (install ID only)
-BfTelApp() {
-	global BfTelOn, BfTelUrl, BfTelId, BfTelNick, BfVer, BfPrevHow, BfPrevMins
-	if (BfTelOn != 1 or BfTelUrl = "" or BfPrevHow = "")
-		return
-	BfTelPost(BfJson({kind: "app", v: BfVer, id: BfTelId, nick: BfTelNick, how: BfPrevHow
-		, mins: (BfPrevMins != "") ? BfPrevMins + 0 : "", os: A_OSVersion}))
 }
 
 BfPidAlive(pid) {
@@ -6279,19 +6228,6 @@ BfScrub(t) {
 	return t
 }
 
-; the end of the log with a problem (only with "also send the log" ticked; 8 a session at most)
-BfTelLog(why) {
-	global BfTelOn, BfTelLogOn, BfTelUrl, BfTelId, BfTelNick, BfVer, FishingMethod, BfRodName, BfRodEnch, SpecialRod, BfTelLogN
-	if (BfTelOn != 1 or BfTelLogOn != 1 or BfTelUrl = "" or BfTelLogN >= 8)
-		return
-	BfTelLogN := (BfTelLogN + 0) + 1
-	d := {kind: "log", v: BfVer, id: BfTelId, nick: BfTelNick, why: why, method: FishingMethod
-		, rod: Trim(BfRodEnch . " " . BfRodName), special: SpecialRod
-		, log: SubStr(BfScrub(BfReportHeader() . "`n" . BfTail(BfLogText(), 150)), -29999)}
-	BfTelPost(BfJson(d))
-	BfLog("Community stats: log sent (" . why . ")")
-}
-
 ; ---- Smart steering: each rod's own physics, learned from every fight, and a look ahead -------------
 ; While a bar is played, every frame adds to what is known about the rod in hand (kept per rod in
 ;   Tuning.ini, [phys_<rod>]): how fast its bar speeds up while the button is held (aUp) and falls
@@ -6727,141 +6663,6 @@ BfLullFish() {
 	return -1
 }
 
-; ---- Astraeus Serenade's bar (measured from six snapshots) ----
-; Its bar is dark purple on an almost equally dark track (#281C32 on #231D2C), with a 1 px gold
-;   line down its left edge and a 1 px purple (#9E59FF) line down its right. The gold < and
-;   purple > arrows inside it matched those edge colours too, so its bar was read 6-38 % wide
-;   about two times in three (it is 80 %: 623 px of 776 at 1080p). Low on the bar there are no
-;   arrows: there, the leftmost gold and the rightmost purple are the edges. On the six
-;   snapshots that gave 623-624 px every time.
-BfAstraBar() {
-	global pCaptureBits, CaptureW, CaptureH, RunLeft, RunWidth, BarScanRow, BarWidthTrusted, FishBarLeft
-	static AstraW := 0, AstraCW := 0, AstraT := 0
-	if (!pCaptureBits or CaptureW < 40 or CaptureH < 4)
-		return false
-	; a different window size, or a new fight (its bar can be wider or narrower): learned again
-	if (CaptureW != AstraCW or A_TickCount - AstraT > 3000)
-		AstraW := 0, AstraCW := CaptureW
-	AstraT := A_TickCount
-	ls := [], rs := []
-	for i, fr in [0.89, 0.8, 0.67]
-		{
-		base := pCaptureBits + Round((CaptureH - 1) * fr) * CaptureW * 4
-		l := -1, r := -1
-		x := 0
-		while (x < CaptureW)
-			{
-			c := NumGet(base + 0, x * 4, "UInt")
-			cr := (c >> 16) & 255, cg := (c >> 8) & 255, cb := c & 255
-			if (cr > 150 and cg > 120 and cb < 120 and cr - cb > 60)
-				{
-				if (l < 0)
-					l := x
-				}
-			else if (cb > 200 and cr > 110 and cg < 130 and cb - cg > 90)
-				r := x
-			x++
-			}
-		if (l >= 0 and r > l and r - l >= CaptureW * 0.15)
-			ls.Push(l), rs.Push(r)
-		}
-	if (!ls.Length())
-		return false
-	l := MedianOf(ls), r := MedianOf(rs), w := r - l + 1
-	; against a wall one edge line is past the end of the track and an arrow is taken for it
-	;   (42 px short on a snapshot): the bar keeps its width, so the edge still seen places it
-	;   (misreads are only ever short, so the widest reading is the bar's width)
-	if (w >= CaptureW * 0.15 and w <= CaptureW * 0.97)
-		AstraW := Max(AstraW, w)
-	if (AstraW and w < AstraW - 6)
-		{
-		if (r + (AstraW - w) < CaptureW)
-			l := r - AstraW + 1
-		else
-			r := l + AstraW - 1
-		w := AstraW
-		}
-	RunLeft := FishBarLeft + l, RunWidth := w
-	BarScanRow := Round((CaptureH - 1) * 0.89)
-	BarWidthTrusted := true
-	return true
-}
-
-; Astraeus Serenade's fish line, read by its shape rather than its colour: a pillar about 6 px wide
-;   (at 1080p) that is darker than the bar or track 7 px either side of it, from the top of the
-;   track to the bottom. The bright star, the < > arrows and the bar's edges are lighter than
-;   what is beside them, so they never pass. Two rows find the places, then each place has to
-;   hold on at least 4 of 6 rows. On real snapshots it found the line on all 12.
-BfAstraFish(ByRef fx) {
-	global pCaptureBits, CaptureW, CaptureH, FishBarLeft, LastFishX
-	if (!pCaptureBits or CaptureW < 60 or CaptureH < 6)
-		return false
-	d := Max(5, Round(7 * CaptureW / 762))
-	rows := []
-	for i, fr in [0.15, 0.3, 0.45, 0.55, 0.7, 0.85]
-		rows.Push(pCaptureBits + Round((CaptureH - 1) * fr) * CaptureW * 4)
-	cand := {}
-	for i, ri in [3, 5]
-		{
-		base := rows[ri]
-		x := d
-		while (x < CaptureW - d)
-			{
-			c := NumGet(base + 0, x * 4, "UInt"), v := ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)
-			c := NumGet(base + 0, (x - d) * 4, "UInt"), a := ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)
-			if (v < a - 30)
-				{
-				c := NumGet(base + 0, (x + d) * 4, "UInt"), b := ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)
-				if (v < b - 30)
-					cand[x] := 1
-				}
-			x++
-			}
-		}
-	; neighbouring columns are one place; each place is checked on all six rows
-	best := -1, bestN := 0, ref := (LastFishX >= 0) ? LastFishX - FishBarLeft : -1
-	s0 := -1, prev := -9
-	for x in cand
-		{
-		if (x - prev > 2)
-			{
-			if (s0 >= 0)
-				BfAstraPick(rows, d, (s0 + prev) // 2, ref, best, bestN)
-			s0 := x
-			}
-		prev := x
-		}
-	if (s0 >= 0)
-		BfAstraPick(rows, d, (s0 + prev) // 2, ref, best, bestN)
-	if (best < 0)
-		return false
-	fx := FishBarLeft + best
-	return true
-}
-
-BfAstraPick(rows, d, x, ref, ByRef best, ByRef bestN) {
-	global CaptureW
-	n := 0
-	for i, base in rows
-		{
-		hit := false
-		xx := Max(d, x - 1)
-		while (!hit and xx <= Min(CaptureW - 1 - d, x + 1))
-			{
-			c := NumGet(base + 0, xx * 4, "UInt"), v := ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)
-			c := NumGet(base + 0, (xx - d) * 4, "UInt"), a := ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)
-			c := NumGet(base + 0, (xx + d) * 4, "UInt"), b := ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)
-			hit := (v < a - 30 and v < b - 30)
-			xx++
-			}
-		n += hit
-		}
-	if (n < 4)
-		return
-	if (n > bestN or (n = bestN and ref >= 0 and Abs(x - ref) < Abs(best - ref)))
-		best := x, bestN := n
-}
-
 ;====================================================================================================;
 ;
 ;   BASE READER (Perception)  -  one way of seeing every rod's bar and fish, from pixels only
@@ -6880,266 +6681,6 @@ BfAstraPick(rows, d, x, ref, ByRef best, ByRef bestN) {
 ;     score. Positions are relative to the capture's left edge. No globals are read or written.
 ;
 ;====================================================================================================;
-
-BfSeeParams() {
-	static p := ""
-	if (!IsObject(p))
-		p := {markT: 30, markRows: 4, sideRows: 5, nomT: 0.3, nomE: 0.4, markMaxW: 14, edgeT: 42, edgeRows: 5, blobW: 0.05, endPen: 40, pairBonus: 20, midBonus: 15, wPen: 1.5}
-	return p
-}
-
-BfSee(pBits, W, H, wPrior, lastFx, out) {
-	static fr := [0.15, 0.3, 0.45, 0.55, 0.7, 0.85], n := 6
-	out.barL := -1, out.barR := -1, out.fish := -1, out.score := 0
-	if (!pBits or W < 60 or W > 8000 or H < 6)
-		return false
-	prm := BfSeeParams()
-	sc := W / 776, d := Max(5, Round(7 * sc)), m := Max(3, Round(6 * sc))
-	; 1) the column profile from three of the six rows (top, middle, bottom), doubled so it is in
-	;    the same units as six rows: half the pixel reads. It only nominates places - every line
-	;    and edge is then confirmed on all six rows, so a mark the three rows miss can still be
-	;    found only if the profile shows it, and nothing is accepted on three rows alone.
-	rb := []
-	for i, f in fr
-		rb.Push(pBits + Round((H - 1) * f) * W * 4)
-	r1 := rb[1], r2 := rb[4], r3 := rb[6]
-	P := [], x := 0, o := 0
-	while (x < W)
-		{
-		c1 := NumGet(r1 + o, "UInt"), c2 := NumGet(r2 + o, "UInt"), c3 := NumGet(r3 + o, "UInt")
-		P[x] := (((c1 >> 16) & 255) + ((c1 >> 8) & 255) + (c1 & 255) + ((c2 >> 16) & 255) + ((c2 >> 8) & 255) + (c2 & 255)
-			+ ((c3 >> 16) & 255) + ((c3 >> 8) & 255) + (c3 & 255)) * 2
-		x++, o += 4
-		}
-	; prefix sums of the profile: the mean of any span in one step
-	Pc := [], Pc[0] := 0
-	Loop, %W%
-		Pc[A_Index] := Pc[A_Index - 1] + P[A_Index - 1]
-	; 2) marks: thin and darker/lighter than both sides; found on the profile, then checked row
-	;    by row (most rows, same direction)
-	; the profile only nominates: its threshold is lenient (a line missing from one of the three
-	;   rows it is built from shows weaker there), and the six-row check below decides
-	T := prm.markT, Tp := T * n * prm.nomT, maxW := prm.markMaxW * sc
-	marks := [], cs := -1, cpol := 0, x := d
-	while (x <= W - d)
-		{
-		pol := 0
-		if (x < W - d)
-			{
-			v := P[x], a := P[x - d], b := P[x + d]
-			pol := (v < a - Tp and v < b - Tp) ? -1 : (v > a + Tp and v > b + Tp) ? 1 : 0
-			}
-		if (pol != 0 and cs >= 0 and pol = cpol and x - ce <= 2)
-			ce := x
-		else
-			{
-			if (cs >= 0 and ce - cs <= maxW)
-				{
-				hits := BfSeeRowsHit(rb, W, cs, ce, d, T, cpol)
-				if (hits >= prm.markRows)
-					marks.Push({x: (cs + ce) / 2, pol: cpol, hits: hits})
-				}
-			cs := (pol != 0) ? x : -1, ce := x, cpol := pol
-			}
-		x++
-		}
-	; a rimmed line (a dark core with light outlines, or the reverse) shows as two or three thin
-	;   lines side by side: they are one line - a fish - and never a bar's side (rim = 1)
-	if (marks.Length() > 1)
-		{
-		mg := [], i := 1
-		while (i <= marks.Length())
-			{
-			j := i
-			while (j < marks.Length() and marks[j + 1].x - marks[j].x <= 2 * d + 2 and marks[j + 1].pol != marks[j].pol)
-				j++
-			if (j = i)
-				mg.Push(marks[i])
-			else
-				{
-				hb := 0
-				Loop, % j - i + 1
-					hb := Max(hb, marks[i + A_Index - 1].hits)
-				mg.Push({x: (marks[i].x + marks[j].x) / 2, pol: 0, hits: hb, rim: 1})
-				}
-			i := j + 1
-			}
-		marks := mg
-		}
-	; 3) edges: a brightness step on most rows, same direction
-	Te := prm.edgeT, edges := [], es := -1, x := 2
-	while (x <= W - 2)
-		{
-		sg := 0
-		if (x < W - 2)
-			{
-			g := P[x + 2] - P[x - 2]
-			if (Abs(g) >= Te * n * prm.nomE and BfSeeStepRows(rb, x, Te, g > 0 ? 1 : -1) >= prm.edgeRows)
-				sg := (g > 0) ? 1 : -1
-			}
-		if (sg != 0 and es >= 0 and sg = esg and x - ee <= 3)
-			ee := x
-		else
-			{
-			if (es >= 0)
-				edges.Push({x: (es + ee) / 2, sg: esg})
-			es := (sg != 0) ? x : -1, ee := x, esg := sg
-			}
-		x++
-		}
-	; 4) how strongly each place looks like a bar's side. A blob is an up-step and a down-step
-	;    close together with the same background either side: drawn on something, not a side
-	str := {}, kind := {}, feats := []
-	for i, mk in marks
-		{
-		feats.Push(mk.x)
-		; a bar's side runs the full height of the track: a line on fewer rows (an arrow drawn
-		;   inside the bar) can be a fish but never a side
-		if (!mk.rim and mk.hits >= prm.sideRows)
-			str[mk.x] := 60 * mk.hits / n, kind[mk.x] := mk.pol
-		}
-	for i, e in edges
-		{
-		feats.Push(e.x), blob := false
-		for j, f in edges
-			if (f.sg = -e.sg and Abs(f.x - e.x) < prm.blobW * W)
-				{
-				lo := Min(e.x, f.x), hi := Max(e.x, f.x)
-				if (Abs(P[Max(0, Round(lo - m))] - P[Min(W - 1, Round(hi + m))]) < 25 * n)
-					blob := true
-				}
-		if (!blob)
-			{
-			step := Abs(P[Min(W - 1, Round(e.x + m))] - P[Max(0, Round(e.x - m))]) / n
-			str[e.x] := Max(str.HasKey(e.x) ? str[e.x] : 0, Min(60, step * 0.6))
-			}
-		}
-	; 5) the best pair of sides
-	cand := [0]
-	for k in str
-		cand.Push(k)
-	cand.Push(W - 1)
-	best := "", bA := -1, bB := -1
-	for i, a in cand
-		for j, b in cand
-			{
-			bw := b - a
-			if (bw < 0.05 * W or bw > 0.98 * W)
-				continue
-			; with the width known, a pair whose best possible score (both sides as strong as can
-			;   be, every bonus, minus its width penalty) can't beat the best so far is skipped
-			;   before anything is worked out for it - the same answer, found faster
-			if (wPrior > 0 and best != "" and 120 + prm.pairBonus + prm.midBonus - prm.wPen * Abs(bw - wPrior) <= best)
-				continue
-			atL := (a <= 0.01 * W), atR := (b >= 0.99 * W)
-			sco := (str.HasKey(a) ? str[a] : 0) + (str.HasKey(b) ? str[b] : 0) - (atL + atR) * prm.endPen
-			; negative search: the track looks the same on both sides of the bar
-			if (!atL and !atR)
-				sco -= 0.5 * Abs(BfSeeMean(Pc, W, n, a - 3 * m, a - m) - BfSeeMean(Pc, W, n, b + m, b + 3 * m))
-			if (kind.HasKey(a) and kind.HasKey(b) and kind[a] = kind[b])
-				sco += prm.pairBonus
-			cm := (a + b) / 2
-			for k, f in feats
-				if (f > a + m and f < b - m and Abs(f - cm) <= Max(4, 0.02 * bw))
-					{
-					sco += prm.midBonus
-					break
-					}
-			if (wPrior > 0)
-				sco -= prm.wPen * Abs(bw - wPrior)
-			if (best = "" or sco > best)
-				best := sco, bA := a, bB := b
-			}
-	if (bA >= 0)
-		out.barL := bA, out.barR := bB, out.score := best
-	; 6) the fish: a mark that is not one of the bar's sides, preferring one away from the bar's
-	;    middle (the centerpiece); the most rows wins, then the one nearest where the fish was
-	fx := -1, fh := 0, mid := (bA >= 0) ? (bA + bB) / 2 : -1
-	Loop, 2
-		{
-		pass := A_Index
-		for i, mk in marks
-			{
-			if (bA >= 0 and (Abs(mk.x - bA) <= d + 3 or Abs(mk.x - bB) <= d + 3))
-				continue
-			if (pass = 1 and mid >= 0 and Abs(mk.x - mid) <= 10 * sc)
-				continue
-			if (mk.hits > fh or (mk.hits = fh and lastFx >= 0 and Abs(mk.x - lastFx) < Abs(fx - lastFx)))
-				fx := mk.x, fh := mk.hits
-			}
-		if (fx >= 0)
-			break
-		}
-	out.fish := fx, out.marks := marks, out.edges := edges
-	return (bA >= 0)
-}
-
-; rows where columns cs..ce hold a mark of polarity pol (darker -1 / lighter 1 than both sides);
-;   rb holds the rows' start addresses in the capture
-BfSeeRowsHit(rb, W, cs, ce, d, T, pol) {
-	hits := 0
-	for i, base in rb
-		{
-		x := Max(d, cs - 1)
-		while (x <= Min(W - 1 - d, ce + 1))
-			{
-			c := NumGet(base + x * 4, "UInt"), v := ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)
-			c := NumGet(base + (x - d) * 4, "UInt"), a := ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)
-			c := NumGet(base + (x + d) * 4, "UInt"), b := ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)
-			if ((pol < 0 and v < a - T and v < b - T) or (pol > 0 and v > a + T and v > b + T))
-				{
-				hits++
-				break
-				}
-			x++
-			}
-		}
-	return hits
-}
-
-; rows with a step of at least T at column x in direction sg
-BfSeeStepRows(rb, x, T, sg) {
-	k := 0
-	for i, base in rb
-		{
-		c := NumGet(base + (x + 2) * 4, "UInt"), g := ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)
-		c := NumGet(base + (x - 2) * 4, "UInt"), g -= ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)
-		k += (sg > 0) ? (g >= T) : (g <= -T)
-		}
-	return k
-}
-
-; mean brightness (per row, 0..765) of columns a..b from the profile's prefix sums
-BfSeeMean(S, W, n, a, b) {
-	a := Max(0, Round(a)), b := Min(W - 1, Round(b))
-	if (b < a)
-		return 0
-	return (S[b + 1] - S[a]) / ((b - a + 1) * n)
-}
-
-; ---- shadow mode: the base reader and the filter run beside the current readers, and what they
-;   make of each frame is only recorded (seeL, seeR, seeFish in the fight recordings)
-BfSeeShadow(pBits, W, H, out) {
-	global QpcFreq
-	static lastFx := -1
-	if (pBits = "reset")
-		{
-		BfTrk("reset"), lastFx := -1
-		return
-		}
-	g := BfTrk("get")
-	BfSee(pBits, W, H, g.barW, lastFx, out)
-	DllCall("QueryPerformanceCounter", "Int64*", qn)
-	BfTrk("update", out, qn / (QpcFreq ? QpcFreq : 1000), W)
-	g := BfTrk("get")
-	out.barL := g.ok ? g.barMid - (g.barW > 0 ? g.barW : 0) / 2 : -1
-	out.barR := g.ok ? g.barMid + (g.barW > 0 ? g.barW : 0) / 2 : -1
-	if (g.ok and g.barW <= 0)
-		out.barL := -1, out.barR := -1
-	out.fish := g.fishOk ? g.fish : -1
-	lastFx := out.fish
-	return g.ok
-}
 
 ;====================================================================================================;
 ;
@@ -7165,119 +6706,6 @@ BfSeeShadow(pBits, W, H, out) {
 ;
 ;====================================================================================================;
 
-BfTrk(cmd, obs := "", t := 0, W := 0) {
-	static st := ""
-	static prm := {aBar: 0.6, bBar: 0.3, aFish: 0.7, bFish: 0.35, gateBar: 0.12, gateFish: 0.2, coast: 0.4, wN: 15}
-	if (cmd = "reset" or !IsObject(st))
-		{
-		st := {bar: BfTrkNew(), fish: BfTrkNew(), ws: [], w: 0}
-		if (cmd = "reset")
-			return
-		}
-	if (cmd = "get")
-		return {ok: st.bar.ok, barMid: st.bar.x, barW: st.w, barV: st.bar.v, fishOk: st.fish.ok, fish: st.fish.x, fishV: st.fish.v, t: st.bar.t}
-	if (cmd != "update" or !IsObject(obs) or W < 60)
-		return
-	; ---- the bar: its width first, then a reading of its middle -------------------------------
-	z := -1, edge := 0.01 * W
-	if (obs.barL >= 0 and obs.barR > obs.barL)
-		{
-		l := obs.barL, r := obs.barR, inL := (l > edge), inR := (r < W - 1 - edge)
-		if (inL and inR)
-			{
-			st.ws.Push(r - l)
-			if (st.ws.Length() > prm.wN)
-				st.ws.RemoveAt(1)
-			; misreadings are only ever short (an arrow or a mark inside the bar taken for a
-			;   side), so the width is taken from the wider readings
-			st.w := BfTrkPct(st.ws, 0.8)
-			}
-		bw := st.w
-		if (bw <= 0)
-			z := (l + r) / 2
-		else if (inL and inR and Abs((r - l) - bw) <= 0.08 * bw)
-			z := (l + r) / 2
-		else if (!inL and inR)
-			z := r - bw / 2
-		else if (inL and !inR)
-			z := l + bw / 2
-		else
-			{
-			; one side misread: keep the side that agrees with where the bar should be now
-			pz := st.bar.ok ? st.bar.x + st.bar.v * (t - st.bar.t) : (l + r) / 2
-			z1 := l + bw / 2, z2 := r - bw / 2
-			z := (Abs(z1 - pz) <= Abs(z2 - pz)) ? z1 : z2
-			}
-		}
-	BfTrkStep(st.bar, z, t, prm.aBar, prm.bBar, prm.gateBar * W, prm.coast)
-	BfTrkStep(st.fish, obs.fish, t, prm.aFish, prm.bFish, prm.gateFish * W, prm.coast)
-}
-
-BfTrkNew() {
-	return {ok: false, x: 0, v: 0, t: 0, miss: 0, seenT: 0}
-}
-
-; one alpha-beta step for one thing (f is changed in place); z < 0 = not seen this frame
-BfTrkStep(f, z, t, a, b, gate, coast) {
-	dt := f.ok ? t - f.t : 0
-	if (dt < 0 or dt > 1)
-		f.ok := false, dt := 0
-	if (z < 0)
-		{
-		; not seen: keep going on the last speed for a while, then let go
-		if (f.ok)
-			{
-			f.x += f.v * dt, f.t := t
-			if (t - f.seenT > coast)
-				f.ok := false
-			}
-		return
-		}
-	if (!f.ok)
-		{
-		f.ok := true, f.x := z, f.v := 0, f.t := t, f.seenT := t, f.miss := 0
-		return
-		}
-	xp := f.x + f.v * dt, res := z - xp
-	if (Abs(res) > gate)
-		{
-		; far from where it should be: a misread, unless it keeps happening (then it moved)
-		f.miss++
-		if (f.miss >= 3)
-			f.x := z, f.v := 0, f.miss := 0, f.seenT := t
-		else
-			f.x := xp
-		f.t := t
-		return
-		}
-	f.miss := 0, f.x := xp + a * res, f.t := t, f.seenT := t
-	if (dt > 0.001)
-		f.v += b * res / dt
-}
-
-; where a filtered thing will be after delay seconds (from its speed); -1 if not tracked
-BfTrkAhead(which, delay) {
-	g := BfTrk("get")
-	if (which = "fish")
-		return g.fishOk ? g.fish + g.fishV * delay : -1
-	return g.ok ? g.barMid + g.barV * delay : -1
-}
-
-BfTrkMedian(a) {
-	return BfTrkPct(a, 0.5)
-}
-
-; the value below which a share q of the list lies
-BfTrkPct(a, q) {
-	if (!a.Length())
-		return 0
-	srt := ""
-	for i, v in a
-		srt .= Format("{:08.2f}", v) . "`n"
-	Sort, srt
-	return StrSplit(Trim(srt, "`n"), "`n")[Max(1, Min(a.Length(), Ceil(a.Length() * q)))] + 0
-}
-
 ;====================================================================================================;
 ;
 ;   STEERING (Control)  -  press or release, from the bar's and the fish's positions and speeds
@@ -7301,48 +6729,17 @@ BfTrkPct(a, q) {
 ;
 ;====================================================================================================;
 
-BfSteer(st, prm := "") {
-	static bias := 0, acc := 0
-	if (st = "reset")
-		{
-		bias := 0, acc := 0
-		return 0
-		}
-	fx := st.fishX + ((prm.look > 0) ? st.fishV * prm.look : 0)
-	pos := st.barX - fx, rel := st.barV - st.fishV
-	stopD := Abs(rel) * prm.stop
-	halfW := st.runW / 2
-	rs := (prm.rs > 0) ? prm.rs : 1
-	zoneE := Min(36 / rs, st.runW * 0.35), zoneV := 120 / rs
-	if (fx < st.trackL + halfW)
-		return 0
-	if (fx > st.trackR - halfW)
-		return 1
-	if (Abs(pos) <= zoneE and Abs(rel) <= zoneV)
-		{
-		ckp := 0.0122 * rs, ckd := 0.00488 * rs
-		if (st.dt > 0 and st.dt < 0.1)
-			bias := Max(-0.2, Min(0.2, bias - 0.25 * ckp * pos * st.dt))
-		duty := Max(0, Min(1, 0.463 + bias - ckp * pos - ckd * rel))
-		acc += duty
-		if (acc >= 1)
-			{
-			acc -= 1
-			return 1
-			}
-		return 0
-		}
-	if (fx >= st.runL and fx <= st.runL + st.runW)
-		{
-		if (pos < -stopD)
-			return 1
-		if (pos > stopD)
-			return 0
-		lk := Max(0.02, Min(1.5, (prm.kp > 0) ? prm.kd / prm.kp : 0.12))
-		return (pos + rel * lk > 0) ? 0 : 1
-		}
-	return (prm.kp * pos + prm.kd * rel > 0) ? 0 : 1
-}
+;====================================================================================================;
+;
+;   PIPELINE  -  capture -> base reader (BfSee) -> filter (BfTrk) for the rods that use it
+;
+;     Which rods: BfPipeRods, by rod (one line each, nothing else per rod). Each new picture is
+;     read once, however many places ask (BarPresent and GetFishPos both do). The bar comes out
+;     as RunLeft / RunWidth and the fish as an x, both filtered, both in screen pixels, so all the
+;     code after it (steering, recordings, the panel) works as before.
+;     BF_PIPE=0 (rod-lab tests) turns it off to compare with the old readers.
+;
+;====================================================================================================;
 
 BfDodgeFree(c, bad) {
 	for i, b in bad
@@ -8024,17 +7421,6 @@ BfShotRefine(list, minW, maxW, ByRef tol) {
 	return ""
 }
 
-BfTelCrash(type, msg, what, ln, logTail) {
-	global BfTelOn, BfTelUrl, BfTelId, BfTelNick, BfVer, SpecialRod, ControlMode, FishingMethod, BfRodName
-	if (BfTelOn != 1 or BfTelUrl = "")
-		return
-	d := {kind: "crash", v: BfVer, id: BfTelId, nick: BfTelNick, type: type, msg: SubStr(msg, 1, 300), what: SubStr(what, 1, 60)
-		, line: ln, method: FishingMethod, rod: BfRodName, special: SpecialRod, control: ControlMode
-		, os: A_OSVersion, ahk: A_AhkVersion, log: SubStr(BfScrub(logTail), -15999)}
-	BfTelPost(BfJson(d))
-	BfLog("Community stats: crash report sent (" . type . ")")
-}
-
 BfRuntimeRunning(on) {
 	global DataDir
 	IniWrite, % (on ? 1 : 0), %DataDir%\Runtime.ini, Run, WasRunning
@@ -8262,13 +7648,6 @@ BfThemeLoad(name) {
 
 ;----------------------------------------------------------------------------------------------------
 
-; what the General page's update button says (the in-game toasts don't show over this window)
-BfUpdBtnText(t) {
-	global hBfUpdBtn
-	if (hBfUpdBtn)
-		GuiControl, 1:, %hBfUpdBtn%, %t%
-}
-
 ; Which build is installed (written by the launcher), and whether GitHub has a newer one.
 BfVersionLoad() {
 	global BfVer, BfCommit, BfVerText
@@ -8301,25 +7680,6 @@ try
 	}
 return
 
-; the update channel: the branch in Launcher.ini that the launcher installs from - "main" for
-;   everyone, "dev" for test builds (tester tools only). Anything odd counts as main
-BfUpdBranch() {
-	IniRead, br, %A_ScriptDir%\Launcher.ini, Update, Branch, main
-	br := Trim(br)
-	return RegExMatch(br, "^(main|dev)$") ? br : "main"
-}
-
-; switch the update channel and install from it now (the launcher replaces every file that
-;   differs from that branch's manifest, so going back to main also undoes a test build)
-BfUpdSetBranch(br) {
-	global MgInPlay
-	if (br != "main" and br != "dev")
-		return
-	IniWrite, %br%, %A_ScriptDir%\Launcher.ini, Update, Branch
-	BfLog("Update channel: " . br)
-	SetTimer, BfUpdInstallSoon, -300
-}
-
 BfUpdInstallSoon:
 if (MacroRunning or MgInPlay)
 	{
@@ -8343,18 +7703,6 @@ else
 		BfUpdSetBranch("dev")
 	}
 return
-
-; true if version a (like 2.8.10) is newer than b; an unreadable b counts as older
-BfVerNewer(a, b) {
-	pa := StrSplit(a, "."), pb := StrSplit(b, ".")
-	Loop, 3
-		{
-		x := (pa[A_Index] != "") ? pa[A_Index] + 0 : 0, y := (pb[A_Index] != "") ? pb[A_Index] + 0 : 0
-		if (x != y)
-			return (x > y)
-		}
-	return false
-}
 
 BfUpdPoll:
 BfUpdPolls++
@@ -9907,252 +9255,6 @@ return
 ;
 ;====================================================================================================;
 
-BfRodDetect() {
-	global RobloxHwnd, RodSlotKey, BfRods, BfRodName, BfRodEnch, BfRodRaw, BfRodMode, BfLabHwnd, BfLabRod
-	BfRodName := "", BfRodEnch := "", BfRodRaw := "", BfRodMode := ""
-	; the Wine test and Macro test have no hotbar to read: the rod is named instead
-	EnvGet, tr, BF_TESTROD
-	if (tr = "" and BfLabHwnd and BfLabRod != "")
-		tr := BfLabRod
-	if (tr != "" and BfRodResolve([tr], name, ench, rmode))
-		{
-		BfRodName := name, BfRodEnch := ench, BfRodMode := rmode, BfRodRaw := tr
-		return true
-		}
-	key := Trim(RodSlotKey)
-	if (!RobloxHwnd or !IsObject(BfRods) or !BfRods.MaxIndex())
-		return false
-	if key is not digit
-		return false
-	RobloxClientRect(RobloxHwnd, ox, oy, ow, oh)
-	; 1) where the slot is: the number labels along the top of the hotbar
-	x := Round(ow * 0.18), y := Round(oh * 0.925), w := Round(ow * 0.64), h := oh - y - 2
-	BfOcr(x, y, w, h, words, px, 2)
-	slotW := ow * 0.036, lab := "", first := ""
-	order := ""
-	for i, wd in words
-		if (RegExMatch(wd.t, "^[0-9]$") and wd.h < 40)
-			order .= Format("{:06}", wd.x) . "`t" . i . "`n"
-	Sort, order
-	prev := ""
-	for i, ln in StrSplit(Trim(order, "`n"), "`n")
-		{
-		if (ln = "")
-			continue
-		wd := words[SubStr(ln, InStr(ln, "`t") + 1) + 0]
-		if (!IsObject(first))
-			first := wd
-		if (IsObject(prev) and wd.t - prev.t = 1 and wd.x - prev.x > ow * 0.02 and wd.x - prev.x < ow * 0.06)
-			slotW := wd.x - prev.x
-		; the slot numbers are the topmost digits: a "1" lower down is item text ("Tier 1")
-		if (wd.t = key and (!IsObject(lab) or wd.y < lab.y - 4))
-			lab := wd
-		prev := wd
-		}
-	if (IsObject(lab))
-		lx := x + lab.x, ly := y + lab.y + lab.h, how := "label"
-	else if (IsObject(first))
-		lx := x + first.x + (key - first.t) * slotW, ly := y + first.y + first.h, how := "another label"
-	else
-		; no label read: a full 9-slot hotbar, centred
-		lx := ow / 2 - 4.5 * slotW + (key - 1) * slotW + 4, ly := Round(oh * 0.947), how := "hotbar layout"
-	; 2) read just that slot, enlarged
-	sx := Round(lx - slotW * 0.1), sw := Round(slotW * 0.95), sy := Round(ly), sh := Round(oh * 0.995 - ly)
-	if (sh < oh * 0.03)
-		{
-		; that label left no room for the name under it: use the hotbar layout instead
-		lx := ow / 2 - 4.5 * slotW + (key - 1) * slotW + 4, ly := Round(oh * 0.947)
-		sx := Round(lx - slotW * 0.1), sy := ly, sh := Round(oh * 0.995 - ly), how .= ", too low"
-		}
-	for i, mode in [2, 1]
-		{
-		txt := BfOcr(sx, sy, sw, sh, sWords, spx, mode)
-		raw := "", parts := []
-		order := ""
-		for j, wd in sWords
-			order .= Format("{:05}", Round(wd.y / 6)) . Format("{:06}", wd.x) . "`t" . j . "`n"
-		Sort, order
-		for j, ln in StrSplit(Trim(order, "`n"), "`n")
-			if (ln != "")
-				{
-				t := Trim(sWords[SubStr(ln, InStr(ln, "`t") + 1) + 0].t, " .,:;!|")
-				if (t != "" and !RegExMatch(t, "^[0-9]$"))
-					parts.Push(t), raw .= (raw != "" ? " " : "") . t
-				}
-		BfLog("Rod slot " . key . " (" . how . ", read " . i . "): " . raw)
-		BfRodRaw := raw
-		if (parts.MaxIndex() and BfRodResolve(parts, name, ench, rmode))
-			{
-			BfRodName := name, BfRodEnch := ench, BfRodMode := rmode
-			return true
-			}
-		}
-	return false
-}
-
-; words 1..k are enchantments (each one, or all together), the rest is the rod
-BfRodResolve(parts, ByRef name, ByRef ench, ByRef rmode) {
-	global BfRods, BfRodIdx, BfEnch, BfEnchIdx
-	n := parts.MaxIndex()
-	bestS := 99, name := "", ench := "", rmode := ""
-	Loop, 2
-		{
-		loose := (A_Index = 2)
-		if (loose and name != "")
-			break
-		Loop, %n%
-			{
-			k := A_Index - 1
-			rodRaw := "", enRaw := ""
-			Loop, %n%
-				{
-				if (A_Index <= k)
-					enRaw .= (enRaw != "" ? " " : "") . parts[A_Index]
-				else
-					rodRaw .= (rodRaw != "" ? " " : "") . parts[A_Index]
-				}
-			ri := loose ? BfLooseMatch(BfRods, rodRaw, rd) : BfBestMatch(BfRods, rodRaw, rd, BfRodIdx)
-			if (!ri)
-				continue
-			es := 0, eName := ""
-			if (k > 0)
-				{
-				ei := BfBestMatch(BfEnch, enRaw, ed, BfEnchIdx)
-				if (ei)
-					es := ed / Max(StrLen(BfKey(enRaw)), 1), eName := BfEnch[ei].n
-				else
-					{
-					; stacked ("Blessed Glittered"): each word an enchantment; a word that is none
-					;   (an enchantment the OCR garbled, "on roueo" for "Controlled") is dropped
-					;   at a cost, so the rod under it is still found
-					tot := 0
-					Loop, %k%
-						{
-						wi := BfBestMatch(BfEnch, parts[A_Index], wd, BfEnchIdx)
-						if (!wi)
-							wi := BfLooseMatch(BfEnch, parts[A_Index], wd)
-						if (!wi)
-							{
-							tot += 1
-							continue
-							}
-						tot += wd / Max(StrLen(BfKey(parts[A_Index])), 1)
-						eName .= (eName != "" ? " " : "") . BfEnch[wi].n
-						}
-					es := tot / k
-					}
-				}
-			sc := rd / Max(StrLen(BfKey(rodRaw)), 1) + es
-			if (sc < bestS)
-				bestS := sc, name := BfRods[ri].n, rmode := BfRods[ri].mode, ench := eName
-			}
-		}
-	return (name != "")
-}
-
-; the Special rod setting -> the mode this run plays with (and back when it stops)
-BfRodApply() {
-	global SpecialRod, BfSpecialSetting, BfRodMode, BfRodName, BfRodEnch, BfRodRaw, ControlMode, BfCtlSaved
-	global BfRodApplied, BfRodTxt, BfRodWarn, BfRodToldKey, BfThal, BfRandom, BfNate
-	if (!BfRodApplied)
-		BfSpecialSetting := SpecialRod, BfCtlSaved := ControlMode
-	set := BfSpecialSetting
-	want := set
-	if (set = "Auto")
-		want := (BfRodMode != "") ? BfRodMode : "None"
-	else if (set = "Normal" or set = "None" or set = "Thalassar's Ruin")
-		want := "None"
-	SpecialRod := want
-	; the control modes each rod works with (the same rule as the Minigame tab), first one if yours isn't
-	ControlMode := BfCtlSaved
-	cm := "Manual|Precision|Lines"
-	if (want = "Noiseform")
-		cm := "Precision"
-	else if want in Darkheart,Pinions Aria,Lullaby,Castbound
-		cm := "Lines"
-	else if want in Remembrance,Requiem,Bellona's Waraxe,Dreambreaker,Verdant Oath
-		cm := "Lines|Precision"
-	else if want in MiguRod,Halibut Harpoon,Tryhard Rod
-		cm := "Precision"
-	if (!InStr("|" . cm . "|", "|" . ControlMode . "|"))
-		ControlMode := StrSplit(cm, "|")[1]
-	BfRodApplied := true
-	; what the panel shows
-	rodShown := (BfRodName != "") ? ((BfRodEnch != "") ? BfRodEnch . " " : "") . BfRodName : "Rod not recognised"
-	; how well the rod in hand is supported: said once a run per rod (see BfRodLevel)
-	global BfWipTold
-	if (!IsObject(BfWipTold))
-		BfWipTold := {}
-	if (BfRodName != "" and !BfWipTold.HasKey(BfRodName))
-		{
-		BfWipTold[BfRodName] := 1
-		lv := BfRodLevel(BfRodName)
-		if (lv = "supported")
-			BfToast(BfRodName . ": supported - plays well", "ok", 5000)
-		else if (lv = "partial")
-			BfToast(BfRodName . ": not fully supported - still being improved, watch a few fights. About > Request a rod fix says what goes wrong", "warn", 9000)
-		else if (lv = "unsupported")
-			BfToast(BfRodName . ": not supported yet - its minigame has tricks BlueFisch can't play. About > Request a rod fix asks for it", "warn", 9000)
-		else
-			BfToast(BfRodName . ": not tested much yet - it may well work. If not, About > Request a rod fix", "info", 7000)
-		}
-	modeShown := (want = "None") ? "normal" : want . " mode"
-	BfRodWarn := false
-	if (set = "Auto" and BfRodName = "")
-		BfRodWarn := true
-	if (set != "Auto")
-		modeShown .= " (set by hand)"
-	if ((set = "Normal" or set = "None") and BfRodMode != "")
-		BfRodWarn := true
-	if (set != "Auto" and set != "Normal" and set != "None" and set != "Thalassar's Ruin" and BfRodName != "" and BfRodMode != set)
-		BfRodWarn := true
-	BfThalSet(BfRodName = "Thalassar's Ruin" or set = "Thalassar's Ruin")
-	BfNormColSet(false)
-	BfRandom := (BfRodName = "Random Rod" and want = "None")
-	rcp := (want = "None") ? BfRodColPreset(BfRodName) : ""
-	BfNate := (want = "None" and BfKey(BfRodName) = "natesblade")
-	if (BfRandom)
-		BfNormColSet(true, {FishColor: "0x000000", FishBarColorTolerance: 5, BarLeftColor: "0xFFFFFF", BarRightColor: "0xFFFFFF", BarColorTolerance: 8})
-	else if (IsObject(rcp))
-		BfNormColSet(true, rcp)
-	else
-		BfNormColSet(want = "None" and !BfThal and BfIsRodPreset())
-	BfRodTxt := rodShown . "  ·  " . modeShown
-	BfLog("Rod: " . BfRodTxt . (BfRodRaw != "" ? "  (read: " . BfRodRaw . ")" : ""))
-	; say it once per rod
-	tk := set . "|" . BfRodName
-	if (tk != BfRodToldKey)
-		{
-		BfRodToldKey := tk
-		if (set = "Auto" and BfRodName = "")
-			BfToast("Couldn't read the rod's hotbar slot - fishing it as a normal rod", "warn", 6000)
-		else if ((set = "Normal" or set = "None") and BfRodMode != "")
-			BfToast(BfRodName . " detected - playing it as a normal rod (Special rod is set to Normal)", "warn", 6000)
-		else if (BfRodWarn)
-			BfToast("Hotbar shows " . BfRodName . " but Special rod is set to " . set, "warn", 6000)
-		else if (set = "Auto" and want != "None")
-			BfToast(BfRodName . " detected - " . want . " mode on", "ok", 4000)
-		if (set = "Auto")
-			if want in Noiseform,Verdant Oath,Halibut Harpoon,Remembrance,MiguRod
-				BfToast(want . " needs its colours: pick it once in Minigame > Special rod", "warn", 8000)
-		}
-}
-
-BfRodUnapply() {
-	global SpecialRod, BfSpecialSetting, ControlMode, BfCtlSaved, BfRodApplied, BfRodTxt, BfRodWarn, BfRandom, BfNate
-	if (BfRodTxt != "")
-		{
-		BfRodTxt := "", BfRodWarn := false
-		PnlKick()
-		}
-	BfThalSet(false)
-	BfNormColSet(false)
-	BfRandom := false, BfNate := false
-	if (!BfRodApplied)
-		return
-	SpecialRod := BfSpecialSetting, ControlMode := BfCtlSaved, BfRodApplied := false
-}
-
 ; Thalassar's Ruin plays like a normal rod but its bar is red on a dark track, and its fish line
 ;   is dark red, the same colour as the bar's own border. While it is the rod: the bar colours are
 ;   swapped for its red (the profile keeps yours) and the fish is found by ThalFishX.
@@ -10325,28 +9427,6 @@ BfIsRodPreset() {
 		if (FishColor = s[1] and BarLeftColor = s[2])
 			return true
 	return false
-}
-
-; Normal rods whose minigame has its own look: their colours for the run (the profile keeps
-;   yours). Nates Blade: a solid red bar (176,39,40) on a dark red track with a red glow, and a
-;   yellow fish icon (253,224,63) instead of the grey line; its bar grows as you reel.
-BfRodColPreset(name) {
-	global DataDir, BfCommCol
-	k := BfKey(name)
-	; learned from a snapshot (this PC), then shared by others (community file)
-	IniRead, lb, %DataDir%\rodcolors.ini, %k%, Bar, %A_Space%
-	IniRead, lf, %DataDir%\rodcolors.ini, %k%, Fish, %A_Space%
-	if (lb != "" and lf != "")
-		{
-		IniRead, lbt, %DataDir%\rodcolors.ini, %k%, BarTol, 14
-		IniRead, lft, %DataDir%\rodcolors.ini, %k%, FishTol, 14
-		return {FishColor: lf, FishBarColorTolerance: lft, BarLeftColor: lb, BarRightColor: lb, BarColorTolerance: lbt}
-		}
-	if (IsObject(BfCommCol) and BfCommCol.HasKey(k))
-		return BfCommCol[k]
-	if (k = "natesblade")
-		return {FishColor: "0xFDE03F", FishBarColorTolerance: 30, BarLeftColor: "0xB02728", BarRightColor: "0xB02728", BarColorTolerance: 14}
-	return ""
 }
 
 ; A normal rod with a special rod's colours still in the profile (picked once for Halibut, say)
@@ -12188,36 +11268,6 @@ Run, explore "%BgDir%"
 MsgBox, 0x40040, BlueFisch - background test, % "Done.`n`n" . BgTxt . "`nNow look at Roblox: is the rod in your hand, and was a cast made (and after which step, if you saw it)? Send the folder that just opened and your answer."
 return
 
-; Rod support, from the community fight data (December 2026). BfRodLevel: how well each rod is supported,
-;   said once a run when a rod is equipped.
-BfRodSupportText() {
-	return "Plays well (hundreds of fights, almost never loses the bar): Shady, Olympian Godbreaker,`n"
-		. "Volcanic, Plaguereaver, Sunken, Seraphic, Scavenger, Merlin's Staff.`n`n"
-		. "Still being improved - watch a few fights before leaving it: Fabulous Rod,`n"
-		. "Halibut Harpoon, Pinion's Aria, Onirifalx, Nate's Blade, Lullaby, Apollo's Sunshot.`n`n"
-		. "Not supported yet (special tricks): D.R.E.D., Black Fairy, Rod of the Singularity.`n"
-		. "Any other rod: not tested much yet - it may well work. Tell us below if not."
-}
-; supported / partial (still being improved) / unsupported (not yet) / "" (not tested much) -
-;   the same lists as About > Rod support, README and Rod support.txt. Matched on part of the
-;   name, so enchant and event words around it ("Valentine's Cryogenic Lullaby") don't matter.
-BfRodLevel(name) {
-	static good := ["shady", "olympian godbreaker", "volcanic", "plaguereaver", "sunken", "seraphic", "scavenger", "merlin"]
-	static part := ["fabulous", "halibut harpoon", "pinion", "onirifalx", "nate", "lullaby", "apollo"]
-	static bad := ["d.r.e.d", "dred", "black fairy", "singularity"]
-	StringLower, k, name
-	for i, w in bad
-		if InStr(k, w)
-			return "unsupported"
-	for i, w in part
-		if InStr(k, w)
-			return "partial"
-	for i, w in good
-		if InStr(k, w)
-			return "supported"
-	return ""
-}
-
 ; ---- Two Accounts: one BlueFisch, two Roblox windows ---------------------------------------------
 ; Roblox ignores input sent to a window that isn't in front (Test background mode), so the two
 ;   accounts are played one at a time: a whole catch on one (cast, bite, reel - the catch pop-up
@@ -12579,52 +11629,6 @@ BfReadable(c) {
 
 ;----------------------------------------------------------------------------------------------------
 
-;---- Community stats (opt-in) ------------------------------------------------------------------
-;   Only with the player's yes (asked once, General > Community stats to change it). Every 30 min
-;   of fishing and when the macro stops, one small JSON report goes to the address in
-;   telemetry.txt (816's Google Sheet): version, minutes, catches, per rod how fights went,
-;   counted problems, fish names that are not in fish.txt, screen size and the main settings.
-;   No Roblox name, screenshots, files or chat; a random install ID stands in for the player.
-;   The last report is kept in Documents\BlueFisch\Logs\telemetry-last.json to look at.
-BfTelInit() {
-	global BfTelUrl, BfTelOn, BfTelId, BfTelNick, SettingsFile, BfTelLogOn, BfShotOn, BfDiag
-	BfTelUrl := ""
-	Loop, Read, %A_ScriptDir%\telemetry.txt
-		{
-		u := Trim(A_LoopReadLine)
-		if (RegExMatch(u, "^https://[\w.-]+/[\w./?=&%-]*$"))
-			{
-			BfTelUrl := u
-			break
-			}
-		}
-	; one setting, like Windows' diagnostic data: -1 not asked yet, 0 off, 1 basic, 2 full
-	;   (from before 2.4.2: the three separate boxes become the nearest level)
-	IniRead, BfDiag, %SettingsFile%, GUI, Diagnostics, %A_Space%
-	if BfDiag not in -1,0,1,2
-		{
-		IniRead, so, %SettingsFile%, GUI, ShareStats, -1
-		IniRead, sl, %SettingsFile%, GUI, ShareLog, 0
-		IniRead, ss, %SettingsFile%, GUI, ShareShots, 0
-		BfDiag := (so = 1) ? ((sl = 1 or ss = 1) ? 2 : 1) : (so = 0) ? 0 : -1
-		}
-	BfDiagApply(BfDiag)
-	IniRead, BfTelId, %SettingsFile%, GUI, InstallId, %A_Space%
-	if (!RegExMatch(BfTelId, "^[a-f][0-9a-f]{15}$"))
-		{
-		BfTelId := ""
-		Loop, 16
-			{
-			Random, r, % (A_Index = 1) ? 10 : 0, 15   ; starts with a letter, so it always stays text
-			BfTelId .= Format("{:x}", r)
-			}
-		IniWrite, %BfTelId%, %SettingsFile%, GUI, InstallId
-		}
-	IniRead, BfTelNick, %SettingsFile%, GUI, StatsNickname, %A_Space%
-	BfTelNick := BfTelCleanNick(BfTelNick)
-	BfTelReset()
-}
-
 ; the diagnostic data level -> what is sent (and kept in Settings)
 BfDiagApply(lvl, save := false) {
 	global BfDiag, BfTelOn, BfTelLogOn, BfShotOn, SettingsFile, hBfDiagTxt
@@ -12649,258 +11653,6 @@ BfDiagText(lvl) {
 	if (lvl = 1)
 		return "Anonymous rod stats, lost-fight recordings and crash reports. No log, no pictures."
 	return "Nothing is sent."
-}
-
-BfTelCleanNick(n) {
-	return SubStr(Trim(RegExReplace(n, "[^\w .-]")), 1, 24)
-}
-
-BfTelReset() {
-	global BfTel
-	BfTel := {t0: A_TickCount, caught: {Rod: 0, Spear: 0, Harpoon: 0}, rods: {}, issues: {}, unk: [], rar: {}, mut: 0, popups: 0, fl: []}
-}
-
-BfTelIssue(code) {
-	global BfTel
-	if (!IsObject(BfTel))
-		return
-	BfTel.issues[code] := BfTel.issues.HasKey(code) ? BfTel.issues[code] + 1 : 1
-}
-
-; the record for the rod in hand
-BfTelRod() {
-	global BfTel, BfRodName, BfRodEnch, SpecialRod
-	k := (BfRodName != "") ? BfRodName : "(not read)"
-	if (!BfTel.rods.HasKey(k))
-		BfTel.rods[k] := {name: k, ench: BfRodEnch, mode: SpecialRod, fights: 0, on: 0, onN: 0, popups: 0, ends: {}}
-	return BfTel.rods[k]
-}
-
-; one fight for community tuning (before the self-tune puts the profile's values back): the
-;   rod, its bar width (% of the track), the steering values it used and how much of the fight
-;   the fish was inside the bar. ok turns 0 when no catch pop-up follows.
-BfTelFightSum(why, n, inside) {
-	global BfTel, BfTelOn, BfRodName, BfRodEnch, SpecialRod, ControlMode, Kp, Kd, StoppingDistanceMultiplier
-	global WhiteBarSize, FishBarLeft, FishBarRight, BfFightT, BfPnLand, BfPnCatch, BfWatch, BfBossN, BfPhys
-	; a fight you played is a lesson, not a result of BlueFisch's steering values, and a boss's
-	;   attacks say nothing about them either
-	if (BfWatch or BfBossFight())
-		return
-	if (BfTelOn != 1 or !IsObject(BfTel) or n < 40 or ControlMode = "Manual" or BfTel.fl.MaxIndex() >= 120)
-		return
-	span := FishBarRight - FishBarLeft
-	; how this rod's bar moves, once BlueFisch has measured it well (track widths per s and s^2)
-	phOk := (IsObject(BfPhys) and span > 0 and BfPhys.nUp >= 40 and BfPhys.nDn >= 40 and BfPhys.vMax > 0)
-	BfTel.fl.Push({r: (BfRodName != "") ? BfRodName : "(not read)", e: BfRodEnch, m: SpecialRod, c: ControlMode
-		, w: (span > 0) ? Round(WhiteBarSize * 100 / span, 1) : ""
-		, kp: Round(Kp, 3), kd: Round(Kd, 3), sd: Round(StoppingDistanceMultiplier, 3)
-		, on: Round(inside * 100 / n, 1), ok: 1, why: (why = "") ? "bargone" : why
-		, nl: (SpecialRod = "Pinions Aria") ? BfPnLand : "", nc: (SpecialRod = "Pinions Aria") ? BfPnCatch : ""
-		, s: BfFightT ? Round((A_TickCount - BfFightT) / 1000) : ""
-		, au: phOk ? Round(BfPhys.aUp / span, 3) : "", ad: phOk ? Round(BfPhys.aDn / span, 3) : "", vm: phOk ? Round(BfPhys.vMax / span, 3) : ""})
-}
-
-; a rod fight ended: how it ended and how much of it the fish was inside the bar
-BfTelFight(why, n, inside) {
-	global BfTel
-	if (!IsObject(BfTel))
-		return
-	r := BfTelRod()
-	r.fights += 1
-	if (n >= 40)
-		r.on += inside / n, r.onN += 1
-	why := (why = "") ? "bargone" : why
-	r.ends[why] := r.ends.HasKey(why) ? r.ends[why] + 1 : 1
-}
-
-BfTelCatch(method) {
-	global BfTel
-	if (IsObject(BfTel))
-		BfTel.caught[method] := (BfTel.caught.HasKey(method) ? BfTel.caught[method] : 0) + 1
-}
-
-; what the catch pop-up reader made of it (b = its best read, or "" when no pop-up was read)
-BfTelPopup(b) {
-	global BfTel, FishingMethod, BfOcrOn, BfTelFirstSent
-	if (!IsObject(BfTel))
-		return
-	; the run's first catch: one report straight away (about 2 KB), so a setup that works
-	;   only once, or a rod that catches but reads badly, shows up at once
-	if (!BfTelFirstSent)
-		{
-		BfTelFirstSent := true
-		SetTimer, BfTelFirst, -2000
-		}
-	if (!IsObject(b))
-		{
-		if (BfOcrOn)
-			BfTelIssue("popup_not_read")
-		return
-		}
-	BfTel.popups += 1
-	if (FishingMethod = "Rod")
-		BfTelRod().popups += 1
-	if (b.q >= 1)
-		{
-		raw := SubStr(Trim(RegExReplace(b.name, "[^\w '-]")), 1, 40)
-		if (raw != "" and BfTel.unk.MaxIndex() < 15)
-			{
-			for i, u in BfTel.unk
-				if (u.t = raw)
-					return
-			BfTel.unk.Push({t: raw, r: SubStr(b.rar, 1, 20)})
-			}
-		BfTelIssue("fish_not_in_list")
-		return
-		}
-	if (b.rar != "")
-		BfTel.rar[b.rar] := BfTel.rar.HasKey(b.rar) ? BfTel.rar[b.rar] + 1 : 1
-	if (b.mut != "")
-		BfTel.mut += 1
-}
-
-; a lost fight's recording (only with the player's yes; at most 5 a session, 100 KB each)
-BfTelSendFight() {
-	global BfTelOn, BfTelUrl, BfTelId, BfTelNick, BfVer, BfRecLastCsv, BfRecLastWhy, BfRodName, BfRodEnch, SpecialRod, ControlMode, BfTelFightN
-	if (BfTelOn != 1 or BfTelUrl = "" or BfRecLastCsv = "" or BfTelFightN >= 5)
-		return
-	BfTelFightN := BfTelFightN + 1
-	d := {kind: "fight", v: BfVer, id: BfTelId, nick: BfTelNick, rod: BfRodName, ench: BfRodEnch, mode: SpecialRod, control: ControlMode
-		, why: BfRecLastWhy, csv: SubStr(BfRecLastCsv, 1, 100000)}
-	BfRecLastCsv := ""
-	BfTelPost(BfJson(d))
-	BfLog("Community stats: lost fight sent (" . BfTelFightN . " this session)")
-}
-
-; a caught fight where the fish slipped out of the bar (not a perfect catch): its recording, so
-;   where the steering lets go can be seen (diagnostic data Full only; at most 5 a session)
-BfTelSendSlip() {
-	global BfTelOn, BfTelLogOn, BfTelUrl, BfTelId, BfTelNick, BfVer, BfRecLastCsv, BfRodName, BfRodEnch, SpecialRod, ControlMode
-	global BfTelSlipN, BfLastOn
-	if (BfTelOn != 1 or BfTelLogOn != 1 or BfTelUrl = "" or BfRecLastCsv = "" or BfTelSlipN >= 5 or BfLastOn < 0 or BfLastOn >= 99.5)
-		return
-	BfTelSlipN := BfTelSlipN + 1
-	d := {kind: "fight", v: BfVer, id: BfTelId, nick: BfTelNick, rod: BfRodName, ench: BfRodEnch, mode: SpecialRod, control: ControlMode
-		, why: "slip " . Round(BfLastOn) . "%", csv: SubStr(BfRecLastCsv, 1, 100000)}
-	BfRecLastCsv := ""
-	BfTelPost(BfJson(d))
-	BfLog("Community stats: recording of a caught fight with slips sent (" . BfTelSlipN . " this session)")
-}
-
-BfTelStart() {
-	global BfTelSess, BfTelFightN, BfTelEarlyN, BfTelFirstSent, BfTelLogN, BfTelSlipN
-	BfTelFightN := 0, BfTelFirstSent := false, BfTelLogN := 0, BfTelSlipN := 0
-	BfTelSess := ""
-	Loop, 8
-		{
-		Random, r, % (A_Index = 1) ? 10 : 0, 15
-		BfTelSess .= Format("{:x}", r)
-		}
-	BfTelReset()
-	; two quick reports at the start (a rod that does not work shows in the first minutes, and
-	;   its player may not keep it running longer), then one every 10 minutes
-	BfTelEarlyN := 0
-	SetTimer, BfTelEarly, -90000
-	SetTimer, BfTelBeat, 600000
-}
-
-BfTelSend(kind) {
-	global BfTel, BfTelOn, BfTelUrl, BfTelId, BfTelNick, BfTelSess, BfVer, DataDir, FishingMethod, RobloxHwnd
-	global ControlMode, SpecialRod, BfSpecialSetting, BfRodApplied, CastMode, BfOcrOn, BfTuneOn, BfThemeName
-	if (BfTelOn != 1 or BfTelUrl = "" or !IsObject(BfTel))
-		return
-	mins := (A_TickCount - BfTel.t0) / 60000
-	tot := 0
-	for k, v in BfTel.caught
-		tot += v
-	if (mins < 1 and tot = 0 and kind != "early")
-		return
-	rods := []
-	for k, r in BfTel.rods
-		rods.Push({name: r.name, ench: r.ench, mode: r.mode, fights: r.fights, popups: r.popups, onfish: r.onN ? Round(r.on / r.onN * 100, 1) : "", ends: r.ends})
-	rw := "", rh := ""
-	if (RobloxHwnd)
-		WinGetPos, , , rw, rh, ahk_id %RobloxHwnd%
-	d := {v: BfVer, id: BfTelId, nick: BfTelNick, sess: BfTelSess, kind: kind, mins: Round(mins, 1), method: FishingMethod
-		, catches: BfTel.caught, popups: BfTel.popups, rods: rods, fl: BfTel.fl, issues: BfTel.issues, unknown: BfTel.unk, rarities: BfTel.rar, mutated: BfTel.mut
-		, env: {os: A_OSVersion, screen: A_ScreenWidth . "x" . A_ScreenHeight, dpi: A_ScreenDPI, roblox: (rw != "") ? rw . "x" . rh : ""}
-		, cfg: {control: ControlMode, special: BfRodApplied ? BfSpecialSetting : SpecialRod, cast: CastMode, ocr: BfOcrOn ? 1 : 0, tune: BfTuneOn ? 1 : 0, theme: BfThemeName}}
-	body := BfJson(d)
-	BfTelReset()
-	dir := DataDir . "\Logs"
-	if !InStr(FileExist(dir), "D")
-		FileCreateDir, %dir%
-	FileDelete, %dir%\telemetry-last.json
-	FileAppend, %body%, %dir%\telemetry-last.json, UTF-8
-	BfTelPost(body)
-}
-
-; one request at a time, in the background; a failed one waits in a small queue (newest 20)
-BfTelPost(body) {
-	global BfTelUrl, BfTelReq, BfTelBody, BfTelT, BfLabHwnd
-	; a Macro test (the rod lab) never reaches the stats sheet
-	if (BfLabHwnd)
-		return
-	if (IsObject(BfTelReq))
-		{
-		BfTelQueue(body)
-		return
-		}
-	try
-		{
-		r := ComObjCreate("WinHttp.WinHttpRequest.5.1")
-		r.SetTimeouts(5000, 5000, 15000, 15000)
-		r.Open("POST", BfTelUrl, true)
-		r.SetRequestHeader("Content-Type", "text/plain; charset=utf-8")
-		r.Send(body)
-		}
-	catch
-		{
-		BfTelQueue(body)
-		return
-		}
-	BfTelReq := r, BfTelBody := body, BfTelT := A_TickCount
-	SetTimer, BfTelCheck, 1000
-}
-
-BfTelQueue(body) {
-	global DataDir
-	f := DataDir . "\Logs\telemetry-queue.txt"
-	FileRead, q, %f%
-	lines := []
-	Loop, Parse, q, `n, `r
-		if (A_LoopField != "")
-			lines.Push(A_LoopField)
-	lines.Push(body)
-	while (lines.MaxIndex() > 20)
-		lines.RemoveAt(1)
-	out := ""
-	for i, l in lines
-		out .= l . "`n"
-	FileDelete, %f%
-	FileAppend, %out%, %f%, UTF-8
-}
-
-BfTelDequeue() {
-	global DataDir
-	f := DataDir . "\Logs\telemetry-queue.txt"
-	if (!FileExist(f))
-		return ""
-	FileRead, q, %f%
-	first := "", rest := ""
-	Loop, Parse, q, `n, `r
-		{
-		if (A_LoopField = "")
-			continue
-		if (first = "")
-			first := A_LoopField
-		else
-			rest .= A_LoopField . "`n"
-		}
-	FileDelete, %f%
-	if (rest != "")
-		FileAppend, %rest%, %f%, UTF-8
-	return first
 }
 
 ; JSON for plain AHK objects: arrays (keys 1..n) and objects, numbers, strings (ASCII + \u escapes)
@@ -14321,7 +13073,6 @@ for i, f in ProfileFields
 
 return
 
-
 BuildCastHud:
 CastHudIds := []
 for idx, spec in [["CkA","F04747"], ["CkB","F04747"], ["CkC","FFD400"], ["CkD","FFD400"], ["CkE","22D3EE"], ["CkF","22D3EE"]]
@@ -14393,7 +13144,6 @@ CastHudMark(gy, wt, wb, gl, gr) {
 		DllCall("SetWindowPos", "Ptr", CastHudIds[6], "Ptr", -1, "Int", CH_RX, "Int", ay, "Int", 22, "Int", 7, "UInt", 0x0010)
 		}
 }
-
 
 PerfectCastRelease:
 
@@ -15365,7 +14115,6 @@ PerfectAcquireGreenAhk() {
 	return true
 }
 
-
 PerfectTrackFrameAhk() {
 	global PCGreenY, PCGreenL, PCGreenR, PCWhiteTop, PCWhiteBottom, PCSearchBottom, PCCapT
 	global PerfectGreenColor, PerfectWhiteColor, PerfectGreenTolerance, PerfectWhiteTolerance
@@ -15510,7 +14259,6 @@ PerfectTrackFrameAhk() {
 }
 
 ;====================================================================================================;
-
 
 SetupCapture:
 
@@ -16050,7 +14798,6 @@ HudTickMs := 16
 HudTickN := 0
 settimer, HudSmooth, 16
 return
-
 
 HideHud:
 settimer, HudSmooth, off
@@ -16820,7 +15567,8 @@ NoteScan(refX) {
 }
 
 CaptureStrip() {
-	global hCaptureMemDC, hCaptureScreenDC, CaptureW, CaptureH, FishBarLeft, FishBarTop, RobloxHwnd
+	global hCaptureMemDC, hCaptureScreenDC, CaptureW, CaptureH, FishBarLeft, FishBarTop, RobloxHwnd, BfCapN
+	BfCapN := (BfCapN ? BfCapN : 0) + 1
 	global hNoteMemDC, NoteW, NoteH, NoteFullH, NoteTop
 	global pNoteBits, pCaptureBits, pCaptureOwn
 	global NoteIndep, NoteOriginX, NoteOriginY, NoteNeeded
@@ -19747,7 +18495,6 @@ PinionScan() {
 	PinFound := (PinFishX >= 0)
 	return PinFound
 }
-
 
 ; --- Noiseform zone gimmick -------------------------------------------------------------------
 
@@ -22693,7 +21440,6 @@ NfZoneHist(w, y0, rpb, minrun) {
 		NfIconHistAhk(pCaptureBits, w, CaptureH, NfHPrm)
 }
 
-
 HalibutCircleX() {
 	global QpcFreq, HaliLastX, HaliLastT
 	DllCall("QueryPerformanceCounter", "Int64*", hnow)
@@ -23730,6 +22476,9 @@ BarPresent() {
 	global BarWidthTrusted, CastBarL, CastBarW, RemBarL, RemBarW, MiguBarL, MiguBarW, HaliBarL, HaliBarW
 	global VgBarL, VgBarW, TryBarL, TryBarW, CaptureW, BfRodName
 	BarWidthTrusted := true
+	; rods on the shared pipeline (BfPipeOn): the base reader and the filter find the bar
+	if (BfPipeOn())
+		return BfPipeBar()
 	if (BfThal or BfNate)
 		return ThalBarScan(BfNate ? "nate" : "thal")
 	if (SpecialRod = "Castbound")
@@ -23794,8 +22543,6 @@ BarPresent() {
 		}
 	if (SpecialRod = "Lullaby")
 		return BfLullBar()
-	if (InStr(BfRodName, "Astraeus") and BfAstraBar())
-		return true
 	if (ControlMode = "Lines")
 		{
 		if (LineScan())
@@ -24018,13 +22765,12 @@ BfEdgePairFish() {
 	return -1
 }
 
-; the rod in hand is played by hue: Apollo's Sunshot (measured), or a rod learned to need it
+; the rod in hand is played by hue: a rod learned to need it (Apollo's Sunshot, the first such rod,
+;   is read by the shared pipeline now - see BfPipeRods)
 BfChromaRod() {
 	global BfRodName, SpecialRod, BfChromaRods
 	if (BfRodName = "" or SpecialRod != "None")
 		return false
-	if (InStr(BfRodName, "Apollo"))
-		return true
 	return IsObject(BfChromaRods) and BfChromaRods.HasKey(BfKey(BfRodName))
 }
 
@@ -24251,7 +22997,6 @@ ScanRowCenter(targetBGR, tol, y, xFrom, xTo) {
 		return -1
 	return FishBarLeft + ((runStart + runEnd) / 2)
 }
-
 
 ColorListParse(s) {
 	global ColorListCache, ColorListCacheN
@@ -24480,7 +23225,6 @@ StructBar() {
 	BarScanRow := ys[bi]
 	return true
 }
-
 
 StripSig() {
 	global pCaptureBits, CaptureW, CaptureH
@@ -26376,6 +25120,8 @@ GetFishPos() {
 	global FishBarColorTolerance, LastFishX, CaptureW, CaptureH, FishBarLeft, FishColor, BarScanRow
 	global RelLock, SpecialRod, PinFishX, ControlMode, LineFishX, NoiseFishX, CastFishX, RemTargetX, MiguFishX, HaliFishX
 	global TryFishX, BfThal, BfRandom, BfNate, FishMissN, BfChromaT
+	if (BfPipeOn())
+		return BfPipeFish()
 	if (SpecialRod = "Castbound")
 		{
 		CastboundScan()
@@ -26610,7 +25356,6 @@ FindColorX(targetHex, tol) {
 		}
 	return -1
 }
-
 
 BGR(hex) {
 	r := "0x" . SubStr(hex,1,2)
@@ -27036,7 +25781,6 @@ IsCard(h) {
 		return false
 	return (CtrlRgnR[h] > 0 and CtrlH[h] > 44)
 }
-
 
 ScrollBy(delta) {
 	global SecScroll, SecMaxScroll, TargetSection, GuiHwnd
@@ -27721,7 +26465,6 @@ for i, d in GeneralKeyDefs
 	Y += RH
 	}
 
-
 Gui, Font, s8 Bold c%ColorMuted%, Segoe UI
 Gui, Add, Text, x%CX% y632 w%TXW% h16 HwndhL, IN-GAME PANEL & ACCURACY
 GeneralCtrls.Push(hL)
@@ -28401,7 +27144,6 @@ return
 ;====================================================================================================;
 
 BuildMinigameSection:
-
 
 MgBlocks := {}
 
@@ -31286,7 +30028,6 @@ return
 
 ;====================================================================================================;
 
-
 ;====================================================================================================;
 ;====================================================================================================;
 
@@ -31651,7 +30392,6 @@ gosub, RefreshGuiFields
 return
 
 ;====================================================================================================;
-
 
 ;----------------------------------------------------------------------------------------------------
 ;----------------------------------------------------------------------------------------------------
@@ -32391,7 +31131,6 @@ return
 
 ;====================================================================================================;
 
-
 ;====================================================================================================;
 
 ClearDumpTip:
@@ -32510,3 +31249,12 @@ return
 
 GuiEscape:
 return
+
+; ---- modules (functions only; see tools/split_modules.py) ----
+#Include %A_ScriptDir%\BlueFisch.See.ahk
+#Include %A_ScriptDir%\BlueFisch.Track.ahk
+#Include %A_ScriptDir%\BlueFisch.Steer.ahk
+#Include %A_ScriptDir%\BlueFisch.Pipe.ahk
+#Include %A_ScriptDir%\BlueFisch.Telemetry.ahk
+#Include %A_ScriptDir%\BlueFisch.Update.ahk
+#Include %A_ScriptDir%\BlueFisch.Rods.ahk
