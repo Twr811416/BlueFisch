@@ -293,10 +293,16 @@ let DB=null,AS=null;
   if(PB&&PB.live){PB.f=v.frames||PB.f;PB.r=v}},()=>{});
 })();
 let ROOM=null;(async()=>{try{ROOM=await window.claude?.use?.('room')}catch(e){}})();
-$('tm').addEventListener('click',async()=>{const req={ask:'Test the real BlueFisch on the rod lab (watch live here)',rod:$('rod').value,rodName:R.name,settings:{...opt}};
+// Test BlueFisch: asks Claude (in its own confirm dialog) for a real BlueFisch run with these
+//   settings; the finished run appears under Claude's test runs as a replay
+function testSettings(){return{'Bar width (Control)':$('bw').value+' %','Resilience':$('rs2').value+' %','Fish speed':+$('fs').value,'Fish jumpiness':+$('fj').value,
+ 'Screen shake':+$('sh').value,'Falling stars':$('st').checked?'on':'off','Rod effects':$('sp').checked?'on':'off','Bar rise':+$('au').value,'Bar fall':+$('ad').value,'Top speed':+$('vm').value,'Wall bounce':+$('bo').value}}
+$('tm').addEventListener('click',async()=>{const st=testSettings(),req={ask:'Test the real BlueFisch on this rod and save the run as a replay',rod:R.name,settings:st,settingsForTest:{...opt}};
  try{const can=ROOM?await ROOM.canSendToClaudeSession():'unavailable';
-  if(can==='available'||can==='available_if_opened'){await ROOM.sendToClaudeSession(req,{deliver:'send',attachPresence:false});$('tms').textContent='Sent to Claude - the test shows up here as soon as it starts.';return}}catch(e){}
- $('tms').textContent='Ask Claude in the chat: "Test BlueFisch on '+R.name+'" - with these settings: bar '+$('bw').value+' %, resilience '+$('rs2').value+' %, fish speed '+opt.fs+', jumpiness '+opt.fj+', shake '+opt.sh+', bar rise '+opt.au+', fall '+opt.ad+', top speed '+opt.vm+'.'});
+  if(can==='available'||can==='available_if_opened'||can==='available_if_summoned'){$('tms').textContent='Confirm in the dialog to start the test.';
+   await ROOM.sendToClaudeSession(req,{deliver:'send',attachPresence:false,onStatus:x=>{if(x.state==='sent')$('tms').textContent='Sent - the run shows up under Claude\'s test runs when it finishes (about 2 minutes).';else if(x.state==='failed')$('tms').textContent='Not sent'+(x.reason?': '+x.reason:'')+'.'}});
+   $('tms').textContent='If you pressed Send, the run shows up under Claude\'s test runs when it finishes (about 2 minutes).';return}}catch(e){}
+ $('tms').textContent='Ask Claude in the chat: "Test BlueFisch on '+R.name+'" - '+Object.entries(st).map(([k,v])=>k.toLowerCase()+' '+v).join(', ')+'.'});
 $('sv').addEventListener('click',async()=>{if(!DB)return;$('sv').disabled=true;$('svs').textContent='Saving...';
  try{const c=document.createElement('canvas');c.width=1920;c.height=1080;const cc=c.getContext('2d');cc.drawImage(cv,0,0);cc.drawImage(ink,0,0);
   let asset='';if(AS){const blob=await new Promise(r=>c.toBlob(r,'image/png'));asset=(await AS.upload(blob)).id}
