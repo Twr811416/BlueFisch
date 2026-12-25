@@ -61,6 +61,7 @@ rm -rf "$DOCS"; mkdir -p "$DOCS"
 } > "$DOCS/Settings.ini"
 printf '[Run]\nWasRunning=1\nClean=1\n' > "$DOCS/Runtime.ini"
 # a special rod mode for the test (BF_SPECIAL=Lullaby ...), as the profile's Special rod setting
+# BF_TESTROD="Astraeus Serenade": the rod in hand (the test window has no hotbar to read it from)
 [ -n "${BF_SPECIAL:-}" ] && { mkdir -p "$DOCS/Profiles"; printf '[Minigame]\nSpecialRod=%s\n' "$BF_SPECIAL" > "$DOCS/Profiles/Default.ini"; }
 
 DISP=:77

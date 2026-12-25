@@ -11,7 +11,7 @@ Antler Rod|
 Apollo's Sunshot|
 Arctic Rod|
 Artisan Rod|
-Astraeus Serenade|Astraenus Serenade
+Astraeus Serenade|
 Astral Rod|
 Astralhook Rod|
 Auric Rod|

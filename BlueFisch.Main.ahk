@@ -2804,6 +2804,15 @@ FishX := GetFishPos()
 ;   about 96 px right of its middle in the recording) and the bar chased itself away from the
 ;   real fish. The fish line has two thin dark purple edges 7 px apart, which the bands don't:
 ;   found that way it is used; for a moment after it was last seen, that place is kept.
+; Astraeus Serenade: its fish line is a thin dark pillar with a lighter rim; the Polaris star at the
+;   bar's middle and the bar's own colours were taken for it (the "fish" sat on the bar's middle)
+if (InStr(BfRodName, "Astraeus"))
+	{
+	if (BfAstraFish(AstFx))
+		FishX := AstFx, AstFishLast := AstFx, AstFishT := A_TickCount
+	else if (AstFishT and A_TickCount - AstFishT < 300)
+		FishX := AstFishLast
+	}
 if (InStr(BfRodName, "Fabulous"))
 	{
 	if (FabFishScan(FabFx))
@@ -6651,6 +6660,141 @@ BfLullFish() {
 	return -1
 }
 
+; ---- Astraeus Serenade's bar (measured from six snapshots) ----
+; Its bar is dark purple on an almost equally dark track (#281C32 on #231D2C), with a 1 px gold
+;   line down its left edge and a 1 px purple (#9E59FF) line down its right. The gold < and
+;   purple > arrows inside it matched those edge colours too, so its bar was read 6-38 % wide
+;   about two times in three (it is 80 %: 623 px of 776 at 1080p). Low on the bar there are no
+;   arrows: there, the leftmost gold and the rightmost purple are the edges. On the six
+;   snapshots that gave 623-624 px every time.
+BfAstraBar() {
+	global pCaptureBits, CaptureW, CaptureH, RunLeft, RunWidth, BarScanRow, BarWidthTrusted, FishBarLeft
+	static AstraW := 0, AstraCW := 0, AstraT := 0
+	if (!pCaptureBits or CaptureW < 40 or CaptureH < 4)
+		return false
+	; a different window size, or a new fight (its bar can be wider or narrower): learned again
+	if (CaptureW != AstraCW or A_TickCount - AstraT > 3000)
+		AstraW := 0, AstraCW := CaptureW
+	AstraT := A_TickCount
+	ls := [], rs := []
+	for i, fr in [0.89, 0.8, 0.67]
+		{
+		base := pCaptureBits + Round((CaptureH - 1) * fr) * CaptureW * 4
+		l := -1, r := -1
+		x := 0
+		while (x < CaptureW)
+			{
+			c := NumGet(base + 0, x * 4, "UInt")
+			cr := (c >> 16) & 255, cg := (c >> 8) & 255, cb := c & 255
+			if (cr > 150 and cg > 120 and cb < 120 and cr - cb > 60)
+				{
+				if (l < 0)
+					l := x
+				}
+			else if (cb > 200 and cr > 110 and cg < 130 and cb - cg > 90)
+				r := x
+			x++
+			}
+		if (l >= 0 and r > l and r - l >= CaptureW * 0.15)
+			ls.Push(l), rs.Push(r)
+		}
+	if (!ls.Length())
+		return false
+	l := MedianOf(ls), r := MedianOf(rs), w := r - l + 1
+	; against a wall one edge line is past the end of the track and an arrow is taken for it
+	;   (42 px short on a snapshot): the bar keeps its width, so the edge still seen places it
+	;   (misreads are only ever short, so the widest reading is the bar's width)
+	if (w >= CaptureW * 0.15 and w <= CaptureW * 0.97)
+		AstraW := Max(AstraW, w)
+	if (AstraW and w < AstraW - 6)
+		{
+		if (r + (AstraW - w) < CaptureW)
+			l := r - AstraW + 1
+		else
+			r := l + AstraW - 1
+		w := AstraW
+		}
+	RunLeft := FishBarLeft + l, RunWidth := w
+	BarScanRow := Round((CaptureH - 1) * 0.89)
+	BarWidthTrusted := true
+	return true
+}
+
+; Astraeus Serenade's fish line, read by its shape rather than its colour: a pillar about 6 px wide
+;   (at 1080p) that is darker than the bar or track 7 px either side of it, from the top of the
+;   track to the bottom. The bright star, the < > arrows and the bar's edges are lighter than
+;   what is beside them, so they never pass. Two rows find the places, then each place has to
+;   hold on at least 4 of 6 rows. On real snapshots it found the line on all 12.
+BfAstraFish(ByRef fx) {
+	global pCaptureBits, CaptureW, CaptureH, FishBarLeft, LastFishX
+	if (!pCaptureBits or CaptureW < 60 or CaptureH < 6)
+		return false
+	d := Max(5, Round(7 * CaptureW / 762))
+	rows := []
+	for i, fr in [0.15, 0.3, 0.45, 0.55, 0.7, 0.85]
+		rows.Push(pCaptureBits + Round((CaptureH - 1) * fr) * CaptureW * 4)
+	cand := {}
+	for i, ri in [3, 5]
+		{
+		base := rows[ri]
+		x := d
+		while (x < CaptureW - d)
+			{
+			c := NumGet(base + 0, x * 4, "UInt"), v := ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)
+			c := NumGet(base + 0, (x - d) * 4, "UInt"), a := ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)
+			if (v < a - 30)
+				{
+				c := NumGet(base + 0, (x + d) * 4, "UInt"), b := ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)
+				if (v < b - 30)
+					cand[x] := 1
+				}
+			x++
+			}
+		}
+	; neighbouring columns are one place; each place is checked on all six rows
+	best := -1, bestN := 0, ref := (LastFishX >= 0) ? LastFishX - FishBarLeft : -1
+	s0 := -1, prev := -9
+	for x in cand
+		{
+		if (x - prev > 2)
+			{
+			if (s0 >= 0)
+				BfAstraPick(rows, d, (s0 + prev) // 2, ref, best, bestN)
+			s0 := x
+			}
+		prev := x
+		}
+	if (s0 >= 0)
+		BfAstraPick(rows, d, (s0 + prev) // 2, ref, best, bestN)
+	if (best < 0)
+		return false
+	fx := FishBarLeft + best
+	return true
+}
+
+BfAstraPick(rows, d, x, ref, ByRef best, ByRef bestN) {
+	global CaptureW
+	n := 0
+	for i, base in rows
+		{
+		hit := false
+		xx := Max(d, x - 1)
+		while (!hit and xx <= Min(CaptureW - 1 - d, x + 1))
+			{
+			c := NumGet(base + 0, xx * 4, "UInt"), v := ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)
+			c := NumGet(base + 0, (xx - d) * 4, "UInt"), a := ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)
+			c := NumGet(base + 0, (xx + d) * 4, "UInt"), b := ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)
+			hit := (v < a - 30 and v < b - 30)
+			xx++
+			}
+		n += hit
+		}
+	if (n < 4)
+		return
+	if (n > bestN or (n = bestN and ref >= 0 and Abs(x - ref) < Abs(best - ref)))
+		best := x, bestN := n
+}
+
 BfDodgeFree(c, bad) {
 	for i, b in bad
 		if (c > b[1] and c < b[2])
@@ -9153,6 +9297,13 @@ return
 BfRodDetect() {
 	global RobloxHwnd, RodSlotKey, BfRods, BfRodName, BfRodEnch, BfRodRaw, BfRodMode
 	BfRodName := "", BfRodEnch := "", BfRodRaw := "", BfRodMode := ""
+	; the Wine test has no hotbar to read: it names the rod in BF_TESTROD instead
+	EnvGet, tr, BF_TESTROD
+	if (tr != "" and BfRodResolve([tr], name, ench, rmode))
+		{
+		BfRodName := name, BfRodEnch := ench, BfRodMode := rmode, BfRodRaw := tr
+		return true
+		}
 	key := Trim(RodSlotKey)
 	if (!RobloxHwnd or !IsObject(BfRods) or !BfRods.MaxIndex())
 		return false
@@ -22871,7 +23022,7 @@ BarPresent() {
 	global BarLeftColor, BarRightColor, BarScanRow, RelLock, SpecialRod, PinFishX, BfThal, BfNate
 	global ControlMode, LineBarL, LineBarW, RunLeft, RunWidth, LineFishSeen, NoiseBarL, NoiseBarW
 	global BarWidthTrusted, CastBarL, CastBarW, RemBarL, RemBarW, MiguBarL, MiguBarW, HaliBarL, HaliBarW
-	global VgBarL, VgBarW, TryBarL, TryBarW, CaptureW
+	global VgBarL, VgBarW, TryBarL, TryBarW, CaptureW, BfRodName
 	BarWidthTrusted := true
 	if (BfThal or BfNate)
 		return ThalBarScan(BfNate ? "nate" : "thal")
@@ -22937,6 +23088,8 @@ BarPresent() {
 		}
 	if (SpecialRod = "Lullaby")
 		return BfLullBar()
+	if (InStr(BfRodName, "Astraeus") and BfAstraBar())
+		return true
 	if (ControlMode = "Lines")
 		{
 		if (LineScan())

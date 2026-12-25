@@ -36,6 +36,8 @@ BrBg := Brush(0x2F4F6F), BrTrack := Brush(0x101218), BrBar := Brush(0xF1F1F1), B
 Skin := A_Args[6]
 if (Skin = "apollo")
 	BrTrack := Brush(0x2C242C), BrBar := Brush(0x412A20), BrFish := Brush(0x37241B), BrEdge := Brush(0xA0745D), BrRim := Brush(0xCFA188)
+if (Skin = "astraeus")
+	BrTrack := Brush(0x231D2C), BrBar := Brush(0x281C32), BrFish := Brush(0x685677), BrGold := Brush(0xD8C55B), BrPurp := Brush(0x9E59FF)
 if (Skin = "lullaby")
 	BrTrack := Brush(0x4A4A50), BrBar := Brush(0xF8EEC6), BrFish := Brush(0x3A3A3C), BrStar := Brush(0x1F1F21)
 BrProgBg := Brush(0x202020), BrProg := Brush(0xFFFFFF), BrMark := Brush(0xE02828)
@@ -51,7 +53,7 @@ Layout(w, h) {
 	global
 	CW := w, CH := h
 	TrL := Round(CW / 3.3160), TrR := Round(CW / 1.4317), TrT := Round(CH / 1.1871), TrH := Round(CH / 1.1512) - TrT
-	BarW := Round((TrR - TrL) * 0.39), TrW := TrR - TrL, PrY := TrT + TrH + 30
+	BarW := Round((TrR - TrL) * ((A_Args[6] = "astraeus") ? 0.8 : 0.39)), TrW := TrR - TrL, PrY := TrT + TrH + 30
 }
 
 GuiSize:
@@ -87,6 +89,12 @@ Paint(shown) {
 			Box(hdc, BarX, TrT, 1, TrH, BrRim), Box(hdc, BarX + BarW - 1, TrT, 1, TrH, BrRim)
 			Box(hdc, FishX - 5, TrT, 10, TrH, BrFish)
 			Box(hdc, FishX - 5, TrT, 1, TrH, BrEdge), Box(hdc, FishX + 4, TrT, 1, TrH, BrEdge)
+			}
+		else if (Skin = "astraeus")
+			{
+			Box(hdc, BarX, TrT, 1, TrH, BrGold), Box(hdc, BarX + BarW - 1, TrT, 1, TrH, BrPurp)
+			Box(hdc, BarX + 32, TrT + 4, 6, TrH / 2, BrGold), Box(hdc, BarX + BarW - 40, TrT + 4, 6, TrH / 2, BrPurp)
+			Box(hdc, FishX - 3, TrT, 6, TrH, BrFish)
 			}
 		else if (Skin = "lullaby")
 			{

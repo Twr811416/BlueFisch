@@ -14,11 +14,11 @@ const [dir,rod,secs,setJ]=process.argv.slice(2);
  let n=0,t0=Date.now(),lastC=0,lastL=0,lastLog=0,lastF=0,lastLive=0;const frames=[];
  while(Date.now()<end){
   let held='0';try{held=fs.readFileSync(path.join(dir,'in.txt'),'utf8').trim()}catch(e){}
-  const st=await p.evaluate(h=>{window.game.hold(h==='1');return Object.assign(window.game.state(),{phase:window.game.phase(),img:document.getElementById('cv').toDataURL('image/jpeg',0.9)})},held);
+  const st=await p.evaluate(h=>{window.game.hold(h==='1');return Object.assign(window.game.state(),{phase:window.game.phase(),img:document.getElementById('cv').toDataURL('image/jpeg',1.0)})},held);
   fs.writeFileSync(path.join(dir,'frame.tmp'),Buffer.from(st.img.split(',')[1],'base64'));fs.renameSync(path.join(dir,'frame.tmp'),path.join(dir,'frame.jpg'));
   n++;const now=Date.now();
   // the recording the lab plays back (10 a second): [s, bar left, bar right, fish, progress, held, in a fight]
-  if(now-lastF>=100){lastF=now;frames.push([+((now-t0)/1000).toFixed(2),Math.round(st.barL),Math.round(st.barR),Math.round(st.fish),Math.round(st.prog),st.held?1:0,st.phase==='reel'?1:0])}
+  if(now-lastF>=30){lastF=now;frames.push([+((now-t0)/1000).toFixed(2),Math.round(st.barL),Math.round(st.barR),Math.round(st.fish),Math.round(st.prog),st.held?1:0,st.phase==='reel'?1:0])}
   if(st.catches>lastC){log.write(`${now-t0}\tcaught\n`);lastC=st.catches}
   if(st.losses>lastL){log.write(`${now-t0}\tgot away\n`);lastL=st.losses}
   // the run so far, once a second, for the lab's live view (live.json)

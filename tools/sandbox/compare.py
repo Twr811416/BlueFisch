@@ -6,7 +6,11 @@ BlueFisch plays the lab blind (screen pixels only). Afterwards its own fight rec
 up with the lab's true positions (run.json from bridge.js), and the differences show how often it
 read the bar or the fish wrong.
 
-  python3 compare.py run.json fight1.csv [fight2.csv ...]
+  python3 compare.py run.json fight1.csv [fight2.csv ...] [--seen out.json]
+
+--seen writes run.json again with what BlueFisch read added to each frame (index 7:
+[barL, barR, fish] as read, fish -1 when not seen; 0 where it has no reading), so the lab's
+playback can draw it over the game.
 
 Each fight is lined up in time by sliding it along the true fish positions until they match best
 (the two clocks aren't shared). A reading counts as right within 12 px (fish) or 10 % (bar width).
@@ -49,9 +53,13 @@ def align(truth, ts, fight):
 
 def pct(xs, q): xs = sorted(xs); return xs[min(len(xs) - 1, int(len(xs) * q))] if xs else float('nan')
 
-truth = load_truth(sys.argv[1]); ts = [t[0] for t in truth]
+args = sys.argv[1:]; seen_out = None
+if '--seen' in args:
+    i = args.index('--seen'); seen_out = args[i + 1]; del args[i:i + 2]
+truth = load_truth(args[0]); ts = [t[0] for t in truth]
+seen = {}                                       # true frame time (ms) -> what BlueFisch read
 allc, allw, allf, n = [], [], [], 0
-for p in sys.argv[2:]:
+for p in args[1:]:
     fight = load_fight(p)
     off = align(truth, ts, fight) if fight else None
     if off is None:
@@ -61,6 +69,7 @@ for p in sys.argv[2:]:
         t = at(truth, ts, ms + off)
         if not t: continue
         c.append(abs(bc - t[0])); w.append(bw - t[1])
+        seen[ms + off] = (bc, bw, fx)
         if fx >= 0: f.append(abs(fx - t[2])); wrongF += abs(fx - t[2]) > 12
         else: wrongF += 1
         wrongW += abs(bw - t[1]) > 0.1 * t[1]
@@ -71,3 +80,14 @@ for p in sys.argv[2:]:
 if n:
     print(f'ALL: {n} frames  bar middle off by {pct(allc,.5):.0f} px median, {pct(allc,.9):.0f} px at 90%;  '
           f'bar width {pct(allw,.5):+.0f} px median;  fish off by {pct(allf,.5):.0f} px median, {pct(allf,.9):.0f} px at 90%')
+
+if seen_out:
+    run = json.load(open(args[0])); keys = sorted(seen)
+    for fr in run['frames']:
+        ms = fr[0] * 1000; i = bisect.bisect_left(keys, ms); best = None
+        for j in (i - 1, i):
+            if 0 <= j < len(keys) and abs(keys[j] - ms) <= 80 and (best is None or abs(keys[j] - ms) < abs(best - ms)): best = keys[j]
+        if best is None: fr.append(0)
+        else:
+            bc, bw, fx = seen[best]; fr.append([round(bc - bw / 2), round(bc + bw / 2), round(fx)])
+    json.dump(run, open(seen_out, 'w'))
