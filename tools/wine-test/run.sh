@@ -99,7 +99,20 @@ if [ "$MODE" = "duo" ]; then
 	(cd "$WORK/roblox" && "$WINE" RobloxPlayerBeta.exe fakegame.ahk B "$(W "$GL")" 3000 0 >/dev/null 2>&1 &)
 	sleep 3
 fi
+if [ -n "${BF_APP:-}" ]; then
+	# another macro in BlueFisch's place (BF_APP=<script.ahk>, e.g. DeepFish, for side-by-side
+	#   comparisons - never committed). Its settings sit next to it: first-run screens done,
+	#   start/stop on F8. A helper presses its window's Start (which only arms it), then F8 (SendLevel 1: hotkeys ignore keys
+#   sent by other AutoHotkey scripts at the default level)
+	cp "$BF_APP" "$WORK/app/Rival.ahk"
+	printf '[Meta]\nFirstRunDone=1\n[GUI]\nReadThisAccepted=1\n[Hotkeys]\nStartStop=F8\n' > "$WORK/app/Settings.ini"
+	(cd "$WORK/app" && "$WINE" "$AHK" Rival.ahk >/dev/null 2>&1 &)
+	sleep 8
+	printf 'SendLevel 1\nSetTitleMatchMode 2\nControlClick, x674 y36, DeepFish\nSleep 1500\nSetTitleMatchMode 3\nWinActivate, Roblox\nSleep 500\nSend {F8}\nExitApp\n' > "$WORK/app/press.ahk"
+	(cd "$WORK/app" && "$WINE" "$AHK" press.ahk >/dev/null 2>&1)
+else
 (cd "$WORK/app" && "$WINE" "$AHK" BlueFisch.Main.ahk /resume >/dev/null 2>&1 &)
+fi
 [ -n "${BF_PROBE:-}" ] && (cd "$(dirname "$BF_PROBE")" && "$WINE" "$AHK" "$(basename "$BF_PROBE")" >/dev/null 2>&1 &)
 echo "fishing for $SECS s..."
 # BF_RECORD=1: a video of the screen (BlueFisch's panel and the game window) to out/screen.mp4

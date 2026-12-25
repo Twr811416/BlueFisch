@@ -1185,8 +1185,10 @@ PnlFish(g, x, y, s, argb) {
 ; align: 0 left, 1 centre, 2 right. Text is vertically centred in the box and trimmed with "…".
 PnlText(g, txt, x, y, w, h, px, argb, bold := 0, align := 0, measure := false) {
 	static fam := 0, fonts := {}, fmts := {}
-	if (!fam)
-		DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", "Segoe UI", "Ptr", 0, "Ptr*", fam)
+	; Segoe UI (every Windows since Vista); Tahoma / Arial only where it is missing (Wine)
+	for i, fnm in ["Segoe UI", "Tahoma", "Arial"]
+		if (!fam)
+			DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", fnm, "Ptr", 0, "Ptr*", fam)
 	fk := Round(px * 10) . "|" . (bold ? 1 : 0)
 	if (!fonts.HasKey(fk))
 		{
@@ -7454,19 +7456,28 @@ BfGfxForget() {
 	IniDelete, %DataDir%\Runtime.ini, Graphics
 }
 
-; started by the launcher after a crash: carry on fishing if it was fishing before
+; started by the launcher after a crash: carry on fishing if it was fishing before. Roblox can
+;   still be loading then, so it tries every 3 s for up to a minute before giving up
 BfAutoResume:
 IniRead, BfWasRunning, %DataDir%\Runtime.ini, Run, WasRunning, 0
 if (BfWasRunning != 1 or MacroRunning or !ReadThisAccepted)
 	return
+BfResumeTries := (BfResumeTries = "" ? 0 : BfResumeTries) + 1
 gosub, ResolveRoblox
-if (!RobloxHwnd)
+if (RobloxHwnd)
+	{
+	WinActivate, ahk_id %RobloxHwnd%
+	WinWaitActive, ahk_id %RobloxHwnd%, , 3
+	}
+if (!RobloxHwnd or !WinActive("ahk_id " . RobloxHwnd))
+	{
+	if (BfResumeTries < 20)
+		SetTimer, BfAutoResume, -3000
+	else
+		BfLog("Restarted after a crash - Roblox not found within a minute, not resuming")
 	return
-WinActivate, ahk_id %RobloxHwnd%
-WinWaitActive, ahk_id %RobloxHwnd%, , 3
-if (!WinActive("ahk_id " . RobloxHwnd))
-	return
-BfLog("Restarted after a crash - resuming")
+	}
+BfLog("Restarted after a crash - resuming" . (BfResumeTries > 1 ? " (try " . BfResumeTries . ")" : ""))
 gosub, ToggleMacro
 return
 
@@ -7613,10 +7624,11 @@ BfToast(text, kind := "info", ms := 3500) {
 
 ; Themes: the panel switches at once, the settings window on the next start.
 BfThemeNames() {
-	return "Blue|Graphite|Midnight|Ocean|Ember"
+	return "Blue|Graphite|Amethyst|Midnight|Ocean|Ember"
 }
 
-BfThemeLoad(name) {
+; peek: only return the theme's colours (the theme card's swatches), nothing switches
+BfThemeLoad(name, peek := false) {
 	global PnlTh, BfThemeName
 	static th := ""
 	if (!IsObject(th))
@@ -7634,6 +7646,13 @@ BfThemeLoad(name) {
 			, chipTxt: 0xFFCFCFCF, dark: 0xFF0E0E0E, track: 0x1FFFFFFF, barNow: 0xFF4DB5FF, barDim: 0xB32386E8
 			, divider: 0x33FFFFFF, toastBg: 0xF21A1A1A
 			, gui: {BG: "1E1E1E", Panel: "191919", Card: "262626", Input: "141414", Accent: "3BA8FF"
+				, Text: "E6E6E6", Muted: "8F8F8F", Border: "333333", SbTrack: "1A1A1A", SbThumb: "4A4A4A"}}
+		; Amethyst: Graphite's neutral greys, purple accents only
+		th.Amethyst := {cardTop: 0xF2262626, cardBot: 0xF2161616, edge: 0x55A970FF, accent: 0xFFA970FF
+			, pillTop: 0xFFBE8FFF, pillBot: 0xFF8A4FEA, text: 0xFFF2F2F2, sub: 0xFFBDBDBD, muted: 0xFF8F8F8F
+			, chipTxt: 0xFFCFCFCF, dark: 0xFF0E0E0E, track: 0x1FFFFFFF, barNow: 0xFFBE8FFF, barDim: 0xB38A4FEA
+			, divider: 0x33FFFFFF, toastBg: 0xF21A1A1A
+			, gui: {BG: "1E1E1E", Panel: "191919", Card: "262626", Input: "141414", Accent: "A970FF"
 				, Text: "E6E6E6", Muted: "8F8F8F", Border: "333333", SbTrack: "1A1A1A", SbThumb: "4A4A4A"}}
 		th.Midnight := {cardTop: 0xF2201838, cardBot: 0xF20E0A1C, edge: 0x669B7BFF, accent: 0xFF9B7BFF
 			, pillTop: 0xFFB49BFF, pillBot: 0xFF7C5BEA, text: 0xFFF1ECFF, sub: 0xFFBDB2E0, muted: 0xFF9388C0
@@ -7656,6 +7675,8 @@ BfThemeLoad(name) {
 		}
 	if (!th.HasKey(name))
 		name := "Blue"
+	if (peek)
+		return th[name]
 	BfThemeName := name
 	PnlTh := th[name]
 	return PnlTh
@@ -26090,51 +26111,49 @@ ProfBarY := HEADH + 1
 Gui, Add, Text, x0 y%ProfBarY% w%WINW% h%BARH% HwndhProfBG
 SpecialBrushes[hProfBG] := {brush: hBrushPanel, text: ColorTextBGR}
 
+; profile and theme: buttons that open drop-down cards (BlueFisch.Card.ahk). The old controls
+;   (profile list, code box) stay, hidden, so the tested profile and code actions work unchanged
 Gui, Font, s9 c%ColorText%, Segoe UI
-Gui, Add, Text, x20 y82 w20 h22 +0x200 HwndhProfIcon, 📁
-SpecialBrushes[hProfIcon] := {brush: hBrushPanel, text: ColorTextBGR}
-Gui, Add, DropDownList, x42 y80 w168 h240 vProfileSelect gProfileSelect HwndhProfileSelect
+Gui, Add, DropDownList, x42 y80 w168 h240 vProfileSelect gProfileSelect Hidden HwndhProfileSelect
 ThemedCtrls.Push(hProfileSelect)
 gosub, RefreshProfileList
 
 IconTips := {}
 
-Gui, Add, Text, x218 y79 w28 h26 Center +0x100 +0x200 gProfileNew HwndhTipNew, ➕
-SpecialBrushes[hTipNew] := {brush: hBrushBorder, text: ColorTextBGR}
-RoundCtrl(hTipNew, 28, 26, 6)
-IconTips[hTipNew] := "New profile"
-Gui, Add, Text, x250 y79 w28 h26 Center +0x100 +0x200 gProfileDuplicate HwndhTipDup, 📄
-SpecialBrushes[hTipDup] := {brush: hBrushBorder, text: ColorTextBGR}
-RoundCtrl(hTipDup, 28, 26, 6)
-IconTips[hTipDup] := "Duplicate current profile"
-Gui, Add, Text, x282 y79 w28 h26 Center +0x100 +0x200 gProfileDelete HwndhTipDel, 🗑
-SpecialBrushes[hTipDel] := {brush: hBrushBorder, text: ColorTextBGR}
-RoundCtrl(hTipDel, 28, 26, 6)
-IconTips[hTipDel] := "Delete current profile"
-Gui, Add, Text, x314 y79 w28 h26 Center +0x100 +0x200 gMgCopyCode HwndhTipCopy, 📋
-SpecialBrushes[hTipCopy] := {brush: hBrushBorder, text: ColorRedBGR}
-RoundCtrl(hTipCopy, 28, 26, 6)
-IconTips[hTipCopy] := "Copy your Minigame settings as a code"
-Gui, Font, s9 Norm c101010, Segoe UI
-Gui, Add, Edit, x346 y80 w156 h24 -Multi vMgCodeBox gMgCodeBoxChanged HwndhMgCodeBox
-MgCodeBoxPrevLen := 0
-MgCodeCue("Paste minigame code here")
-IconTips[hMgCodeBox] := "Paste a Minigame settings code someone sent you.`nIt is applied and saved as soon as you paste it."
+Gui, Font, s9 Bold c%ColorText%, Segoe UI
+Gui, Add, Text, x16 y79 w206 h28 +0x100 +0x200 gBfBarProfileClick HwndhBarProf, % "   📁   " . ActiveProfile
+SpecialBrushes[hBarProf] := {brush: hBrushCard, text: ColorTextBGR}
+RoundCtrl(hBarProf, 206, 28, 9)
+Gui, Font, s9 Norm c%ColorMuted%, Segoe UI
+Gui, Add, Text, x196 y79 w24 h28 Center +0x100 +0x200 gBfBarProfileClick HwndhBarProfArrow, ▾
+SpecialBrushes[hBarProfArrow] := {brush: hBrushCard, text: ColorMutedBGR}
 
-Gui, Font, s9 c%ColorAccent%, Segoe UI
-Gui, Add, Text, x508 y79 w28 h26 Center +0x100 +0x200 gRevertSettings HwndhTipRevert, ↶
-SpecialBrushes[hTipRevert] := {brush: hBrushBorder, text: ColorAccentBGR}
-RoundCtrl(hTipRevert, 28, 26, 6)
-IconTips[hTipRevert] := "Undo the last save (restores the previous saved values)"
+Gui, Add, Text, x236 y83 w1 h20 HwndhBarDiv
+SpecialBrushes[hBarDiv] := {brush: hBrushBorder, text: ColorTextBGR}
+
+Gui, Add, Text, x252 y79 w48 h28 +0x200 HwndhBarThemeLbl, Theme
+SpecialBrushes[hBarThemeLbl] := {brush: hBrushPanel, text: ColorMutedBGR}
+Gui, Font, s9 Bold c%ColorText%, Segoe UI
+Gui, Add, Text, x300 y79 w140 h28 +0x100 +0x200 gBfBarThemeClick HwndhBarTheme, % "   " . BfThemeName
+SpecialBrushes[hBarTheme] := {brush: hBrushCard, text: ColorTextBGR}
+RoundCtrl(hBarTheme, 140, 28, 9)
+Gui, Font, s9 Norm c%ColorMuted%, Segoe UI
+Gui, Add, Text, x414 y79 w24 h28 Center +0x100 +0x200 gBfBarThemeClick HwndhBarThemeArrow, ▾
+SpecialBrushes[hBarThemeArrow] := {brush: hBrushCard, text: ColorMutedBGR}
+
+Gui, Font, s9 Norm c101010, Segoe UI
+Gui, Add, Edit, x346 y80 w156 h24 -Multi vMgCodeBox gMgCodeBoxChanged Hidden HwndhMgCodeBox
+MgCodeBoxPrevLen := 0
+
 Gui, Font, s9 Bold, Segoe UI
-Gui, Add, Text, x546 y78 w84 h28 Center +0x100 +0x200 vSaveStatusText gSaveSettings HwndhTipSave, 💾 Save
+Gui, Add, Text, x528 y79 w132 h28 Center +0x100 +0x200 vSaveStatusText gSaveSettings HwndhTipSave, 💾 Save to profile
 SpecialBrushes[hTipSave] := {brush: hBrushAccent, text: 0x101010}
-RoundCtrl(hTipSave, 84, 28, 7)
-IconTips[hTipSave] := "Save settings to current profile"
+RoundCtrl(hTipSave, 132, 28, 9)
+IconTips[hTipSave] := "Save settings to the current profile"
 
 Gui, Font, s9 Norm c%ColorText%, Segoe UI
 autoChk := GuiAutoSave ? "Checked" : ""
-Gui, Add, CheckBox, x640 y83 w100 h20 c%ColorText% vGuiAutoSave %autoChk% gToggleAutoSave HwndhTipAuto, Auto-save
+Gui, Add, CheckBox, x672 y83 w80 h20 c%ColorText% vGuiAutoSave %autoChk% gToggleAutoSave HwndhTipAuto, Auto-save
 SpecialBrushes[hTipAuto] := {brush: hBrushPanel, text: ColorTextBGR}
 IconTips[hTipAuto] := "Save automatically whenever a setting changes"
 
@@ -30087,6 +30106,8 @@ Loop, Files, %ProfilesDir%\*.ini
 	}
 GuiControl, 1:, ProfileSelect, %ProfileNames%
 GuiControl, 1:ChooseString, ProfileSelect, %ActiveProfile%
+if (hBarProf)
+	GuiControl, 1:, %hBarProf%, % "   📁   " . ActiveProfile
 
 return
 
@@ -30332,7 +30353,7 @@ settimer, RestoreSaveButton, -1500
 return
 
 RestoreSaveButton:
-GuiControl, 1:, SaveStatusText, 💾 Save
+GuiControl, 1:, SaveStatusText, 💾 Save to profile
 
 return
 
@@ -31246,8 +31267,14 @@ IniWrite, %BfDodgeOn%, %SettingsFile%, GUI, DodgeBoss
 IniWrite, %BfTuneOn%, %SettingsFile%, GUI, SelfTune
 gosub, CastLearnRefresh
 IniWrite, %BfOcrOn%, %SettingsFile%, GUI, ReadCatchText
+gosub, BfThemeApply
+return
+
+; the theme in BfThemeChoice: the panel switches now, this window on a restart (it offers one)
+BfThemeApply:
 if (BfThemeChoice != "" and BfThemeChoice != BfThemeName)
 	{
+	GuiControl, 1:ChooseString, BfThemeChoice, %BfThemeChoice%
 	IniWrite, %BfThemeChoice%, %SettingsFile%, GUI, Theme
 	BfThemeLoad(BfThemeChoice)
 	PnlKick()
@@ -31274,6 +31301,62 @@ return
 ToggleKeepOpen:
 GuiControlGet, GuiKeepOpen,, GuiKeepOpen
 IniWrite, %GuiKeepOpen%, %SettingsFile%, GUI, KeepOpen
+return
+
+BfBarProfileClick:
+BfCardOpen("profiles", hBarProf)
+return
+
+BfBarThemeClick:
+BfCardOpen("themes", hBarTheme)
+return
+
+; what was picked on a top-bar card (BlueFisch.Card.ahk), run once the card has closed
+BfCardAction:
+Gui, 1:Default
+BfLog("Top bar: " . BfCardAct . (BfCardArg != "" ? " " . BfCardArg : ""))
+if (BfCardAct = "profile")
+	{
+	GuiControl, 1:ChooseString, ProfileSelect, %BfCardArg%
+	gosub, ProfileSelect
+	gosub, RefreshProfileList
+	}
+else if (BfCardAct = "theme")
+	{
+	BfThemeChoice := BfCardArg
+	gosub, BfThemeApply
+	if (hBarTheme)
+		GuiControl, 1:, %hBarTheme%, % "   " . BfThemeName
+	}
+else if (BfCardAct = "new")
+	gosub, ProfileNew
+else if (BfCardAct = "dup")
+	gosub, ProfileDuplicate
+else if (BfCardAct = "del")
+	gosub, ProfileDelete
+else if (BfCardAct = "undo")
+	gosub, RevertSettings
+else if (BfCardAct = "copy")
+	{
+	gosub, MgCopyCode
+	if (InStr(clipboard, "DF1;") = 1)
+		BfToast("Minigame code copied - paste it to a friend", "ok", 4000)
+	}
+else if (BfCardAct = "paste")
+	{
+	MgShareIn := Trim(clipboard)
+	Gui, 1:+OwnDialogs
+	if (InStr(MgShareIn, "DF1;") != 1)
+		MsgBox, 0x40030, BlueFisch, There is no minigame code in your clipboard.`n`nCopy the whole code someone sent you, then press Paste code again.
+	else
+		{
+		MsgBox, 0x40024, BlueFisch, Apply the minigame code from your clipboard to the profile "%ActiveProfile%"?`n`nIt replaces this profile's Minigame settings and saves them.
+		IfMsgBox, Yes
+			gosub, MgApplyCode
+		}
+	}
+if (BfCardAct = "new" or BfCardAct = "dup" or BfCardAct = "del")
+	gosub, RefreshProfileList
 return
 
 ToggleAutoSave:
@@ -31322,3 +31405,4 @@ return
 #Include %A_ScriptDir%\BlueFisch.Telemetry.ahk
 #Include %A_ScriptDir%\BlueFisch.Update.ahk
 #Include %A_ScriptDir%\BlueFisch.Rods.ahk
+#Include %A_ScriptDir%\BlueFisch.Card.ahk

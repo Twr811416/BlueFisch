@@ -49,7 +49,8 @@ but what a player could see.
 
 - Files are UTF-8 with BOM and CRLF line endings; edit with tools that keep both.
 - AutoHotkey variable names ignore case: `w` and `W`, `s` and `S` are the SAME variable. Never
-  use two names in one function that differ only in case. `"" + n` is blank: initialise counters.
+  use two names in one function that differ only in case. `"" + n` is blank: initialise counters. Likewise `("0xFF" . rgb) + 0` is blank: a hex
+  string becomes a number only through a variable (`v := "0xFF" . rgb`, `v += 0`).
 - AutoHotkey arrays start at 1: `[0]` puts 0 in slot 1 and leaves slot 0 blank. For 0-based
   tables write `t := [], t[0] := 0`.
 - Check a port against its prototype on the same pixels (tools/sandbox) before trusting it.
