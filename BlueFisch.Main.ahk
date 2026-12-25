@@ -13212,7 +13212,8 @@ return
 
 BuildCastHud:
 CastHudIds := []
-for idx, spec in [["CkA","F04747"], ["CkB","F04747"], ["CkC","FFD400"], ["CkD","FFD400"], ["CkE","22D3EE"], ["CkF","22D3EE"]]
+; upright posts at the target, a long line where it lets go, a short one at the bar's foot
+for idx, spec in [["CkA","FFFFFF"], ["CkB","FFFFFF"], ["CkC",ColorAccent], ["CkD",ColorAccent], ["CkE","8A8D94"], ["CkF","8A8D94"]]
 	{
 	nm := spec[1]
 	cl := spec[2]
@@ -13262,23 +13263,23 @@ CastHudMark(gy, wt, wb, gl, gr) {
 	if (gy != CH_LastG or moved)
 		{
 		CH_LastG := gy
-		ay := WindowTop + gy - 3
-		DllCall("SetWindowPos", "Ptr", CastHudIds[1], "Ptr", -1, "Int", CH_LX, "Int", ay, "Int", 22, "Int", 7, "UInt", 0x0010)
-		DllCall("SetWindowPos", "Ptr", CastHudIds[2], "Ptr", -1, "Int", CH_RX, "Int", ay, "Int", 22, "Int", 7, "UInt", 0x0010)
+		ay := WindowTop + gy - 12
+		DllCall("SetWindowPos", "Ptr", CastHudIds[1], "Ptr", -1, "Int", CH_LX + 20, "Int", ay, "Int", 4, "Int", 24, "UInt", 0x0010)
+		DllCall("SetWindowPos", "Ptr", CastHudIds[2], "Ptr", -1, "Int", CH_RX, "Int", ay, "Int", 4, "Int", 24, "UInt", 0x0010)
 		}
 	if (wt != CH_LastT or moved)
 		{
 		CH_LastT := wt
-		ay := WindowTop + wt - 3
-		DllCall("SetWindowPos", "Ptr", CastHudIds[3], "Ptr", -1, "Int", CH_LX, "Int", ay, "Int", 22, "Int", 7, "UInt", 0x0010)
-		DllCall("SetWindowPos", "Ptr", CastHudIds[4], "Ptr", -1, "Int", CH_RX, "Int", ay, "Int", 22, "Int", 7, "UInt", 0x0010)
+		ay := WindowTop + wt - 1
+		DllCall("SetWindowPos", "Ptr", CastHudIds[3], "Ptr", -1, "Int", CH_LX + 0, "Int", ay, "Int", 24, "Int", 3, "UInt", 0x0010)
+		DllCall("SetWindowPos", "Ptr", CastHudIds[4], "Ptr", -1, "Int", CH_RX, "Int", ay, "Int", 24, "Int", 3, "UInt", 0x0010)
 		}
 	if (wb != CH_LastB or moved)
 		{
 		CH_LastB := wb
-		ay := WindowTop + wb - 3
-		DllCall("SetWindowPos", "Ptr", CastHudIds[5], "Ptr", -1, "Int", CH_LX, "Int", ay, "Int", 22, "Int", 7, "UInt", 0x0010)
-		DllCall("SetWindowPos", "Ptr", CastHudIds[6], "Ptr", -1, "Int", CH_RX, "Int", ay, "Int", 22, "Int", 7, "UInt", 0x0010)
+		ay := WindowTop + wb - 1
+		DllCall("SetWindowPos", "Ptr", CastHudIds[5], "Ptr", -1, "Int", CH_LX + 12, "Int", ay, "Int", 12, "Int", 3, "UInt", 0x0010)
+		DllCall("SetWindowPos", "Ptr", CastHudIds[6], "Ptr", -1, "Int", CH_RX, "Int", ay, "Int", 12, "Int", 3, "UInt", 0x0010)
 		}
 }
 
@@ -14588,7 +14589,7 @@ HudH := 34
 Gui, Hud:New, +AlwaysOnTop -Caption +ToolWindow +E0x80020 +HwndhHudGui
 Gui, Hud:Color, 010101
 Gui, Hud:Margin, 0, 0
-Gui, Hud:Show, NoActivate Hide, DeepFishHud
+Gui, Hud:Show, NoActivate Hide, BlueFisch markers
 HudBuilt := true
 HudGpOk := HudSurfaceMake(HudW, HudH)
 HudFishTgt := -1
@@ -14702,185 +14703,6 @@ HudBarW() {
 	return (RunWidth > 8) ? RunWidth : 8
 }
 
-HudRoundRect(x, y, w, h, r, argb) {
-	global pHudGfx
-	if (w <= 0 or h <= 0)
-		return
-	if (r*2 > h)
-		r := h/2
-	if (r*2 > w)
-		r := w/2
-	if (r < 0.5)
-		r := 0.5
-	d := r*2
-	DllCall("gdiplus\GdipCreatePath", "Int", 0, "Ptr*", pth)
-	DllCall("gdiplus\GdipAddPathArc", "Ptr", pth, "Float", x, "Float", y, "Float", d, "Float", d, "Float", 180, "Float", 90)
-	DllCall("gdiplus\GdipAddPathArc", "Ptr", pth, "Float", x+w-d, "Float", y, "Float", d, "Float", d, "Float", 270, "Float", 90)
-	DllCall("gdiplus\GdipAddPathArc", "Ptr", pth, "Float", x+w-d, "Float", y+h-d, "Float", d, "Float", d, "Float", 0, "Float", 90)
-	DllCall("gdiplus\GdipAddPathArc", "Ptr", pth, "Float", x, "Float", y+h-d, "Float", d, "Float", d, "Float", 90, "Float", 90)
-	DllCall("gdiplus\GdipClosePathFigure", "Ptr", pth)
-	DllCall("gdiplus\GdipCreateSolidFill", "UInt", argb, "Ptr*", br)
-	DllCall("gdiplus\GdipFillPath", "Ptr", pHudGfx, "Ptr", br, "Ptr", pth)
-	DllCall("gdiplus\GdipDeleteBrush", "Ptr", br)
-	DllCall("gdiplus\GdipDeletePath", "Ptr", pth)
-}
-
-HudRoundOutline(x, y, w, h, r, argb, thick) {
-	global pHudGfx
-	if (w <= 0 or h <= 0)
-		return
-	if (r*2 > h)
-		r := h/2
-	if (r*2 > w)
-		r := w/2
-	if (r < 0.5)
-		r := 0.5
-	d := r*2
-	DllCall("gdiplus\GdipCreatePath", "Int", 0, "Ptr*", pth)
-	DllCall("gdiplus\GdipAddPathArc", "Ptr", pth, "Float", x, "Float", y, "Float", d, "Float", d, "Float", 180, "Float", 90)
-	DllCall("gdiplus\GdipAddPathArc", "Ptr", pth, "Float", x+w-d, "Float", y, "Float", d, "Float", d, "Float", 270, "Float", 90)
-	DllCall("gdiplus\GdipAddPathArc", "Ptr", pth, "Float", x+w-d, "Float", y+h-d, "Float", d, "Float", d, "Float", 0, "Float", 90)
-	DllCall("gdiplus\GdipAddPathArc", "Ptr", pth, "Float", x, "Float", y+h-d, "Float", d, "Float", d, "Float", 90, "Float", 90)
-	DllCall("gdiplus\GdipClosePathFigure", "Ptr", pth)
-	DllCall("gdiplus\GdipCreatePen1", "UInt", argb, "Float", thick, "Int", 2, "Ptr*", pen)
-	DllCall("gdiplus\GdipDrawPath", "Ptr", pHudGfx, "Ptr", pen, "Ptr", pth)
-	DllCall("gdiplus\GdipDeletePen", "Ptr", pen)
-	DllCall("gdiplus\GdipDeletePath", "Ptr", pth)
-}
-
-HudEllipse(cx, cy, rx, ry, argb) {
-	global pHudGfx
-	DllCall("gdiplus\GdipCreateSolidFill", "UInt", argb, "Ptr*", br)
-	DllCall("gdiplus\GdipFillEllipse", "Ptr", pHudGfx, "Ptr", br, "Float", cx-rx, "Float", cy-ry, "Float", rx*2, "Float", ry*2)
-	DllCall("gdiplus\GdipDeleteBrush", "Ptr", br)
-}
-
-HudRender() {
-	global pHudGfx, pHudBmp, hHudDC, hHudGui, HudSurfW, HudSurfH, HudGpOk, HudBuilt
-	global HudFishCur, HudBarCur, HudNoteX, HudNote2X, HudZoneShown, HudBel
-	global FishBarLeft, FishBarRight, MaxLeftBar, MaxRightBar, RunWidth, WhiteBarSize
-	bx := -1
-	bw := -1
-	if (!HudBuilt or !HudGpOk or !pHudGfx)
-		return
-	W := HudSurfW
-	H := HudSurfH
-
-	DllCall("gdiplus\GdipSetCompositingMode", "Ptr", pHudGfx, "Int", 1)
-	DllCall("gdiplus\GdipGraphicsClear", "Ptr", pHudGfx, "UInt", 0x00000000)
-	DllCall("gdiplus\GdipSetCompositingMode", "Ptr", pHudGfx, "Int", 0)
-
-	trY := 9
-	trH := 16
-	trR := trH / 2
-
-	; --- Bellona's Waraxe: two tracks, each with its own bar and fish ------------------------------
-	if (IsObject(HudBel))
-		{
-		gap := 12, hw := (W - gap) / 2, cw := W / 2
-		for k, sd in [[0, HudBel.b1, HudBel.w1, HudBel.f1], [hw + gap, HudBel.b2, HudBel.w2, HudBel.f2]]
-			{
-			x0 := sd[1], off := (k - 1) * cw, sc := hw / cw
-			HudRoundRect(x0, trY, hw, trH, trR, 0xDC0A0D13)
-			HudRoundOutline(x0 + 0.75, trY + 0.75, hw - 1.5, trH - 1.5, trR, 0x8C3A465A, 1.5)
-			if (sd[2] >= 0 and sd[3] > 0)
-				{
-				bw := Min(hw, sd[3] * sc)
-				bx := x0 + (sd[2] - FishBarLeft - off) * sc - bw / 2
-				bx := Max(x0, Min(x0 + hw - bw, bx))
-				HudRoundRect(bx, trY - 3, bw, trH + 6, (trH + 6) / 2, 0x4C5EA6FF)
-				HudRoundOutline(bx + 1, trY - 2, bw - 2, trH + 4, (trH + 4) / 2, 0xE64EA1F7, 1.6)
-				HudRoundRect(bx + (bw / 2) - 0.5, trY + 1, 1, trH - 2, 0.5, 0x805EA6FF)
-				}
-			if (sd[4] >= 0)
-				{
-				fx := Max(x0, Min(x0 + hw, x0 + (sd[4] - FishBarLeft - off) * sc))
-				cy := trY + (trH / 2)
-				HudEllipse(fx, cy, 11, 11, 0x2622C55E)
-				HudRoundRect(fx - 1.5, trY - 5, 3, trH + 10, 1.5, 0xE622C55E)
-				HudEllipse(fx, cy, 3.6, 3.6, 0xFF34D96F)
-				}
-			}
-		goto HudRenderPush
-		}
-
-	; --- track ---------------------------------------------------------------------------------
-	HudRoundRect(0, trY, W, trH, trR, 0xDC0A0D13)
-	HudRoundOutline(0.75, trY + 0.75, W - 1.5, trH - 1.5, trR, 0x8C3A465A, 1.5)
-
-	; --- edge zones the macro will not chase into ----------------------------------------------
-	if (HudZoneShown)
-		{
-		zl := Round(MaxLeftBar - FishBarLeft)
-		zr := Round(MaxRightBar - FishBarLeft)
-		if (zl > 2)
-			{
-			HudRoundRect(0, trY, zl, trH, trR, 0x4DF59E0B)
-			HudRoundRect(zl - 1.25, trY - 2, 2.5, trH + 4, 1.25, 0xE6FBB63C)
-			}
-		if (zr < W - 2)
-			{
-			HudRoundRect(zr, trY, W - zr, trH, trR, 0x4DF59E0B)
-			HudRoundRect(zr - 1.25, trY - 2, 2.5, trH + 4, 1.25, 0xE6FBB63C)
-			}
-		}
-
-	; --- the reeling bar, at its true width -----------------------------------------------------
-	if (HudBarCur >= 0)
-		{
-		bw := HudBarW()
-		if (bw > W)
-			bw := W
-		bx := Round(HudBarCur - FishBarLeft - (bw / 2))
-		if (bx < 0)
-			bx := 0
-		if (bx + bw > W)
-			bx := W - bw
-		HudRoundRect(bx, trY - 3, bw, trH + 6, (trH + 6) / 2, 0x4C5EA6FF)
-		HudRoundOutline(bx + 1, trY - 2, bw - 2, trH + 4, (trH + 4) / 2, 0xE64EA1F7, 1.6)
-		HudRoundRect(bx + (bw / 2) - 0.5, trY + 1, 1, trH - 2, 0.5, 0x805EA6FF)
-		}
-
-	; --- notes ----------------------------------------------------------------------------------
-	if (HudNote2X >= 0)
-		{
-		nx := Round(HudNote2X - FishBarLeft)
-		HudRoundRect(nx - 1.5, trY + 1, 3, trH - 2, 1.5, 0xCC8C1856)
-		}
-	if (HudNoteX >= 0)
-		{
-		nx := Round(HudNoteX - FishBarLeft)
-		HudRoundRect(nx - 2, trY - 1, 4, trH + 2, 2, 0xF2FF2D9B)
-		}
-
-	; --- the fish --------------------------------------------------------------------------------
-	if (HudFishCur >= 0)
-		{
-		fx := HudFishCur - FishBarLeft
-		cy := trY + (trH / 2)
-		HudEllipse(fx, cy, 11, 11, 0x2622C55E)
-		HudEllipse(fx, cy, 6.5, 6.5, 0x4D22C55E)
-		HudRoundRect(fx - 1.5, trY - 5, 3, trH + 10, 1.5, 0xE622C55E)
-		HudEllipse(fx, cy, 3.6, 3.6, 0xFF34D96F)
-		HudEllipse(fx - 1, cy - 1.2, 1.2, 1.2, 0xB3FFFFFF)
-		}
-
-	; --- push to screen ---------------------------------------------------------------------------
-	HudRenderPush:
-	DllCall("gdiplus\GdipFlush", "Ptr", pHudGfx, "Int", 0)
-	VarSetCapacity(hsz, 8, 0)
-	NumPut(W, hsz, 0, "Int")
-	NumPut(H, hsz, 4, "Int")
-	VarSetCapacity(hpt, 8, 0)
-	VarSetCapacity(hbf, 4, 0)
-	NumPut(0, hbf, 0, "UChar")
-	NumPut(0, hbf, 1, "UChar")
-	NumPut(255, hbf, 2, "UChar")
-	NumPut(1, hbf, 3, "UChar")
-	DllCall("UpdateLayeredWindow", "Ptr", hHudGui, "Ptr", 0, "Ptr", 0, "Ptr", &hsz
-		, "Ptr", hHudDC, "Ptr", &hpt, "UInt", 0, "Ptr", &hbf, "UInt", 2)
-}
-
 HudDestroySurface:
 if (pHudGfx)
 	{
@@ -14930,6 +14752,7 @@ Gui, Hud:Show, x%HudX% y%HudY% w%HudW% h%HudH% NoActivate
 HudDirty := true
 HudLastKey := ""
 HudPrevT := 0
+BfHudStep(true)
 HudRenderAvg := 0
 HudTickMs := 16
 HudTickN := 0
@@ -14967,7 +14790,11 @@ if (HudBarTgt >= 0)
 	else
 		HudBarCur := HudBarCur + ((HudBarTgt - HudBarCur) * HudEase)
 	}
-HudKey := Round(HudFishCur) . "|" . Round(HudBarCur) . "|" . Round(HudNoteX) . "|" . Round(HudNote2X)
+; the trail keeps flowing even when nothing else moves (30 times a second is enough for that)
+BfHudStep()
+if (A_TickCount - HudFlowT >= 33)
+	HudDirty := true, HudFlowT := A_TickCount
+HudKey := (GetKeyState("LButton") ? 1 : 0) . "|" . Round(HudFishCur) . "|" . Round(HudBarCur) . "|" . Round(HudNoteX) . "|" . Round(HudNote2X)
 	. "|" . Round(RunWidth) . "|" . (HudZoneShown ? Round(MaxLeftBar) . "," . Round(MaxRightBar) : "-")
 if (!HudDirty and HudKey = HudLastKey)
 	return
@@ -18853,7 +18680,7 @@ WhStamp() {
 }
 
 WhBuildJson(title, desc, color, fieldsJson, footer, img := "") {
-	j := "{""username"":""DeepFish"",""embeds"":[{"
+	j := "{""username"":""BlueFisch"",""embeds"":[{"
 	j .= """title"":""" . WhEsc(title) . ""","
 	if (desc != "")
 		j .= """description"":""" . WhEsc(desc) . ""","
@@ -18914,9 +18741,9 @@ WhSendShot(json, fallback := "") {
 	if (!FileExist(cu))
 		return WhSendAsync(fallback != "" ? fallback : json)
 	stamp := A_TickCount
-	jf := A_Temp . "\deepfish_wh_" . stamp . ".json"
-	pf := A_Temp . "\deepfish_shot_" . stamp . ".jpg"
-	sf := A_Temp . "\deepfish_shot_" . stamp . ".ps1"
+	jf := A_Temp . "\bluefisch_wh_" . stamp . ".json"
+	pf := A_Temp . "\bluefisch_shot_" . stamp . ".jpg"
+	sf := A_Temp . "\bluefisch_shot_" . stamp . ".ps1"
 	FileDelete, %jf%
 	FileAppend, % json, %jf%, UTF-8-RAW
 	if (!FileExist(jf))
@@ -18964,7 +18791,7 @@ WhSendAsync(json) {
 	global WebhookURL
 	if (WebhookURL = "")
 		return false
-	tf := A_Temp . "\deepfish_wh_" . A_TickCount . ".json"
+	tf := A_Temp . "\bluefisch_wh_" . A_TickCount . ".json"
 	FileDelete, %tf%
 	FileAppend, % json, %tf%, UTF-8-RAW
 	if (!FileExist(tf))
@@ -26648,7 +26475,7 @@ Gui, Font, s9 c%ColorText%, Segoe UI
 mgoChk := MgOverlayOn ? "Checked" : ""
 Gui, Add, CheckBox, x%CX% y706 w400 h20 c%ColorText% vMgOverlayOn %mgoChk% gPanelSettingChanged HwndhC, Show the bar overlay during rod minigames
 GeneralCtrls.Push(hC)
-IconTips[hC] := "The line drawn over the rod minigame bar.`nTurning it off leaves a little more speed for`nthe steering on very hard fish."
+IconTips[hC] := "The markers under the rod minigame: where BlueFisch sees the bar`n(bright while it holds the button) and the fish, with the last second`ntrailing below. The fish turns amber when it is off the bar.`nTurning it off leaves a little more speed for`nthe steering on very hard fish."
 hrtChk := HiResTimer ? "Checked" : ""
 Gui, Add, CheckBox, x%CX% y730 w400 h20 c%ColorText% vHiResTimer %hrtChk% gPanelSettingChanged HwndhC, High-precision timing (1 ms) while running
 GeneralCtrls.Push(hC)
@@ -28714,7 +28541,7 @@ FaqT := ""
 FaqT .= "Problems you can hit before the macro even starts fishing, in the order you usually hit them.`n`n"
 FaqT .= "--------------------------------------------------------`n"
 FaqT .= "1.  THE MACRO DOES NOTHING AT ALL`n`n"
-FaqT .= "Right-click the DeepFish file and choose Run as administrator.`n`n"
+FaqT .= "Right-click the BlueFisch file and choose Run as administrator.`n`n"
 FaqT .= "If Roblox, or anything else on your PC, is running with more permission than the macro, Windows quietly throws away every click and key press the macro sends. Nothing looks broken, the game just ignores it. Try this before you change any setting.`n`n"
 FaqT .= "--------------------------------------------------------`n"
 FaqT .= "2.  COULD NOT FIND THE ROBLOX GAME WINDOW`n`n"
@@ -28723,7 +28550,7 @@ FaqT .= "If Roblox is already open, close it fully and open it again. The macro 
 FaqT .= "--------------------------------------------------------`n"
 FaqT .= "3.  I PRESS START BUT IT DOES NOT FISH`n`n"
 FaqT .= "The Start button does not start fishing by itself. It finds Roblox, brings it to the front, maximizes it and turns your Start/Stop key on. Press your Start/Stop key after that to begin.`n`n"
-FaqT .= "If the DeepFish window disappears when you press Start, that is normal. Tick Always open after pressing Start in General if you would rather keep it on screen.`n`n"
+FaqT .= "If the BlueFisch window disappears when you press Start, that is normal. Tick Always open after pressing Start in General if you would rather keep it on screen.`n`n"
 FaqT .= "--------------------------------------------------------`n"
 FaqT .= "4.  MY START, RELOAD OR EXIT KEY DOES NOTHING`n`n"
 FaqT .= "Check the Start/Stop key, Reload key and Exit key in General match the keys you are pressing.`n`n"
@@ -28765,7 +28592,7 @@ FaqT .= "13.  I CANNOT NAME OR DELETE A PROFILE`n`n"
 FaqT .= "Profile names cannot contain these characters: \ / : * ? < > | or double quotes.`n`n"
 FaqT .= "The Default profile cannot be deleted, and neither can your only profile. Make another profile first.`n`n"
 FaqT .= "--------------------------------------------------------`n"
-FaqT .= "14.  THE DEEPFISH WINDOW COVERS THE GAME`n`n"
+FaqT .= "14.  THE BLUEFISCH WINDOW COVERS THE GAME`n`n"
 FaqT .= "Untick Window always on top in General.`n`n"
 FaqT .= "--------------------------------------------------------`n"
 FaqT .= "15.  MY GAME LAGS WHILE THE MACRO RUNS`n`n"
@@ -30273,9 +30100,9 @@ MgShareErr := ""
 if (MgShareIn = "")
 	MgShareErr := "That box is empty. Copy a settings code first, then paste it into the box."
 else if (MgShareParts.MaxIndex() < 3 or MgShareParts[1] != "DF1")
-	MgShareErr := "That is not a DeepFish settings code. A code starts with DF1 and is one long line of text."
+	MgShareErr := "That is not a BlueFisch settings code. A code starts with DF1 and is one long line of text."
 else if (MgShareParts.MaxIndex() != MgShareFlds.MaxIndex() + 3 or MgShareParts[2] != MgShareSig())
-	MgShareErr := "That code was made by a different version of DeepFish, so it cannot be read safely. Ask for a code from someone on this version."
+	MgShareErr := "That code was made by a different version of BlueFisch, so it cannot be read safely. Ask for a code from someone on this version."
 else
 	{
 	MgShareChk := MgShareParts[MgShareParts.MaxIndex()]
@@ -31019,7 +30846,7 @@ Gui, Frz:Font, s10 Norm c9FB4D0, Segoe UI
 Gui, Frz:Add, Text, x%FrzTX% y%FrzR4% w%FrzHintW% h24 BackgroundTrans vFrzCount, Click the color in game  ·  number keys switch
 Gui, Frz:Font, s10 Bold cFF4D4D, Segoe UI
 Gui, Frz:Add, Text, x%FrzExitX% y%FrzR4% w%FrzExitW% h24 BackgroundTrans, Right-click or Esc to finish
-Gui, Frz:Show, x%FrzVX% y%FrzVY% w%FrzVW% h%FrzVH% NoActivate, DeepFishFreeze
+Gui, Frz:Show, x%FrzVX% y%FrzVY% w%FrzVW% h%FrzVH% NoActivate, BlueFischFreeze
 
 LoupeSrc := 25
 LoupeZoom := 7
@@ -31029,7 +30856,7 @@ LoupeH := LoupeImgW + 12 + 28
 Gui, Loupe:New, +AlwaysOnTop -Caption +ToolWindow +E0x8000020 +HwndhLoupeGui
 Gui, Loupe:Color, 0B0E14
 Gui, Loupe:Margin, 0, 0
-Gui, Loupe:Show, x0 y0 w%LoupeW% h%LoupeH% NoActivate, DeepFishLoupe
+Gui, Loupe:Show, x0 y0 w%LoupeW% h%LoupeH% NoActivate, BlueFischLoupe
 hLoupeRgn := DllCall("CreateRoundRectRgn", "Int", 0, "Int", 0, "Int", LoupeW+1, "Int", LoupeH+1, "Int", 12, "Int", 12, "Ptr")
 DllCall("SetWindowRgn", "Ptr", hLoupeGui, "Ptr", hLoupeRgn, "Int", true)
 
@@ -31510,3 +31337,4 @@ return
 #Include %A_ScriptDir%\BlueFisch.Update.ahk
 #Include %A_ScriptDir%\BlueFisch.Rods.ahk
 #Include %A_ScriptDir%\BlueFisch.Card.ahk
+#Include %A_ScriptDir%\BlueFisch.Hud.ahk

@@ -43,11 +43,13 @@ but what a player could see.
   the old `BfSteer` is kept behind that switch. `BfLeadAsk` asks it once per new game picture, never
   once per loop. After touching it run `python3 tools/wine-test/leadparity.py`. It does not use
   Kp/Kd/stopping distance, so self-tune rests on those fights. The rod lab's JS copy still has the old one.
+- `BlueFisch.Hud.ahk`: the markers under the rod minigame (draws only; our own look, not DeepFish's).
 - `BlueFisch.ahk`: the launcher (updates every file listed in manifest.txt, then starts the program).
 - `tools/sandbox/bfcore.js`: the rod lab's line-for-line copies of the reader, filter, speeds and
   steering. Change the AutoHotkey function first, copy the change, then run
   `python3 tools/sandbox/parity.py work <set dir>` - it must say identical.
-- `tools/sandbox/seeset/`: the fixed test set for the reader (make_lab.js, eval.py).
+- `tools/sandbox/seeset/`: the fixed test set for the reader (make_lab.js, eval.py); fight openings, for the
+  learned bar width (make_openings.js, eval_openings.js).
 - A new module file must be added to manifest.txt (and the zip) or players won't get it.
 
 ## Engineering standard (docs/engineering-handbook.pdf, pages 2-3)

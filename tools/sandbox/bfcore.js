@@ -15,7 +15,7 @@
 
   // ---- PERCEPTION (base reader) --------------------------------------------------------------
   //   pix: the capture as a Uint32Array (W x H, top-down, 0xAARRGGBB like a Windows DIB)
-  const SEE_PRM = { markT: 30, markRows: 4, sideRows: 5, nomT: 0.3, nomE: 0.4, markMaxW: 14, edgeT: 42, edgeRows: 5, blobW: 0.05, endPen: 40, pairBonus: 20, midBonus: 15, wPen: 1.5 };
+  const SEE_PRM = { markT: 30, markRows: 4, sideRows: 5, nomT: 0.3, nomE: 0.4, markMaxW: 14, edgeT: 42, edgeRows: 5, blobW: 0.05, endPen: 40, pairBonus: 20, midBonus: 15, wPen: 1.5, inPen: 0.25 };
   const lum = (c) => ((c >>> 16) & 255) + ((c >>> 8) & 255) + (c & 255);
   // AutoHotkey keeps fractional object keys as text ("108.500000") and lists them alphabetically
   const akey = (x) => (Number.isInteger(x) ? x.toFixed(6) : x.toFixed(6));
@@ -135,6 +135,7 @@
       const atL = (a <= 0.01 * W) ? 1 : 0, atR = (b >= 0.99 * W) ? 1 : 0;
       let sco = sOf(ca) + sOf(cb) - (atL + atR) * prm.endPen;
       if (!atL && !atR) sco -= 0.5 * Math.abs(seeMean(Pc, W, n, a - 3 * m, a - m) - seeMean(Pc, W, n, b + m, b + 3 * m));
+        sco -= prm.inPen * Math.abs(seeMean(Pc, W, n, a + m, a + 3 * m) - seeMean(Pc, W, n, b - 3 * m, b - m));
       const ka = kOf(ca), kb = kOf(cb);
       if (ka !== undefined && kb !== undefined && ka === kb) sco += prm.pairBonus;
       const cm = (a + b) / 2;

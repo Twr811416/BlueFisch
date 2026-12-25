@@ -8,7 +8,7 @@
 BfSeeParams() {
 	static p := ""
 	if (!IsObject(p))
-		p := {markT: 30, markRows: 4, sideRows: 5, nomT: 0.3, nomE: 0.4, markMaxW: 14, edgeT: 42, edgeRows: 5, blobW: 0.05, endPen: 40, pairBonus: 20, midBonus: 15, wPen: 1.5}
+		p := {markT: 30, markRows: 4, sideRows: 5, nomT: 0.3, nomE: 0.4, markMaxW: 14, edgeT: 42, edgeRows: 5, blobW: 0.05, endPen: 40, pairBonus: 20, midBonus: 15, wPen: 1.5, inPen: 0.25}
 	return p
 }
 
@@ -160,6 +160,10 @@ BfSee(pBits, W, H, wPrior, lastFx, out) {
 			; negative search: the track looks the same on both sides of the bar
 			if (!atL and !atR)
 				sco -= 0.5 * Abs(BfSeeMean(Pc, W, n, a - 3 * m, a - m) - BfSeeMean(Pc, W, n, b + m, b + 3 * m))
+			; a bar looks alike just inside both its ends. With the fish outside the bar, the span from
+			;   the fish to the bar's far end is track at one end and bar at the other: without this it
+			;   scored as well as the bar itself, and a wrong width was learned from it
+			sco -= prm.inPen * Abs(BfSeeMean(Pc, W, n, a + m, a + 3 * m) - BfSeeMean(Pc, W, n, b - 3 * m, b - m))
 			if (kind.HasKey(a) and kind.HasKey(b) and kind[a] = kind[b])
 				sco += prm.pairBonus
 			cm := (a + b) / 2
