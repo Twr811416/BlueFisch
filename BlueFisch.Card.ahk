@@ -7,7 +7,7 @@
 ;   Functions only (included at the end of BlueFisch.Main.ahk).
 
 ; open a card under a control ("profiles" or "themes"); a second click on the same one closes it
-BfCardOpen(kind, anchor) {
+BfCardOpen(kind, anchor, extra := 0) {
 	global BfCard
 	if (IsObject(BfCard) and BfCard.open)
 		{
@@ -21,7 +21,9 @@ BfCardOpen(kind, anchor) {
 	WinGetPos, ax, ay, aw, ah, ahk_id %anchor%
 	if (ax = "")
 		return
-	BfCard.kind := kind, BfCard.anchor := anchor, BfCard.ax := ax, BfCard.ay := ay
+	; the card hangs from the whole button: name box and its arrow box
+	BfCard.kind := kind, BfCard.anchor := anchor, BfCard.ax := ax, BfCard.ay := ay, BfCard.ah := ah
+	BfCard.aw := aw + (extra > 0 ? extra : 0)
 	BfCard.hover := 0, BfCard.open := true
 	; the click that opened it is not a click on it: read (and clear) the button now
 	BfCard.down := BfCardKey(1, tapped)
@@ -36,6 +38,7 @@ BfCardClose() {
 	if (!IsObject(BfCard) or !BfCard.open)
 		return
 	BfCard.open := false
+	ToolTip, , , , 18
 	fn := Func("BfCardTick")
 	SetTimer, % fn, Off
 	DllCall("ShowWindow", "Ptr", BfCard.hwnd, "Int", 0)
@@ -98,94 +101,86 @@ BfCardProfiles() {
 }
 
 BfCardRender() {
-	global BfCard, ActiveProfile, BfThemeName, ColorCard, ColorBorder, ColorText, ColorMuted, ColorInput, ColorAccent
-	g := BfCard.g, s := BfCard.s, W := BfCard.W, pad := 14 * s
+	global BfCard, ActiveProfile, BfThemeName, ColorCard, ColorBorder, ColorText, ColorMuted, ColorInput, ColorAccent, ColorPanel
+	g := BfCard.g, s := BfCard.s
 	hits := []
 	prof := (BfCard.kind = "profiles")
 	rows := prof ? BfCardProfiles() : StrSplit(BfThemeNames(), "|")
 	cur := prof ? ActiveProfile : BfThemeName
-	; the settings window's own colours, so the card reads as part of it
+	; the settings window's own colours: the card reads as one of its drop-downs
 	;   (the colours it was opened with: a theme picked now reaches the window on a restart)
-	cBg := BfCardArgb(ColorCard), cEdge := BfCardArgb(ColorBorder), cText := BfCardArgb(ColorText)
-	cMuted := BfCardArgb(ColorMuted), cIn := BfCardArgb(ColorInput), acc := BfCardArgb(ColorAccent)
-	; height: header, (profiles: 2 rows of actions + divider), the list (at most 12 rows shown)
-	nShow := rows.Length() > 12 ? 12 : rows.Length()
-	H := 44 * s + (prof ? 84 * s : 0) + nShow * 32 * s + 12 * s
-	H := H > BfCard.MaxH ? BfCard.MaxH : Round(H)
+	cBg := BfCardArgb(ColorPanel), cEdge := BfCardArgb(ColorBorder), cText := BfCardArgb(ColorText)
+	cMuted := BfCardArgb(ColorMuted), acc := BfCardArgb(ColorAccent)
+	cHover := (acc & 0xFFFFFF) | 0x2A000000
+	; a Windows drop-down: at least as wide as its button, plain rows, thin border, small corners
+	W := Round((prof ? 232 : 186) * s)
+	W := BfCard.aw > W ? BfCard.aw : W
+	W := W > BfCard.W ? BfCard.W : W
+	pad := 6 * s, rh := 24 * s
+	nShow := rows.Length() > 14 ? 14 : rows.Length()
+	top := prof ? 40 * s : 4 * s
+	H := Round(top + nShow * rh + 5 * s)
+	H := H > BfCard.MaxH ? BfCard.MaxH : H
 	DllCall("gdiplus\GdipSetCompositingMode", "Ptr", g, "Int", 1)
 	DllCall("gdiplus\GdipGraphicsClear", "Ptr", g, "UInt", 0)
 	DllCall("gdiplus\GdipSetCompositingMode", "Ptr", g, "Int", 0)
-	; card: the window's card colour and border, a light shadow, the bar's corner rounding
-	PnlFillRR(g, 2 * s, 3 * s, W - 4 * s, H - 4 * s, 9 * s, 0x38000000)
-	PnlFillRR(g, 0, 0, W - 2 * s, H - 4 * s, 8 * s, cBg)
-	PnlLineRR(g, 0.5 * s, 0.5 * s, W - 3 * s, H - 5 * s, 8 * s, cEdge, 1 * s)
-	; header and close
-	PnlText(g, prof ? "PROFILES" : "THEME", pad, 8 * s, 200 * s, 28 * s, 9.5 * s, cMuted, 1)
-	hx := W - pad - 26 * s
-	hov := (BfCard.hover = "close")
-	if (hov)
-		PnlFillRR(g, hx, 9 * s, 26 * s, 26 * s, 8 * s, 0x22FFFFFF)
-	PnlText(g, "×", hx, 8 * s, 26 * s, 28 * s, 16 * s, hov ? cText : cMuted, 1, 1)
-	hits.Push({x: hx, y: 9 * s, w: 26 * s, h: 26 * s, act: "close", id: "close"})
-	y := 42 * s
+	PnlFillRR(g, 1 * s, 2 * s, W - 2 * s, H - 2 * s, 5 * s, 0x30000000)
+	PnlFillRR(g, 0, 0, W - 2 * s, H - 3 * s, 4 * s, cBg)
+	PnlLineRR(g, 0.5 * s, 0.5 * s, W - 3 * s, H - 4 * s, 4 * s, cEdge, 1 * s)
 	if (prof)
 		{
-		acts := [["+  New", "new"], ["Duplicate", "dup"], ["Delete", "del"]
-			, ["Copy code", "copy"], ["Paste code", "paste"], ["Undo save", "undo"]]
-		bw := (W - 2 * pad - 2 * 6 * s) / 3, bh := 30 * s
-		for i, a in acts
+		; tool row: small icon buttons (a Windows tooltip names each), close at the right
+		tools := [["new", "New profile"], ["dup", "Duplicate this profile"], ["del", "Delete this profile"]
+			, ["copy", "Copy this profile's minigame code"], ["paste", "Paste a minigame code (asks first)"]
+			, ["undo", "Undo the last save"]]
+		bx := pad
+		for i, t in tools
 			{
-			c := Mod(i - 1, 3), r := (i - 1) // 3
-			bx := pad + c * (bw + 6 * s), by := y + r * (bh + 6 * s)
-			id := "a" . i
-			hov := (BfCard.hover = id)
-			danger := (a[2] = "del")
-			fill := hov ? (danger ? 0x40EF4444 : (acc & 0xFFFFFF) | 0x30000000) : cIn
-			PnlFillRR(g, bx, by, bw, bh, 7 * s, fill)
-			PnlLineRR(g, bx, by, bw, bh, 7 * s, cEdge, 1 * s)
-			tc := hov ? (danger ? 0xFFFCA5A5 : cText) : cText
-			PnlText(g, a[1], bx, by, bw, bh, 10.5 * s, tc, 1, 1)
-			hits.Push({x: bx, y: by, w: bw, h: bh, act: a[2], id: id})
+			id := t[1]
+			if (BfCard.hover = id)
+				PnlFillRR(g, bx, 6 * s, 26 * s, 26 * s, 3 * s, cHover)
+			BfCardIcon(g, t[1], bx + 13 * s, 19 * s, s, (t[1] = "del" and BfCard.hover = id) ? 0xFFEF4444 : cText)
+			hits.Push({x: bx, y: 6 * s, w: 26 * s, h: 26 * s, act: t[1], id: id, tip: t[2]})
+			bx += 28 * s
+			if (i = 3)
+				{
+				PnlFillRR(g, bx + 1 * s, 11 * s, 1 * s, 16 * s, 0, cEdge)
+				bx += 4 * s
+				}
 			}
-		y += 2 * bh + 6 * s + 10 * s
-		PnlFillRR(g, pad, y, W - 2 * pad, 1 * s, 0, cEdge)
-		y += 8 * s
+		cx := W - pad - 26 * s
+		if (BfCard.hover = "close")
+			PnlFillRR(g, cx, 6 * s, 26 * s, 26 * s, 3 * s, 0x40EF4444)
+		BfCardIcon(g, "close", cx + 13 * s, 19 * s, s, cMuted)
+		hits.Push({x: cx, y: 6 * s, w: 26 * s, h: 26 * s, act: "close", id: "close", tip: "Close"})
+		PnlFillRR(g, 1 * s, 37 * s, W - 4 * s, 1 * s, 0, cEdge)
 		}
-	else
-		y += 2 * s
-	; the list
+	y := top
 	for i, nm in rows
 		{
 		if (i > nShow)
 			break
 		id := "r" . i
-		hov := (BfCard.hover = id)
 		isCur := (nm = cur)
-		rh := 30 * s
-		if (isCur)
-			PnlFillRR(g, pad - 4 * s, y, W - 2 * pad + 8 * s, rh, 6 * s, (acc & 0xFFFFFF) | 0x26000000)
-		else if (hov)
-			PnlFillRR(g, pad - 4 * s, y, W - 2 * pad + 8 * s, rh, 6 * s, 0x14FFFFFF)
-		tx := pad + 8 * s
+		if (BfCard.hover = id)
+			PnlFillRR(g, 3 * s, y, W - 8 * s, rh, 3 * s, cHover)
+		tx := pad + 6 * s
 		if (!prof)
 			{
 			t := BfThemeLoad(nm, true)
-			bg := BfCardArgb(t.gui.BG), ac := t.accent
-			PnlFillRR(g, tx, y + 7 * s, 16 * s, 16 * s, 5 * s, bg)
-			PnlLineRR(g, tx, y + 7 * s, 16 * s, 16 * s, 5 * s, 0x33FFFFFF, 1 * s)
-			PnlCircle(g, tx + 8 * s, y + 15 * s, 4 * s, ac)
-			tx += 26 * s
+			PnlFillRR(g, tx, y + 6 * s, 12 * s, 12 * s, 2 * s, BfCardArgb(t.gui.BG))
+			PnlFillRR(g, tx + 3 * s, y + 9 * s, 6 * s, 6 * s, 1 * s, t.accent)
+			PnlLineRR(g, tx, y + 6 * s, 12 * s, 12 * s, 2 * s, cEdge, 1 * s)
+			tx += 20 * s
 			}
-		PnlText(g, nm, tx, y, W - tx - pad - 24 * s, rh, 12 * s, isCur ? acc : cText, isCur ? 1 : 0)
-		if (isCur)
-			PnlCircle(g, W - pad - 10 * s, y + rh / 2, 3.5 * s, acc)
-		hits.Push({x: pad - 4 * s, y: y, w: W - 2 * pad + 8 * s, h: rh, act: prof ? "profile" : "theme", arg: nm, id: id})
-		y += rh + 2 * s
+		PnlText(g, nm, tx, y, W - tx - pad, rh, 12 * s, isCur ? acc : cText, isCur ? 1 : 0)
+		hits.Push({x: 3 * s, y: y, w: W - 8 * s, h: rh, act: prof ? "profile" : "theme", arg: nm, id: id})
+		y += rh
 		}
-	BfCard.hits := hits, BfCard.H := H
+	BfCard.hits := hits, BfCard.H := H, BfCard.cw := W
 	DllCall("gdiplus\GdipFlush", "Ptr", g, "Int", 0)
-	; under the control it opened from, kept on screen
-	x := BfCard.ax, y0 := BfCard.ay + 31 * s
+	; right under its button, kept on screen
+	x := BfCard.ax, y0 := BfCard.ay + BfCard.ah + 2 * s
 	SysGet, mon, MonitorWorkArea
 	if (x + W > monRight)
 		x := monRight - W
@@ -202,25 +197,74 @@ BfCardRender() {
 		, "Ptr", &src, "UInt", 0, "Ptr", &bf, "UInt", 2)
 }
 
+; the tool row's icons, drawn as plain line art centred on (cx, cy)
+BfCardIcon(g, kind, cx, cy, s, argb) {
+	DllCall("gdiplus\GdipCreatePen1", "UInt", argb, "Float", 1.4 * s, "Int", 2, "Ptr*", pen)
+	L := Func("BfCardSeg").Bind(g, pen)
+	u := s
+	if (kind = "new")
+		L.Call(cx - 5 * u, cy, cx + 5 * u, cy), L.Call(cx, cy - 5 * u, cx, cy + 5 * u)
+	else if (kind = "dup")
+		{
+		DllCall("gdiplus\GdipDrawRectangle", "Ptr", g, "Ptr", pen, "Float", cx - 6 * u, "Float", cy - 6 * u, "Float", 8 * u, "Float", 8 * u)
+		DllCall("gdiplus\GdipDrawRectangle", "Ptr", g, "Ptr", pen, "Float", cx - 2 * u, "Float", cy - 2 * u, "Float", 8 * u, "Float", 8 * u)
+		}
+	else if (kind = "del")
+		{
+		L.Call(cx - 6 * u, cy - 4 * u, cx + 6 * u, cy - 4 * u), L.Call(cx - 2 * u, cy - 6 * u, cx + 2 * u, cy - 6 * u)
+		DllCall("gdiplus\GdipDrawRectangle", "Ptr", g, "Ptr", pen, "Float", cx - 4 * u, "Float", cy - 4 * u, "Float", 8 * u, "Float", 10 * u)
+		}
+	else if (kind = "copy")
+		{
+		DllCall("gdiplus\GdipDrawRectangle", "Ptr", g, "Ptr", pen, "Float", cx - 5 * u, "Float", cy - 5 * u, "Float", 10 * u, "Float", 11 * u)
+		DllCall("gdiplus\GdipDrawRectangle", "Ptr", g, "Ptr", pen, "Float", cx - 2.5 * u, "Float", cy - 7 * u, "Float", 5 * u, "Float", 3 * u)
+		L.Call(cx - 2.5 * u, cy, cx + 2.5 * u, cy), L.Call(cx - 2.5 * u, cy + 3 * u, cx + 2.5 * u, cy + 3 * u)
+		}
+	else if (kind = "paste")
+		{
+		L.Call(cx, cy - 6 * u, cx, cy + 2 * u), L.Call(cx - 3.5 * u, cy - 1.5 * u, cx, cy + 2 * u), L.Call(cx + 3.5 * u, cy - 1.5 * u, cx, cy + 2 * u)
+		L.Call(cx - 6 * u, cy + 6 * u, cx + 6 * u, cy + 6 * u), L.Call(cx - 6 * u, cy + 3 * u, cx - 6 * u, cy + 6 * u), L.Call(cx + 6 * u, cy + 3 * u, cx + 6 * u, cy + 6 * u)
+		}
+	else if (kind = "undo")
+		{
+		DllCall("gdiplus\GdipDrawArc", "Ptr", g, "Ptr", pen, "Float", cx - 5 * u, "Float", cy - 4 * u, "Float", 11 * u, "Float", 10 * u, "Float", 200, "Float", 250)
+		L.Call(cx - 5 * u, cy - 4 * u, cx - 5.5 * u, cy + 1 * u), L.Call(cx - 5 * u, cy - 4 * u, cx - 0.5 * u, cy - 3 * u)
+		}
+	else if (kind = "close")
+		L.Call(cx - 4 * u, cy - 4 * u, cx + 4 * u, cy + 4 * u), L.Call(cx + 4 * u, cy - 4 * u, cx - 4 * u, cy + 4 * u)
+	DllCall("gdiplus\GdipDeletePen", "Ptr", pen)
+}
+
+BfCardSeg(g, pen, x1, y1, x2, y2) {
+	DllCall("gdiplus\GdipDrawLine", "Ptr", g, "Ptr", pen, "Float", x1, "Float", y1, "Float", x2, "Float", y2)
+}
+
 ; a key or mouse button: down now (returned), and pressed at all since the last look (tapped).
 ;   GetAsyncKeyState, so quick taps between two checks are not lost
 BfCardKey(vk, ByRef tapped) {
 	st := DllCall("GetAsyncKeyState", "Int", vk, "Short")
 	tapped := (st & 1) ? true : false
-	return (st & 0x8000) ? true : false
+	; plus AutoHotkey's own key state (some systems, Wine among them, don't set the async bits)
+	return ((st & 0x8000) or GetKeyState(vk = 1 ? "LButton" : "Esc")) ? true : false
 }
 
 ; the hit under a screen point ("" if none), and whether the point is on the card at all
 BfCardHitAt(mx, my, ByRef onCard) {
 	global BfCard
 	x := mx - BfCard.x, y := my - BfCard.y
-	onCard := (x >= 0 and y >= 0 and x < BfCard.W and y < BfCard.H)
+	onCard := (x >= 0 and y >= 0 and x < BfCard.cw and y < BfCard.H)
 	if (!onCard)
 		return ""
 	for i, h in BfCard.hits
 		if (x >= h.x and x <= h.x + h.w and y >= h.y and y <= h.y + h.h)
 			return h
 	return ""
+}
+
+; on the button it hangs from (name box and arrow box): its own click toggles it
+BfCardOnButton(mx, my) {
+	global BfCard
+	return (mx >= BfCard.ax and mx < BfCard.ax + BfCard.aw and my >= BfCard.ay and my < BfCard.ay + BfCard.ah)
 }
 
 ; every 30 ms while open: hover, clicks (acted on release), click outside / Esc / window gone
@@ -249,6 +293,11 @@ BfCardTick() {
 		{
 		BfCard.hover := id
 		BfCardRender()
+		; the tool buttons are named by a normal Windows tooltip
+		if (IsObject(h) and h.tip != "")
+			ToolTip, % h.tip, % BfCard.x + h.x, % BfCard.y + h.y + h.h + 4, 18
+		else
+			ToolTip, , , , 18
 		}
 	down := BfCardKey(1, tapped)
 	; a click quicker than one check (down and up in between): a press and a release here
@@ -257,8 +306,7 @@ BfCardTick() {
 		BfCard.down := true, BfCard.pressOn := id
 		if (!onCard)
 			{
-			WinGetPos, bx, by, bw, bh, % "ahk_id " . BfCard.anchor
-			if (!(mx >= bx and mx < bx + bw and my >= by and my < by + bh))
+			if (!BfCardOnButton(mx, my))
 				{
 				BfCardClose()
 				return
@@ -272,8 +320,7 @@ BfCardTick() {
 		; pressed outside the card (its own button is left to toggle it)
 		if (!onCard)
 			{
-			WinGetPos, bx, by, bw, bh, % "ahk_id " . BfCard.anchor
-			if (!(mx >= bx and mx < bx + bw and my >= by and my < by + bh))
+			if (!BfCardOnButton(mx, my))
 				BfCardClose()
 			}
 		return

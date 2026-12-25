@@ -26121,12 +26121,14 @@ gosub, RefreshProfileList
 IconTips := {}
 
 Gui, Font, s9 Bold c%ColorText%, Segoe UI
-Gui, Add, Text, x16 y79 w206 h28 +0x100 +0x200 gBfBarProfileClick HwndhBarProf, % "   📁   " . ActiveProfile
+; name box | arrow box: two boxes with a 2 px gap, the panel showing through as the separator
+Gui, Add, Text, x16 y79 w180 h28 +0x100 +0x200 gBfBarProfileClick HwndhBarProf, % "   📁   " . ActiveProfile
 SpecialBrushes[hBarProf] := {brush: hBrushCard, text: ColorTextBGR}
-RoundCtrl(hBarProf, 206, 28, 9)
+RoundCtrl(hBarProf, 180, 28, 6)
 Gui, Font, s9 Norm c%ColorMuted%, Segoe UI
-Gui, Add, Text, x196 y79 w24 h28 Center +0x100 +0x200 gBfBarProfileClick HwndhBarProfArrow, ▾
+Gui, Add, Text, x198 y79 w26 h28 Center +0x100 +0x200 gBfBarProfileClick HwndhBarProfArrow, ▾
 SpecialBrushes[hBarProfArrow] := {brush: hBrushCard, text: ColorMutedBGR}
+RoundCtrl(hBarProfArrow, 26, 28, 6)
 
 Gui, Add, Text, x236 y83 w1 h20 HwndhBarDiv
 SpecialBrushes[hBarDiv] := {brush: hBrushBorder, text: ColorTextBGR}
@@ -26134,12 +26136,13 @@ SpecialBrushes[hBarDiv] := {brush: hBrushBorder, text: ColorTextBGR}
 Gui, Add, Text, x252 y79 w48 h28 +0x200 HwndhBarThemeLbl, Theme
 SpecialBrushes[hBarThemeLbl] := {brush: hBrushPanel, text: ColorMutedBGR}
 Gui, Font, s9 Bold c%ColorText%, Segoe UI
-Gui, Add, Text, x300 y79 w140 h28 +0x100 +0x200 gBfBarThemeClick HwndhBarTheme, % "   " . BfThemeName
+Gui, Add, Text, x300 y79 w114 h28 +0x100 +0x200 gBfBarThemeClick HwndhBarTheme, % "   " . BfThemeName
 SpecialBrushes[hBarTheme] := {brush: hBrushCard, text: ColorTextBGR}
-RoundCtrl(hBarTheme, 140, 28, 9)
+RoundCtrl(hBarTheme, 114, 28, 6)
 Gui, Font, s9 Norm c%ColorMuted%, Segoe UI
-Gui, Add, Text, x414 y79 w24 h28 Center +0x100 +0x200 gBfBarThemeClick HwndhBarThemeArrow, ▾
+Gui, Add, Text, x416 y79 w26 h28 Center +0x100 +0x200 gBfBarThemeClick HwndhBarThemeArrow, ▾
 SpecialBrushes[hBarThemeArrow] := {brush: hBrushCard, text: ColorMutedBGR}
+RoundCtrl(hBarThemeArrow, 26, 28, 6)
 
 Gui, Font, s9 Norm c101010, Segoe UI
 Gui, Add, Edit, x346 y80 w156 h24 -Multi vMgCodeBox gMgCodeBoxChanged Hidden HwndhMgCodeBox
@@ -26148,7 +26151,7 @@ MgCodeBoxPrevLen := 0
 Gui, Font, s9 Bold, Segoe UI
 Gui, Add, Text, x528 y79 w132 h28 Center +0x100 +0x200 vSaveStatusText gSaveSettings HwndhTipSave, 💾 Save to profile
 SpecialBrushes[hTipSave] := {brush: hBrushAccent, text: 0x101010}
-RoundCtrl(hTipSave, 132, 28, 9)
+RoundCtrl(hTipSave, 132, 28, 6)
 IconTips[hTipSave] := "Save settings to the current profile"
 
 Gui, Font, s9 Norm c%ColorText%, Segoe UI
@@ -31304,11 +31307,11 @@ IniWrite, %GuiKeepOpen%, %SettingsFile%, GUI, KeepOpen
 return
 
 BfBarProfileClick:
-BfCardOpen("profiles", hBarProf)
+BfCardOpen("profiles", hBarProf, 28)
 return
 
 BfBarThemeClick:
-BfCardOpen("themes", hBarTheme)
+BfCardOpen("themes", hBarTheme, 28)
 return
 
 ; what was picked on a top-bar card (BlueFisch.Card.ahk), run once the card has closed
