@@ -1,4 +1,4 @@
-version=2.9.2
+version=2.9.3
 file=BlueFisch.ahk|71d8fa5ac105a799542119daab4ab161374b7d44e07beb6db77df4f768054463
 file=BlueFisch.Main.ahk|b68e7cf791bd65b13feea883c30fe90098d6650d332adec38946de87d6a65324
 file=BlueFisch.See.ahk|97f0fa1087fcdea2b54788cd7eae90e6a9d5d220f25de40f636b5a2c8794d097
