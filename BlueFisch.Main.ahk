@@ -333,6 +333,7 @@ MiniTab := "Setup"
 MiniTop := 162
 MiniTabSetupH := 0
 MiniTabColorsH := 0
+MiniTabSpearH := 0
 FreezeActive := false
 FreezeTarget := ""
 FreezeMode := "add"
@@ -7612,7 +7613,7 @@ BfToast(text, kind := "info", ms := 3500) {
 
 ; Themes: the panel switches at once, the settings window on the next start.
 BfThemeNames() {
-	return "Blue|Midnight|Ocean|Ember"
+	return "Blue|Graphite|Midnight|Ocean|Ember"
 }
 
 BfThemeLoad(name) {
@@ -7627,6 +7628,13 @@ BfThemeLoad(name) {
 			, divider: 0x333BA8FF, toastBg: 0xF20B1526
 			, gui: {BG: "0A1222", Panel: "0E1A2F", Card: "112039", Input: "081020", Accent: "3BA8FF"
 				, Text: "D3E4FF", Muted: "7E9AC4", Border: "1D3152", SbTrack: "0D1830", SbThumb: "3A5A8A"}}
+		; Graphite: neutral greys with the blue accent - quieter, lighter feel
+		th.Graphite := {cardTop: 0xF2262626, cardBot: 0xF2161616, edge: 0x553BA8FF, accent: 0xFF3BA8FF
+			, pillTop: 0xFF4DB5FF, pillBot: 0xFF2386E8, text: 0xFFF2F2F2, sub: 0xFFBDBDBD, muted: 0xFF8F8F8F
+			, chipTxt: 0xFFCFCFCF, dark: 0xFF0E0E0E, track: 0x1FFFFFFF, barNow: 0xFF4DB5FF, barDim: 0xB32386E8
+			, divider: 0x33FFFFFF, toastBg: 0xF21A1A1A
+			, gui: {BG: "1E1E1E", Panel: "191919", Card: "262626", Input: "141414", Accent: "3BA8FF"
+				, Text: "E6E6E6", Muted: "8F8F8F", Border: "333333", SbTrack: "1A1A1A", SbThumb: "4A4A4A"}}
 		th.Midnight := {cardTop: 0xF2201838, cardBot: 0xF20E0A1C, edge: 0x669B7BFF, accent: 0xFF9B7BFF
 			, pillTop: 0xFFB49BFF, pillBot: 0xFF7C5BEA, text: 0xFFF1ECFF, sub: 0xFFBDB2E0, muted: 0xFF9388C0
 			, chipTxt: 0xFFCBC0EE, dark: 0xFF120C24, track: 0x1FE4DCFF, barNow: 0xFFB49BFF, barDim: 0xB37C5BEA
@@ -26056,11 +26064,7 @@ else
 	SpecialBrushes[hSubtitle] := {brush: hBrushBG, text: ColorMutedBGR}
 	}
 
-; asking for a rod to be fixed, where everyone sees it (About > Request a rod fix)
-Gui, Font, s9 Bold cFFFFFF, Segoe UI
-Gui, Add, Text, x340 y22 w142 h28 Center +0x100 +0x200 gReqBtnClick HwndhReqBtnTop, 🛠  Request a rod fix
-SpecialBrushes[hReqBtnTop] := {brush: hBrushAccent, text: 0xFFFFFF}
-RoundCtrl(hReqBtnTop, 142, 28, 14)
+; (Request a rod fix lives in the sidebar only)
 
 Gui, Font, s9 Bold c%ColorMuted%, Segoe UI
 Gui, Add, Text, x490 y22 w130 h28 Center +0x100 +0x200 vRunStatusText HwndhRunStatus, ●  Idle
@@ -26154,8 +26158,8 @@ Gui, Add, Text, x0 y%SideY% w%SIDEW% h%SideH% HwndhSidebarBG
 SpecialBrushes[hSidebarBG] := {brush: hBrushPanel, text: ColorTextBGR}
 
 NavDefs := [ ["ReadThis","⚠  READ THIS"], ["General","🎣  General"], ["Cast","🎯  Cast"], ["Shake","🐚  Shake"]
-	, ["Minigame","🎮  Minigame"], ["Spear","🔱  Spear / Harpoon"], ["Utilities","🧰  Utilities"]
-	, ["Logs","📒  Logs"], ["Faq","❓  FAQ"], ["About","ℹ️  About"] ]
+	, ["Minigame","🎮  Minigame"], ["Utilities","🧰  Utilities"], ["Faq","❓  FAQ"], ["About","ℹ️  About"] ]
+; Spear / Harpoon is the Minigame page's third tab, Logs a row on Utilities
 
 Gui, Font, s10 Bold c%ColorText%, Segoe UI
 NavY := SideY + 12
@@ -26197,6 +26201,9 @@ RoundCtrl(hMT, 150, 30, 8)
 Gui, Add, Text, x336 y122 w170 h30 Center +0x100 +0x200 vMiniTabColors gMiniTabClick HwndhMT, Color Manager
 MiniTabColorsH := hMT
 RoundCtrl(hMT, 170, 30, 8)
+Gui, Add, Text, x514 y122 w150 h30 Center +0x100 +0x200 vMiniTabSpear gMiniTabClick HwndhMT, Spear / Harpoon
+MiniTabSpearH := hMT
+RoundCtrl(hMT, 150, 30, 8)
 Gui, Font, s9 Norm c%ColorMuted%, Segoe UI
 
 AllManaged := []
@@ -26267,6 +26274,13 @@ else if (NeedSection = "Minigame")
 else if (NeedSection = "Spear")
 	{
 	gosub, BuildSpearSection
+	; it sits under the Minigame page's tabs: move it down by the tab row
+	for SpI, SpH in SpearCtrls
+		{
+		GuiControlGet, SpP, 1:Pos, %SpH%
+		SpPY += 38
+		GuiControl, 1:Move, %SpH%, y%SpPY%
+		}
 	NewLists := [SpearCtrls]
 	}
 else if (NeedSection = "Utilities")
@@ -27645,6 +27659,23 @@ for i, d in UtilRowDefs
 	UtilRowY += 64
 	}
 
+; Logs: lifetime stats, every catch, tuning history
+hC := AddPanel(CARDX, UtilRowY, CARDW, 54)
+UtilCtrls.Push(hC)
+Gui, Font, s10 Bold c%ColorText%, Segoe UI
+UtilLblY := UtilRowY + 17
+Gui, Add, Text, x%CX% y%UtilLblY% w400 h20 HwndhC, Logs  (stats, catches, tuning)
+UtilCtrls.Push(hC)
+SpecialBrushes[hC] := {brush: hBrushCard, text: ColorTextBGR}
+UtilBtnY := UtilRowY + 13
+Gui, Font, s9 Bold c%ColorAccent%, Segoe UI
+Gui, Add, Text, x642 y%UtilBtnY% w86 h28 Center +0x100 +0x200 gUtilOpenLogs HwndhC, Open
+UtilCtrls.Push(hC)
+SpecialBrushes[hC] := {brush: hBrushCard, text: ColorAccentBGR}
+RoundCtrl(hC, 86, 28, 7)
+Gui, Font, s9 Norm c%ColorMuted%, Segoe UI
+UtilRowY += 64
+
 ; Auto Appraise: its own START button, apart from fishing
 hC := AddPanel(CARDX, UtilRowY, CARDW, 112)
 UtilCtrls.Push(hC)
@@ -27747,6 +27778,11 @@ return
 
 UtilOpenWebhook:
 TargetSection := "Webhook"
+gosub, ShowSection
+return
+
+UtilOpenLogs:
+TargetSection := "Logs"
 gosub, ShowSection
 return
 
@@ -29585,6 +29621,12 @@ return
 ;====================================================================================================;
 
 MiniTabClick:
+if (A_GuiControl = "MiniTabSpear")
+	{
+	TargetSection := "Spear"
+	gosub, ShowSection
+	return
+	}
 MiniTab := (A_GuiControl = "MiniTabColors") ? "Colors" : "Setup"
 TargetSection := "Minigame"
 gosub, ShowSection
@@ -29611,7 +29653,8 @@ OnCast := (TargetSection = "Cast")
 OnSetup := (OnMini and MiniTab != "Colors")
 OnColors := (OnMini and MiniTab = "Colors")
 OnLogs := (TargetSection = "Logs")
-SecTopEdge := (OnMini or OnLogs) ? 158 : 120
+OnSpear := (TargetSection = "Spear")
+SecTopEdge := (OnMini or OnLogs or OnSpear) ? 158 : 120
 
 ShowList(GeneralCtrls, TargetSection = "General")
 ShowList(CastCtrls, OnCast)
@@ -29646,8 +29689,9 @@ if (OnCast)
 ShowList(ReadThisCtrls, TargetSection = "ReadThis")
 
 ; ---- Minigame: two faces, Setup and the Color Manager ----
-GuiControl, % (OnMini ? "1:Show" : "1:Hide"), MiniTabSetup
-GuiControl, % (OnMini ? "1:Show" : "1:Hide"), MiniTabColors
+GuiControl, % ((OnMini or OnSpear) ? "1:Show" : "1:Hide"), MiniTabSetup
+GuiControl, % ((OnMini or OnSpear) ? "1:Show" : "1:Hide"), MiniTabColors
+GuiControl, % ((OnMini or OnSpear) ? "1:Show" : "1:Hide"), MiniTabSpear
 if (OnSetup)
 	LayoutMinigame()
 for nm, b in MgBlocks
@@ -29661,16 +29705,8 @@ if (OnColors)
 	gosub, CMRefresh
 if (MiniTabSetupH)
 	{
-	if (OnColors)
-		{
-		SpecialBrushes[MiniTabSetupH] := {brush: hBrushBorder, text: ColorTextBGR}
-		SpecialBrushes[MiniTabColorsH] := {brush: hBrushAccent, text: 0x101010}
-		}
-	else
-		{
-		SpecialBrushes[MiniTabSetupH] := {brush: hBrushAccent, text: 0x101010}
-		SpecialBrushes[MiniTabColorsH] := {brush: hBrushBorder, text: ColorTextBGR}
-		}
+	for MtI, MtD in [[MiniTabSetupH, OnSetup], [MiniTabColorsH, OnColors], [MiniTabSpearH, OnSpear]]
+		SpecialBrushes[MtD[1]] := MtD[2] ? {brush: hBrushAccent, text: 0x101010} : {brush: hBrushBorder, text: ColorTextBGR}
 	}
 
 ; ---- Totem ----
@@ -29726,8 +29762,10 @@ GuiControl, 1:, UtilWebhookOn, % (WebhookOn ? 1 : 0)
 
 ; ---- sidebar highlight (the two add-on pages keep Utilities lit) ----
 NavActive := TargetSection
-if (NavActive = "Totem" or NavActive = "Webhook" or NavActive = "Aquarium" or NavActive = "Keeper")
+if (NavActive = "Totem" or NavActive = "Webhook" or NavActive = "Aquarium" or NavActive = "Keeper" or NavActive = "Logs")
 	NavActive := "Utilities"
+if (NavActive = "Spear")
+	NavActive := "Minigame"
 for i, d in NavDefs
 	{
 	nk := d[1]
