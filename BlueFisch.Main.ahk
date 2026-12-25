@@ -537,7 +537,7 @@ if (BfCrashPrev != "")
 OnExit("BfOnExit")
 OnError("BfOnError")
 SetTimer, BfLogFlush, 30000
-SetTimer, BfUpdCheck, 1200000
+SetTimer, BfUpdCheck, 180000
 SetTimer, BfUpdFirst, -60000
 BfLog("BlueFisch started" . (A_Args.Length() ? " (" . A_Args[1] . ")" : ""))
 if (A_Args[1] = "/resume")
@@ -7730,7 +7730,8 @@ BfVersionLoad() {
 	BfVerText := (BfVer != "" ? "v" . BfVer : "dev") . (BfCommit != "" ? "  ·  " . SubStr(BfCommit, 1, 7) : "")
 }
 
-; every 20 minutes, never during a rod fight; the request runs in the background
+; every 3 minutes, never during a rod fight; the request runs in the background (GitHub allows
+;   60 of these an hour per connection: two BlueFisch windows on one PC still stay well under)
 BfUpdCheck:
 if (MgInPlay or BfCommit = "" or BfUpdateReady)
 	return
