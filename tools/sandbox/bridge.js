@@ -11,7 +11,7 @@ const [dir,rod,secs,setJ]=process.argv.slice(2);
  await p.goto('file://'+path.join(__dirname,'rod-lab.html'));await p.waitForTimeout(500);
  await p.evaluate(([r,s])=>{window.game.rod(r);if(s)window.game.set(JSON.parse(s));window.game.macro(true);window.game.reset()},[rod||'normal',setJ||'']);
  const log=fs.createWriteStream(path.join(dir,'log.txt'));const end=Date.now()+(+secs||120)*1000;
- let n=0,t0=Date.now(),lastC=0,lastL=0,lastLog=0,lastF=0;const frames=[];
+ let n=0,t0=Date.now(),lastC=0,lastL=0,lastLog=0,lastF=0,lastLive=0;const frames=[];
  while(Date.now()<end){
   let held='0';try{held=fs.readFileSync(path.join(dir,'in.txt'),'utf8').trim()}catch(e){}
   const st=await p.evaluate(h=>{window.game.hold(h==='1');return Object.assign(window.game.state(),{phase:window.game.phase(),img:document.getElementById('cv').toDataURL('image/jpeg',0.9)})},held);
@@ -21,6 +21,8 @@ const [dir,rod,secs,setJ]=process.argv.slice(2);
   if(now-lastF>=100){lastF=now;frames.push([+((now-t0)/1000).toFixed(2),Math.round(st.barL),Math.round(st.barR),Math.round(st.fish),Math.round(st.prog),st.held?1:0,st.phase==='reel'?1:0])}
   if(st.catches>lastC){log.write(`${now-t0}\tcaught\n`);lastC=st.catches}
   if(st.losses>lastL){log.write(`${now-t0}\tgot away\n`);lastL=st.losses}
+  // the run so far, once a second, for the lab's live view (live.json)
+  if(now-lastLive>=1000){lastLive=now;fs.writeFileSync(path.join(dir,'live.tmp'),JSON.stringify({frames}));fs.renameSync(path.join(dir,'live.tmp'),path.join(dir,'live.json'))}
   if(n%100===0)log.write(`${now-t0}\tframes/s ${(n/((now-t0)/1000)).toFixed(1)}\n`);
   if(now-lastLog>=250){lastLog=now;log.write(`${now-t0}\t${st.phase}\tbar ${Math.round(st.barL)}-${Math.round(st.barR)}\tfish ${Math.round(st.fish)}\tprog ${Math.round(st.prog)}\theld ${st.held?1:0}\n`)}
  }

@@ -139,10 +139,47 @@ function sheet(name) {
   return sh;
 }
 
+// New rows start in the column the tab's header row starts in: if a column is ever inserted in
+//   front (it happened on Fights), new rows still line up under their headers.
+function headerCol(sh) {
+  const first = sh.getRange(1, 1, 1, Math.min(sh.getLastColumn() || 1, 30)).getValues()[0];
+  const i = first.findIndex(v => v !== '' && v !== null);
+  return i < 0 ? 1 : i + 1;
+}
+
 function add(name, rows) {
   if (!rows.length) return;
   const sh = sheet(name);
-  sh.getRange(sh.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
+  sh.getRange(sh.getLastRow() + 1, headerCol(sh), rows.length, rows[0].length).setValues(rows);
+}
+
+/**
+ * Run this once from the editor (select repairShiftedRows, press Run) to line every tab up again
+ *   after a column was inserted in front of the data: on each tab whose header row no longer starts
+ *   in column A, the header and every row move back so they all start in column A. Rows that already
+ *   start in column A are left as they are. Nothing is deleted except empty cells. It says what it
+ *   changed when it finishes.
+ */
+function repairShiftedRows() {
+  const ss = SpreadsheetApp.getActive(), done = [];
+  Object.keys(HEAD).forEach(name => {
+    const sh = ss.getSheetByName(name);
+    if (!sh || sh.getLastRow() < 1) return;
+    const vals = sh.getDataRange().getValues(), width = vals[0].length;
+    let moved = 0;
+    const out = vals.map(r => {
+      const i = r.findIndex(v => v !== '' && v !== null);
+      if (i <= 0) return r;
+      moved++;
+      const row = r.slice(i);
+      while (row.length < width) row.push('');
+      return row;
+    });
+    if (!moved) return;
+    sh.getRange(1, 1, out.length, width).setValues(out);
+    done.push(name + ': ' + moved + ' rows');
+  });
+  msg(done.length ? 'Lined up again - ' + done.join(', ') : 'Every tab was already lined up.');
 }
 
 function store(d) {
