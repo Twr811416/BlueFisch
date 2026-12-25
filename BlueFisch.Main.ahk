@@ -266,7 +266,7 @@ pHudGfx := 0
 pHudBmp := 0
 HudSurfW := 0
 HudSurfH := 0
-HudH := 34
+HudH := 46
 HudNoteX := -1
 HudNote2X := -1
 HudDirty := true
@@ -2712,9 +2712,11 @@ if (!FoundBar and !LineSeen)
 		send {lbutton up}
 		PrecisionDown := false
 		DllCall("QueryPerformanceCounter", "Int64*", BarLostAt)
-		gosub, HideHud
 		}
 	DllCall("QueryPerformanceCounter", "Int64*", BarLostNow)
+	; the tracker stays through a short gap: hiding it for a frame or two was a hard blink
+	if (HudUp and BarLostAt and (BarLostNow - BarLostAt) * 1000.0 / QpcFreq > 350)
+		gosub, HideHud
 	if (BarLostAt and ((BarLostNow - BarLostAt) * 1000.0 / QpcFreq) > 750)
 		{
 		MgOverWhy := "barlost"
@@ -2722,7 +2724,7 @@ if (!FoundBar and !LineSeen)
 		}
 	goto BarMinigame2
 	}
-if (MinigameLost and HudBuilt)
+if (MinigameLost and HudBuilt and !HudUp)
 	gosub, ShowHud
 MinigameLost := 0
 BarLostAt := 0
@@ -14585,7 +14587,7 @@ if (HudBuilt)
 HudW := Round(FishBarRight - FishBarLeft)
 if (HudW < 40)
 	HudW := 40
-HudH := 34
+HudH := 46
 Gui, Hud:New, +AlwaysOnTop -Caption +ToolWindow +E0x80020 +HwndhHudGui
 Gui, Hud:Color, 010101
 Gui, Hud:Margin, 0, 0
@@ -14757,10 +14759,12 @@ HudRenderAvg := 0
 HudTickMs := 16
 HudTickN := 0
 settimer, HudSmooth, 16
+HudUp := true
 return
 
 HideHud:
 settimer, HudSmooth, off
+HudUp := false
 if (HudBuilt)
 	Gui, Hud:Cancel
 return
@@ -14794,7 +14798,7 @@ if (HudBarTgt >= 0)
 BfHudStep()
 if (A_TickCount - HudFlowT >= 33)
 	HudDirty := true, HudFlowT := A_TickCount
-HudKey := (GetKeyState("LButton") ? 1 : 0) . "|" . Round(HudFishCur) . "|" . Round(HudBarCur) . "|" . Round(HudNoteX) . "|" . Round(HudNote2X)
+HudKey := Round(HudFishCur) . "|" . Round(HudBarCur) . "|" . Round(HudNoteX) . "|" . Round(HudNote2X)
 	. "|" . Round(RunWidth) . "|" . (HudZoneShown ? Round(MaxLeftBar) . "," . Round(MaxRightBar) : "-")
 if (!HudDirty and HudKey = HudLastKey)
 	return
@@ -26475,7 +26479,7 @@ Gui, Font, s9 c%ColorText%, Segoe UI
 mgoChk := MgOverlayOn ? "Checked" : ""
 Gui, Add, CheckBox, x%CX% y706 w400 h20 c%ColorText% vMgOverlayOn %mgoChk% gPanelSettingChanged HwndhC, Show the bar overlay during rod minigames
 GeneralCtrls.Push(hC)
-IconTips[hC] := "The markers under the rod minigame: where BlueFisch sees the bar`n(bright while it holds the button) and the fish, with the last second`ntrailing below. The fish turns amber when it is off the bar.`nTurning it off leaves a little more speed for`nthe steering on very hard fish."
+IconTips[hC] := "The markers under the rod minigame: where BlueFisch sees the bar`nand the fish, with the fish's last second trailing below.`nThe fish glows amber when it is off the bar.`nTurning it off leaves a little more speed for`nthe steering on very hard fish."
 hrtChk := HiResTimer ? "Checked" : ""
 Gui, Add, CheckBox, x%CX% y730 w400 h20 c%ColorText% vHiResTimer %hrtChk% gPanelSettingChanged HwndhC, High-precision timing (1 ms) while running
 GeneralCtrls.Push(hC)
