@@ -15346,9 +15346,24 @@ NoteScanAll() {
 	while (y >= 0)
 		{
 		off := y * NoteW * 4
+		; a quick look first: every 12th pixel, shifted along on each row so nothing falls between.
+		;   Most rows have no note, and are done with here (5 times faster over a whole picture)
+		hit := multi ? 0 : -1, x := Mod(y // 16, 3) * 4
+		while (hit < 0 and x < NoteW)
+			{
+			v := NumGet(pNoteBits + 0, off + (x*4), "UInt"), b := v & 0xFF, g := (v >> 8) & 0xFF
+			if (b >= b1lo and b <= b1hi and g >= g1lo and g <= g1hi)
+				hit := x
+			x += 12
+			}
+		if (hit < 0)
+			{
+			y -= 16
+			continue
+			}
 		runs := []
 		runStart := -1
-		x := 0
+		x := Max(0, hit - 60) // 4 * 4
 		while (x < NoteW)
 			{
 			v := NumGet(pNoteBits + 0, off + (x*4), "UInt")
@@ -15540,7 +15555,7 @@ CaptureStrip() {
 	global hNoteMemDC, NoteW, NoteH, NoteFullH, NoteTop
 	global pNoteBits, pCaptureBits, pCaptureOwn
 	global NoteIndep, NoteOriginX, NoteOriginY, NoteNeeded
-	global NoteFresh, NoteBlitAt, NoteRefreshMs, QpcFreq, NoteLockX, CapExtra
+	global NoteFresh, NoteBlitAt, NoteRefreshMs, QpcFreq, NoteLockX, CapExtra, SpecialRod
 	RobloxClientRect(RobloxHwnd, cwx, cwy)
 	if (!NoteNeeded)
 		{
@@ -15552,7 +15567,8 @@ CaptureStrip() {
 	if (NoteIndep and hNoteMemDC)
 		{
 		DllCall("QueryPerformanceCounter", "Int64*", NoteNowT)
-		NoteRefreshMs := (NoteLockX >= 0) ? 80 : 45
+		; Pinions: a look every 35 ms, about as often as the game shows a new place for it
+		NoteRefreshMs := (SpecialRod = "Pinions Aria") ? 35 : (NoteLockX >= 0) ? 80 : 45
 		NoteFresh := (!NoteBlitAt or ((NoteNowT - NoteBlitAt) * 1000.0 / QpcFreq) >= NoteRefreshMs)
 		if (NoteFresh)
 			{
@@ -21596,6 +21612,27 @@ NoiseGimmickTarget() {
 	NoisePendT := 0
 	return gz
 }
+; the bill for a note, in seconds with the fish out of the bar: until the note lands (away), less the
+;   time before the bar's side passes the fish, 0.08 s to catch it, and the way back until the bar's
+;   side reaches the fish again. Setting off and turning back both go by this
+BfPnBill(away, fishX, barC, noteX, halfW, v, a) {
+	still := BfPnReach(Max(0, halfW + (fishX - barC) * ((noteX >= barC) ? 1 : -1)), v, a)
+	return Max(0, away - still) + 0.08 + BfPnReach(Max(0, Abs(noteX - fishX) - halfW), v, a)
+}
+
+; on the way to a note: would staying for it and coming back run the progress out? The fish may have
+;   gone the other way since. Not in the last 0.12 s: by then the note is as good as caught
+BfPnTurnBack(fishX, barC, halfW, drain, now, v, a) {
+	global PnProg, PnLandAt, PnNoteX, QpcFreq
+	left := (PnLandAt - now) / QpcFreq
+	if (fishX < 0 or PnProg < 0 or left < 0.12 or Abs(PnNoteX - fishX) <= 1.52 * halfW)
+		return false
+	if (PnProg - drain * BfPnBill(left, fishX, barC, PnNoteX, halfW, v, a) >= 0.01)
+		return false
+	BfLog("Pinions: turned back from a note at " . Round(PnProg * 100) . "% progress")
+	return true
+}
+
 ; seconds to move the bar d px from rest and stop there: speeding up and braking at a, at most v fast
 BfPnTravel(d, v, a) {
 	return (d <= v * v / a) ? 2 * Sqrt(d / a) : d / v + v / a
@@ -21625,25 +21662,38 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 	global RunLeft, RunWidth, WindowWidth, WindowHeight, QpcFreq, NoteBias
 	global NoteLockY, NoteH, NoteFresh, NoteAllN
 	global PnState, PnImpactAt, PnCoverX, PnNoteX, PnFall, PnFallN, PnPrevY, PnPrevT, PnPrevX, PnProg, PnWhy
-	global PnRes, PnGlueAt, PnGlueLo, PnGlueHi, PnAwayAt, PnTwoN, PnResBlockUntil
+	global PnRes, PnGlueAt, PnGlueLo, PnGlueHi, PnAwayAt, PnTwoN, PnTwoT, PnResBlockUntil
+	static fitY := -1, fitT := 0, fitX := -999   ; the fall speed is measured over 0.07 s or more
+	static trueP := -1, trueT := 0, seenT := 0   ; the last progress really read, and when
 	global PnSeenY, PnSeenAt, PnLandAt, PnLeaveAt, PnGone, NoteMissAt, NoteAllX, NoteAllY, NoteOriginX, PnFlashAt, BfPnVL, BfPnVR
 	global PnDrain, PnDrainT, PnDrainP, BfPnV
 	isNote := false
 	DllCall("QueryPerformanceCounter", "Int64*", pnNow)
 	p := PinProgress()
-	; a note landing flashes the progress bar (it ramps up to full over a few frames): real
-	;   progress never jumps up like that, so a rise of more than 12 % is ignored for 0.6 s
-	if (p >= 0 and PnProg >= 0 and p - PnProg > 0.12)
+	; a note landing flashes the progress bar full, for up to 0.6 s and sometimes longer. Real progress
+	;   rose 24 % a second at most in 20 recorded fights, so a reading above that is a flash however
+	;   long it lasts (believing one after 0.6 s, at 18 %, sent the bar to a far note and lost the fish).
+	;   Meanwhile the progress is worked out: it drains while the fish is out of the bar
+	pnDt := (seenT and pnNow > seenT) ? Min(0.5, (pnNow - seenT) / QpcFreq) : 0, seenT := pnNow
+	drain := (PnDrain > 0) ? Max(0.08, Min(0.30, PnDrain)) : 0.12
+	if (PnProg < 0)
+		trueP := -1
+	if (p >= 0 and trueP >= 0 and p - trueP > 0.12 + 0.28 * (pnNow - trueT) / QpcFreq)
 		{
 		if (!PnFlashAt)
 			PnFlashAt := pnNow
-		if ((pnNow - PnFlashAt) < 0.6 * QpcFreq)
-			p := -1
+		p := -1
 		}
 	else if (p >= 0)
 		PnFlashAt := 0
 	if (p >= 0)
-		PnProg := p
+		PnProg := p, trueP := p, trueT := pnNow
+	else if (PnProg >= 0)
+		{
+		if (fishX >= 0 and RunWidth > 0 and Abs(fishX - RunLeft - RunWidth / 2) > RunWidth / 2)
+			PnProg := Max(0, PnProg - drain * pnDt)
+		PnDrainT := 0
+		}
 	if (RunWidth <= 0)
 		return fishX
 	halfW := RunWidth / 2
@@ -21665,6 +21715,9 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 		}
 	else
 		PnDrainT := 0
+	; the bar's own speed and pull (a, v: see below)
+	vBar := Max(WindowWidth * 0.22, Min(WindowWidth * 0.40, Max(BfPnVL, BfPnVR) * 0.9))
+	aBar := WindowWidth * 0.8
 	margin := RunWidth * 0.30
 	if (margin < 14)
 		margin := 14
@@ -21710,6 +21763,8 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 				twoI++
 				}
 			}
+		if (!twoOk or !PnTwoN)
+			PnTwoT := pnNow
 		PnTwoN := twoOk ? (PnTwoN + 1) : 0
 		if ((PnState = 1 or PnRes) and PnNoteX >= 0)
 			{
@@ -21735,7 +21790,7 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 		{
 		if (PnGlueAt and ((pnNow - PnGlueAt) / QpcFreq) >= 0.30 and (PnGlueHi - PnGlueLo) >= WindowWidth * 0.08)
 			PnRes := 1
-		else if (PnTwoN >= 3 and fishX >= 0 and Abs(fishX - barC) <= WindowWidth * 0.03 and pnNow >= PnResBlockUntil)
+		else if (PnTwoN >= 3 and (pnNow - PnTwoT) >= 0.16 * QpcFreq and fishX >= 0 and Abs(fishX - barC) <= WindowWidth * 0.03 and pnNow >= PnResBlockUntil)
 			PnRes := 1
 		if (PnRes)
 			{
@@ -21784,6 +21839,8 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 		{
 		if (pnNow >= PnImpactAt or (PnGone and pnNow >= PnLeaveAt))
 			PnState := 0
+		else if (BfPnTurnBack(fishX, barC, halfW, drain, pnNow, vBar, aBar))
+			PnState := 0
 		else
 			{
 			if (fishX >= 0)
@@ -21802,12 +21859,12 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 		}
 	if (NoteFresh and NoteLockY >= 0 and !(NoteMissAt and Abs(noteX - PnNoteX) <= 60 and pnNow >= PnLeaveAt))
 		{
-		if (PnPrevT and Abs(noteX - PnPrevX) <= 60 and NoteLockY > PnPrevY)
+		if (fitT and Abs(noteX - fitX) <= 60 and NoteLockY > fitY)
 			{
-			dtS := (pnNow - PnPrevT) / QpcFreq
-			if (dtS > 0.02 and dtS < 0.4)
+			dtS := (pnNow - fitT) / QpcFreq
+			if (dtS >= 0.07 and dtS < 0.4)
 				{
-				v := (NoteLockY - PnPrevY) / dtS
+				v := (NoteLockY - fitY) / dtS
 				if (v < WindowHeight * 0.45)
 					v := WindowHeight * 0.45
 				if (v > WindowHeight * 0.80)
@@ -21816,6 +21873,8 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 				PnFallN := PnFallN + 1
 				}
 			}
+		if (!fitT or Abs(noteX - fitX) > 60 or NoteLockY < fitY or (pnNow - fitT) >= 0.07 * QpcFreq)
+			fitY := NoteLockY, fitT := pnNow, fitX := noteX
 		PnPrevY := NoteLockY
 		PnPrevT := pnNow
 		PnPrevX := noteX
@@ -21845,8 +21904,6 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 	;             note cannot be reached ("too far").
 	;   a = 0.8 window widths/s^2 (recorded: ~400 px/s stopped in 0.25 s on a 1920 window);
 	;   v = the fastest the bar has really moved this fight (at least 22 % of the window a second).
-	vBar := Max(WindowWidth * 0.22, Min(WindowWidth * 0.40, Max(BfPnVL, BfPnVR) * 0.9))
-	aBar := WindowWidth * 0.8
 	gapN := (pnBoth and cover != fishX) ? noteX - barC : cover - barC
 	dEdge := Max(0, Abs(gapN) - (halfW - RunWidth * 0.10))
 	vTo := BfPnV * ((gapN >= 0) ? 1 : -1)
@@ -21900,15 +21957,14 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 	;   that: the note is let go.
 	if (!pnBoth and fishX >= 0 and PnProg >= 0)
 		{
-		drain := (PnDrain > 0) ? Max(0.08, Min(0.30, PnDrain)) : 0.12
-		tStill := BfPnReach(Max(0, halfW + (fishX - barC) * ((cover >= barC) ? 1 : -1)), vBar, aBar)
-		tBack := BfPnReach(Max(0, Abs(cover - fishX) - halfW), vBar, aBar)
-		if (PnProg - drain * (Max(0, tMove - tStill) + 0.08 + tBack) < 0.03)
+		if (PnProg - drain * BfPnBill(Min(tti, tNeed), fishX, barC, cover, halfW, vBar, aBar) < 0.03)
 			{
 			PnWhy := "skip: progress " . Round(PnProg * 100) . "% can't pay for it"
 			return fishX
 			}
-		if (PnProg - drain * (Max(0, tti - tStill) + 0.08 + tBack) < 0.15 and tti > tNeed + 0.04)
+		; (2.4.10) from 30 % progress up a note is gone for the moment it appears: 9 of 12 missed notes
+		;   had been reached too late after waiting. Only a bill that would end the fight holds it back
+		if (PnProg - drain * BfPnBill(tti, fishX, barC, cover, halfW, vBar, aBar) < (pnSpare ? 0.03 : 0.15) and tti > tNeed + 0.04)
 			{
 			PnWhy := "wait " . Round(tti - tNeed, 1) . "s"
 			return fishX
@@ -21944,8 +22000,11 @@ BfPnNotes() {
 		BfPnPend := [], BfPnPrev := []
 	if (PnProg >= 0 and !PnFlashAt and (BfPnMinProg < 0 or PnProg < BfPnMinProg))
 		BfPnMinProg := PnProg
-	if (NoteFresh)
+	; (a note counts as landed when it was low and is gone 70 ms later: one missed look is not that)
+	static lookT := 0
+	if (NoteFresh and (now - lookT >= 0.07 * QpcFreq or now < lookT))
 		{
+		lookT := now
 		cur := []
 		Loop, % NoteAllN
 			cur.Push([NoteAllX[A_Index], NoteAllY[A_Index]])

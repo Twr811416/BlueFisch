@@ -172,7 +172,7 @@ BfHudTrack(x0, w, org, sc, k, bar, barW, fish, H) {
 ;   fish is from the bar's middle (px, + = to the right) and how many pictures a second it reads.
 ;   The words change at most 5 times a second, so they can be read
 BfHudInfo(x0, w, fx, bx, gap, k, out, wall) {
-	global pHudGfx, BfHudSwim, BfCapN
+	global pHudGfx, BfHudSwim, BfCapN, SpecialRod, PnState, PnProg
 	static fam := 0, fnt := 0, fmt := 0, pics := 0, picsN := 0, picsT := 0
 	if (Abs(fx - bx) > 3)
 		BfHudPill(Min(fx, bx), 27, Abs(fx - bx), 2, 0xE6F3EEFF), BfHudPill(bx - 1, 25, 2, 6, 0xFFF3EEFF)
@@ -186,7 +186,9 @@ BfHudInfo(x0, w, fx, bx, gap, k, out, wall) {
 	if (now - s.txtT >= 200 or s.txt = "")
 		{
 		s.txtT := now
-		s.txt := (out ? "Catching up" : (wall and Abs(gap) > 12) ? "At the wall" : "On the fish") . "   " . (gap > 0 ? "+" : "") . gap
+		pn := (SpecialRod = "Pinions Aria")
+		s.txt := ((pn and PnState = 1) ? "Going for a note" : out ? "Catching up" : (wall and Abs(gap) > 12) ? "At the wall" : "On the fish") . "   " . (gap > 0 ? "+" : "") . gap
+			. ((pn and PnProg >= 0) ? "   progress " . Round(PnProg * 100) . "%" : "")
 			. ((k = 1 and pics > 0) ? "   " . pics . " reads/s" : "")
 		}
 	if (!fnt)
