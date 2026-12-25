@@ -9,10 +9,10 @@ DISCLAIMER : THIS PROJECT WAS ASSISTED USING GENERATIVE AI. I do not condone ove
 Most rods play with the normal steering, and many have been fished hundreds of times. Some are still being worked on:
 
 - **Plays well:** Shady, Olympian Godbreaker, Volcanic, Plaguereaver, Sunken, Seraphic, Scavenger, Merlin's Staff, and most ordinary rods.
-- **Still being improved** (watch a few fights before leaving it running): Fabulous Rod, Halibut Harpoon, Pinion's Aria, Onirifalx, Nate's Blade.
+- **Still being improved** (watch a few fights before leaving it running): Fabulous Rod, Halibut Harpoon, Pinion's Aria, Onirifalx, Nate's Blade, Lullaby, Apollo's Sunshot.
 - **Not supported yet** (special mechanics): D.R.E.D., Black Fairy, Rod of the Singularity.
 
-A rod that doesn't play well? In BlueFisch, **About > Request a rod fix** - say which rod and what goes wrong. Requests decide what gets fixed next.
+When you equip a rod, BlueFisch says which of these it is (also listed in `Rod support.txt` in the download). A rod that doesn't play well? In BlueFisch, **About > Request a rod fix** - say which rod and what goes wrong. Requests decide what gets fixed next.
 
 ## Boss fish
 

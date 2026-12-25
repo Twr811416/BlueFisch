@@ -9301,15 +9301,22 @@ BfRodApply() {
 	BfRodApplied := true
 	; what the panel shows
 	rodShown := (BfRodName != "") ? ((BfRodEnch != "") ? BfRodEnch . " " : "") . BfRodName : "Rod not recognised"
-	; a rod still being worked on: said once a run
+	; how well the rod in hand is supported: said once a run per rod (see BfRodLevel)
 	global BfWipTold
 	if (!IsObject(BfWipTold))
 		BfWipTold := {}
-	wipS := BfRodWip(BfRodName)
-	if (wipS != "" and !BfWipTold.HasKey(BfRodName))
+	if (BfRodName != "" and !BfWipTold.HasKey(BfRodName))
 		{
 		BfWipTold[BfRodName] := 1
-		BfToast(BfRodName . " is " . wipS . " - watch it for a few fights. About > Request a rod fix says what goes wrong", "info", 8000)
+		lv := BfRodLevel(BfRodName)
+		if (lv = "supported")
+			BfToast(BfRodName . ": supported - plays well", "ok", 5000)
+		else if (lv = "partial")
+			BfToast(BfRodName . ": not fully supported - still being improved, watch a few fights. About > Request a rod fix says what goes wrong", "warn", 9000)
+		else if (lv = "unsupported")
+			BfToast(BfRodName . ": not supported yet - its minigame has tricks BlueFisch can't play. About > Request a rod fix asks for it", "warn", 9000)
+		else
+			BfToast(BfRodName . ": not tested much yet - it may well work. If not, About > Request a rod fix", "info", 7000)
 		}
 	modeShown := (want = "None") ? "normal" : want . " mode"
 	BfRodWarn := false
@@ -11403,22 +11410,34 @@ Run, explore "%BgDir%"
 MsgBox, 0x40040, BlueFisch - background test, % "Done.`n`n" . BgTxt . "`nNow look at Roblox: is the rod in your hand, and was a cast made (and after which step, if you saw it)? Send the folder that just opened and your answer."
 return
 
-; Rod support, from the community fight data (December 2026). BfRodWip: rods still being worked on,
-;   or not supported yet - equipping one says so once a run.
+; Rod support, from the community fight data (December 2026). BfRodLevel: how well each rod is supported,
+;   said once a run when a rod is equipped.
 BfRodSupportText() {
 	return "Plays well (hundreds of fights, almost never loses the bar): Shady, Olympian Godbreaker,`n"
 		. "Volcanic, Plaguereaver, Sunken, Seraphic, Scavenger, Merlin's Staff.`n`n"
 		. "Still being improved - watch a few fights before leaving it: Fabulous Rod,`n"
-		. "Halibut Harpoon, Pinion's Aria, Onirifalx, Nate's Blade.`n`n"
+		. "Halibut Harpoon, Pinion's Aria, Onirifalx, Nate's Blade, Lullaby, Apollo's Sunshot.`n`n"
 		. "Not supported yet (special tricks): D.R.E.D., Black Fairy, Rod of the Singularity.`n"
 		. "Any other rod: not tested much yet - it may well work. Tell us below if not."
 }
-BfRodWip(name) {
-	static wip := {"fabulous rod": "being improved", "halibut harpoon": "being improved", "pinion's aria": "being improved"
-		, "onirifalx": "being improved", "nates blade": "being improved"
-		, "d.r.e.d.": "not supported yet", "black fairy": "not supported yet", "rod of the singularity": "not supported yet"}
+; supported / partial (still being improved) / unsupported (not yet) / "" (not tested much) -
+;   the same lists as About > Rod support, README and Rod support.txt. Matched on part of the
+;   name, so enchant and event words around it ("Valentine's Cryogenic Lullaby") don't matter.
+BfRodLevel(name) {
+	static good := ["shady", "olympian godbreaker", "volcanic", "plaguereaver", "sunken", "seraphic", "scavenger", "merlin"]
+	static part := ["fabulous", "halibut harpoon", "pinion", "onirifalx", "nate", "lullaby", "apollo"]
+	static bad := ["d.r.e.d", "dred", "black fairy", "singularity"]
 	StringLower, k, name
-	return wip.HasKey(k) ? wip[k] : ""
+	for i, w in bad
+		if InStr(k, w)
+			return "unsupported"
+	for i, w in part
+		if InStr(k, w)
+			return "partial"
+	for i, w in good
+		if InStr(k, w)
+			return "supported"
+	return ""
 }
 
 ; ---- Two Accounts: one BlueFisch, two Roblox windows ---------------------------------------------
@@ -29526,6 +29545,7 @@ BfVersionNotesLoad:
 if (IsObject(VersionNotes) and VersionNotes.Length())
 	return
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.8.6", ["When a rod is equipped, a note says how well it is supported: supported, not fully supported (still being improved), not supported yet, or not tested much yet", "Rod support.txt in the download lists every rod's support level"]])
 VersionNotes.Push(["BlueFisch 2.8.4", ["While the bar is being looked for, the log says once a second what was seen - so a problem report (F12) shows where a fight that never starts gets stuck"]])
 VersionNotes.Push(["BlueFisch 2.8.3", ["Lullaby: a fight no longer ends after a few seconds when the glow hides the metronome - it ends when the bar has gone for 1.2 s; while the metronome can't be seen, presses aren't held back", "Lullaby: the catch picture after a fight is no longer taken for the bar"]])
 VersionNotes.Push(["BlueFisch 2.8.2", ["Lullaby: its wide pastel bar is read properly (it was read as 66 px wide instead of about 590), and its fish line told apart from the star in the bar's middle; steering it is on/off - held while the fish is right of the bar's middle, let go once it is in the left third", "A rod nobody has confirmed yet sends three pictures from the start of its first fight to the vision AI (diagnostic data Full; once per rod); its colours are only changed if its fights go badly"]])

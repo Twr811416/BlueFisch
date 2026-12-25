@@ -1,0 +1,21 @@
+BlueFisch - rod support
+=======================
+
+Supported - plays well (hundreds of fights, almost never loses the bar)
+  Shady Rod, Olympian Godbreaker, Volcanic Rod, Plaguereaver, Sunken Rod,
+  Seraphic Rod, Scavenger Rod, Merlin's Staff, and most ordinary rods
+
+Not fully supported - still being improved, watch a few fights before leaving it
+  Fabulous Rod, Halibut Harpoon, Pinion's Aria, Onirifalx, Nate's Blade,
+  Lullaby, Apollo's Sunshot
+
+Not supported yet - special minigame tricks BlueFisch can't play yet
+  D.R.E.D., Black Fairy, Rod of the Singularity
+
+Any other rod: not tested much yet - it may well work.
+
+When you equip a rod, BlueFisch says which of these it is.
+A rod that doesn't play well? In BlueFisch: About > Request a rod fix.
+Requests decide what gets fixed next.
+
+https://github.com/Twr811416/BlueFisch
