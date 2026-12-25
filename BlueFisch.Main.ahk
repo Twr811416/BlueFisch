@@ -21615,9 +21615,12 @@ NoiseGimmickTarget() {
 ; the bill for a note, in seconds with the fish out of the bar: until the note lands (away), less the
 ;   time before the bar's side passes the fish, 0.08 s to catch it, and the way back until the bar's
 ;   side reaches the fish again. Setting off and turning back both go by this
-BfPnBill(away, fishX, barC, noteX, halfW, v, a) {
+;   a caught note gives progress of its own (7 % in the owner's recording, less in some): 4 % is counted
+;   on, as time, but never more than the way back costs - the note has to be reached first
+BfPnBill(away, fishX, barC, noteX, halfW, drain, v, a) {
 	still := BfPnReach(Max(0, halfW + (fishX - barC) * ((noteX >= barC) ? 1 : -1)), v, a)
-	return Max(0, away - still) + 0.08 + BfPnReach(Max(0, Abs(noteX - fishX) - halfW), v, a)
+	back := 0.08 + BfPnReach(Max(0, Abs(noteX - fishX) - halfW), v, a)
+	return Max(0, away - still) + Max(0, back - 0.04 / drain)
 }
 
 ; on the way to a note: would staying for it and coming back run the progress out? The fish may have
@@ -21627,7 +21630,7 @@ BfPnTurnBack(fishX, barC, halfW, drain, now, v, a) {
 	left := (PnLandAt - now) / QpcFreq
 	if (fishX < 0 or PnProg < 0 or left < 0.12 or Abs(PnNoteX - fishX) <= 1.52 * halfW)
 		return false
-	if (PnProg - drain * BfPnBill(left, fishX, barC, PnNoteX, halfW, v, a) >= 0.01)
+	if (PnProg - drain * BfPnBill(left, fishX, barC, PnNoteX, halfW, drain, v, a) >= 0.01)
 		return false
 	BfLog("Pinions: turned back from a note at " . Round(PnProg * 100) . "% progress")
 	return true
@@ -21666,26 +21669,24 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 	static fitY := -1, fitT := 0, fitX := -999   ; the fall speed is measured over 0.07 s or more
 	static trueP := -1, trueT := 0, seenT := 0   ; the last progress really read, and when
 	global PnSeenY, PnSeenAt, PnLandAt, PnLeaveAt, PnGone, NoteMissAt, NoteAllX, NoteAllY, NoteOriginX, PnFlashAt, BfPnVL, BfPnVR
-	global PnDrain, PnDrainT, PnDrainP, BfPnV
+	global PnDrain, PnDrainT, PnDrainP, BfPnV, PnGlow
 	isNote := false
 	DllCall("QueryPerformanceCounter", "Int64*", pnNow)
 	p := PinProgress()
-	; a note landing flashes the progress bar full, for up to 0.6 s and sometimes longer. Real progress
-	;   rose 24 % a second at most in 20 recorded fights, so a reading above that is a flash however
-	;   long it lasts (believing one after 0.6 s, at 18 %, sent the bar to a far note and lost the fish).
-	;   Meanwhile the progress is worked out: it drains while the fish is out of the bar
+	; a caught note makes the filled part glow (PnGlow, see PinProgress); PnFlashAt is when it began. A
+	;   second one inside the same glow shows as another jump. As a safety net, progress is never
+	;   believed to rise faster than it can (24 % a second at most in 20 recorded fights, plus a note's
+	;   own gain); while it cannot be read it is worked out: it drains with the fish out of the bar
 	pnDt := (seenT and pnNow > seenT) ? Min(0.5, (pnNow - seenT) / QpcFreq) : 0, seenT := pnNow
 	drain := (PnDrain > 0) ? Max(0.08, Min(0.30, PnDrain)) : 0.12
 	if (PnProg < 0)
 		trueP := -1
 	if (p >= 0 and trueP >= 0 and p - trueP > 0.12 + 0.28 * (pnNow - trueT) / QpcFreq)
-		{
-		if (!PnFlashAt)
-			PnFlashAt := pnNow
 		p := -1
-		}
-	else if (p >= 0)
+	if (!PnGlow)
 		PnFlashAt := 0
+	else if (!PnFlashAt or (p >= 0 and p - PnProg > 0.045 and pnNow - PnFlashAt > 0.2 * QpcFreq))
+		PnFlashAt := pnNow
 	if (p >= 0)
 		PnProg := p, trueP := p, trueT := pnNow
 	else if (PnProg >= 0)
@@ -21957,14 +21958,14 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 	;   that: the note is let go.
 	if (!pnBoth and fishX >= 0 and PnProg >= 0)
 		{
-		if (PnProg - drain * BfPnBill(Min(tti, tNeed), fishX, barC, cover, halfW, vBar, aBar) < 0.03)
+		if (PnProg - drain * BfPnBill(Min(tti, tNeed), fishX, barC, cover, halfW, drain, vBar, aBar) < 0.03)
 			{
 			PnWhy := "skip: progress " . Round(PnProg * 100) . "% can't pay for it"
 			return fishX
 			}
 		; (2.4.10) from 30 % progress up a note is gone for the moment it appears: 9 of 12 missed notes
 		;   had been reached too late after waiting. Only a bill that would end the fight holds it back
-		if (PnProg - drain * BfPnBill(tti, fishX, barC, cover, halfW, vBar, aBar) < (pnSpare ? 0.03 : 0.15) and tti > tNeed + 0.04)
+		if (PnProg - drain * BfPnBill(tti, fishX, barC, cover, halfW, drain, vBar, aBar) < (pnSpare ? 0.03 : 0.15) and tti > tNeed + 0.04)
 			{
 			PnWhy := "wait " . Round(tti - tNeed, 1) . "s"
 			return fishX
@@ -22295,50 +22296,69 @@ BfWatchFightEnd() {
 			, control: ControlMode, on: you, nl: BfPnLand, nc: BfPnCatch, csv: SubStr(BfRec, 1, 45000)}))
 }
 
+; the catch progress, 0 to 1; -1 = not readable. The bar is filled from the left (white) over a rest that
+;   is always the same purple. When a note is caught the filled part glows lavender for about 0.7 s, with
+;   a pink tip between it and the purple (owner's 60 fps recording): reading "white, then purple right
+;   after it" found no purple then and said 100 %. So the purple rest is what is measured, against the
+;   whole bar's width, which the clean frames give. PnGlow: the filled part is glowing (a note caught)
 PinProgress() {
-	global pCaptureBits, CaptureW, PnProgRow, PnPrmW, PnPrmWI, PnPrmP, PnPrmPI
+	global pCaptureBits, CaptureW, PnProgRow, PnPrmW, PnPrmWI, PnPrmP, PnPrmPI, PnGlow, WindowWidth
+	static whole := 0, wholeW := 0, last := -1, odd := 0
 	if (!pCaptureBits or PnProgRow < 4 or CaptureW < 40)
 		return -1
-	best := -1
-	bestN := 0
-	r := PnProgRow - 4
-	while (r <= PnProgRow + 4)
+	if (wholeW != CaptureW)
+		whole := 0, wholeW := CaptureW, last := -1
+	got := [], glow := 0
+	r := PnProgRow - 2
+	while (r <= PnProgRow + 2)
 		{
-		p := pCaptureBits + (r * CaptureW * 4)
-		ww := 0
-		pw := 0
+		p := pCaptureBits + (r * CaptureW * 4), ww := 0, pw := 0, gap := 0
 		i0 := PcFind(p, CaptureW, 4, PnPrmW)
 		if (i0 >= 0)
 			{
 			i1 := PcFind(p + (i0 + 1) * 4, CaptureW - i0 - 1, 4, PnPrmWI)
 			ww := (i1 < 0) ? (CaptureW - i0) : (i1 + 1)
-			j0 := PcFind(p + (i0 + ww) * 4, CaptureW - i0 - ww, 4, PnPrmP)
-			if (j0 >= 0 and j0 <= 6)
-				{
-				js := i0 + ww + j0
-				j1 := PcFind(p + (js + 1) * 4, CaptureW - js - 1, 4, PnPrmPI)
-				pw := (j1 < 0) ? (CaptureW - js) : (j1 + 1)
-				}
+			c := NumGet(p + (i0 + Min(8, ww // 2)) * 4, 0, "UInt")
+			if ((c & 255) - ((c >> 16) & 255) >= 18)
+				glow++
 			}
-		else
+		s := Max(0, i0) + ww
+		; the first purple stretch at least 6 px long
+		while (s < CaptureW - 6)
 			{
-			j0 := PcFind(p, CaptureW, 4, PnPrmP)
-			if (j0 >= 0)
+			j0 := PcFind(p + s * 4, CaptureW - s, 4, PnPrmP)
+			if (j0 < 0)
+				break
+			j1 := PcFind(p + (s + j0) * 4, CaptureW - s - j0, 4, PnPrmPI)
+			n := (j1 < 0) ? CaptureW - s - j0 : j1
+			if (n >= 6)
 				{
-				j1 := PcFind(p + (j0 + 1) * 4, CaptureW - j0 - 1, 4, PnPrmPI)
-				pw := (j1 < 0) ? (CaptureW - j0) : (j1 + 1)
+				pw := n, gap := s + j0 - i0 - ww
+				break
 				}
+			s += j0 + n
 			}
-		if (ww + pw > bestN)
-			{
-			bestN := ww + pw
-			best := ww / (ww + pw)
-			}
+		if (ww > 0 and pw > 0 and gap <= 6 and ww + pw >= CaptureW * 0.15)
+			whole := ww + gap + pw
+		if (pw > 0)
+			got.Push(pw)
+		else if (whole and ww >= whole * 0.97)
+			got.Push(0)
 		r += 2
 		}
-	if (bestN < CaptureW * 0.15)
+	PnGlow := (glow >= 2)
+	if (!got.MaxIndex())
 		return -1
-	return best
+	; (before the first clean frame: its usual size, 420 px on a 1920 window)
+	v := Max(0, Min(1, 1 - BfMedian(got) / (whole ? whole : WindowWidth * 0.21875)))
+	; a sudden drop is believed when the next pictures say it too
+	if (last >= 0 and v < last - 0.1 and odd < 3)
+		{
+		odd++
+		return -1
+		}
+	odd := 0, last := v
+	return v
 }
 
 NoteTarget() {
