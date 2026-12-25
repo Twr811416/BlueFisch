@@ -36,6 +36,7 @@ const HEAD = {
   Fights: ['Received', 'Install ID', 'Version', 'Rod', 'Enchantments', 'Mode', 'Control', 'Bar width %', 'Kp', 'Kd',
     'Stopping', 'On fish %', 'Caught', 'Ended', 'Seconds', 'Notes landed', 'Notes caught',
     'Bar rise', 'Bar fall', 'Bar top speed'],
+  'App runs': ['Received', 'Install ID', 'Nickname', 'Version', 'Last run ended', 'Last run minutes', 'Windows'],
   Crashes: ['Received', 'Install ID', 'Nickname', 'Version', 'Type', 'Message', 'Where', 'Line', 'Method', 'Rod',
     'Special rod', 'Control', 'Windows', 'AHK', 'End of log'],
   Shots: ['Received', 'Install ID', 'Nickname', 'Version', 'Why', 'Rod', 'Enchantments', 'Special rod', 'Picture',
@@ -70,6 +71,7 @@ function doPost(e) {
     try {
       if (d.kind === 'fight') storeFight(d);
       else if (d.kind === 'crash') storeCrash(d);
+      else if (d.kind === 'app') storeApp(d);
       else if (d.kind === 'log') storeLog(d);
       else if (d.kind === 'lesson') storeLesson(d);
       else if (d.kind === 'request') storeRequest(d);
@@ -425,6 +427,13 @@ function makePng(w, h, px) {
   const bytes = [137, 80, 78, 71, 13, 10, 26, 10]
     .concat(chunk('IHDR', u32(w).concat(u32(h), [8, 2, 0, 0, 0])), chunk('IDAT', z), chunk('IEND', []));
   return bytes.map(v => (v > 127 ? v - 256 : v));
+}
+
+// how a player's previous BlueFisch run ended (sent when it starts again); only known wordings
+const APP_ENDS = ['closed', 'crashed or killed', 'Windows shut down', 'Windows log off', 'script error', 'not recorded', 'other'];
+function storeApp(d) {
+  const how = APP_ENDS.indexOf(String(d.how)) >= 0 ? String(d.how) : 'other';
+  add('App runs', [[new Date(), d.id, str(d.nick, 24), str(d.v, 16), how, rng(d.mins, 0, 100000), str(d.os, 16)]]);
 }
 
 function storeCrash(d) {

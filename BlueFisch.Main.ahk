@@ -514,8 +514,9 @@ Menu, Tray, Add, Reset learned tuning, BfTuneReset
 Menu, Tray, Add, Use community tuning for this rod, BfCommUseNow
 Menu, Tray, Add, Auto appraise..., ApStart
 Menu, Tray, Add, Watch and learn (you play the fights), BfWatchToggle
-Menu, Tray, Add, Test background mode, BgTest
-Menu, Tray, Add, Test two Roblox windows, TwTest
+; test tools are only in the menu on a PC with the tester code (General > Tester code)
+IniRead, BfTesterCode, %SettingsFile%, GUI, TesterCode, %A_Space%
+BfTesterMenu(BfTesterCode)
 Menu, Tray, Click, 1
 
 gosub, BuildGui
@@ -534,6 +535,7 @@ if (BfCrashPrev != "")
 	BfTelCrash("unclean exit", "The last run did not close normally", "", "", BfCrashPrev)
 	BfCrashPrev := ""
 	}
+BfTelApp()
 OnExit("BfOnExit")
 OnError("BfOnError")
 SetTimer, BfLogFlush, 30000
@@ -1211,6 +1213,12 @@ PnlText(g, txt, x, y, w, h, px, argb, bold := 0, align := 0, measure := false) {
 ;====================================================================================================;
 
 ResolveRoblox:
+; Macro test: the rod lab window picked in the tray menu stands in for Roblox
+if (BfLabHwnd and WinExist("ahk_id " . BfLabHwnd))
+	{
+	RobloxHwnd := BfLabHwnd
+	return
+	}
 ; Two Accounts: the window whose turn it is
 if (DuoRun and DuoCur and WinExist("ahk_id " . DuoCur))
 	{
@@ -5314,8 +5322,12 @@ BfAutoCalib() {
 ; Runtime.ini: Pid, Clean (1 = closed on purpose, reload = restarting itself, 0 = still running
 ; or crashed) and WasRunning, read by the launcher to restart BlueFisch after a crash.
 BfRuntimeStart() {
-	global DataDir, BfCrashPrev
+	global DataDir, BfCrashPrev, BfPrevHow, BfPrevMins, BfStartTick
 	f := DataDir . "\Runtime.ini"
+	BfStartTick := A_TickCount
+	; how the previous run ended, for the App runs tab (sent once telemetry is set up)
+	IniRead, lastExit, %f%, Run, LastExit, %A_Space%
+	IniRead, BfPrevMins, %f%, Run, LastMins, %A_Space%
 	; the last run never reached BfOnExit (crashed, froze and was killed, or Roblox took the PC
 	;   down with it): keep the end of its log for a crash report
 	IniRead, wasClean, %f%, Run, Clean, 1
@@ -5326,8 +5338,35 @@ BfRuntimeStart() {
 		FileRead, lt, %DataDir%\Logs\last-session.log
 		BfCrashPrev := BfTail(lt, 60)
 		}
+	BfPrevHow := BfExitHow(wasClean, lastExit)
 	IniWrite, % DllCall("GetCurrentProcessId"), %f%, Run, Pid
 	IniWrite, 0, %f%, Run, Clean
+}
+
+; a run's end in plain words: "" for a restart of itself (not an end), else how it closed
+BfExitHow(wasClean, reason) {
+	if (wasClean = "0")
+		return "crashed or killed"
+	if (wasClean = "reload" or reason = "Reload")
+		return ""
+	if (reason = "Logoff")
+		return "Windows log off"
+	if (reason = "Shutdown")
+		return "Windows shut down"
+	if (reason = "Error")
+		return "script error"
+	if reason in Exit,Menu,Close,Single
+		return "closed"
+	return (reason = "") ? "not recorded" : "other"
+}
+
+; one row in App runs: how the previous run ended and how long it ran (install ID only)
+BfTelApp() {
+	global BfTelOn, BfTelUrl, BfTelId, BfTelNick, BfVer, BfPrevHow, BfPrevMins
+	if (BfTelOn != 1 or BfTelUrl = "" or BfPrevHow = "")
+		return
+	BfTelPost(BfJson({kind: "app", v: BfVer, id: BfTelId, nick: BfTelNick, how: BfPrevHow
+		, mins: (BfPrevMins != "") ? BfPrevMins + 0 : "", os: A_OSVersion}))
 }
 
 BfPidAlive(pid) {
@@ -7296,7 +7335,7 @@ BfPhysLearn(t, barX, held, halfW) {
 ;   width per second, so it holds at any window size. A rod that wasn't recognised isn't learned.
 BfPhysLoad() {
 	global BfChromaRods
-	global BfPhys, BfPhysKey, DataDir, BfPhysPV, BfPhysHeldT, BfRodName, FishBarLeft, FishBarRight
+	global BfPhys, BfPhysKey, DataDir, BfPhysPV, BfPhysHeldT, BfRodName, FishBarLeft, FishBarRight, BfLabHwnd
 	global BfPhysChg, BfPhysBuf, BfPhysFitT, BfSmartOff, BfSmartUsed, BfSmartOutN, BfBrkHist
 	global DreamInv, DreamHist, DreamCheckT, DreamStreak, DreamT0
 	if (!IsObject(BfChromaRods))
@@ -7312,7 +7351,7 @@ BfPhysLoad() {
 	BfPhys := "", BfPhysKey := "", BfPhysPV := "", BfPhysHeldT := 0, BfPhysChg := [], BfPhysBuf := [], BfPhysFitT := 0
 	BfSmartOff := false, BfSmartUsed := false, BfSmartOutN := 0
 	span := FishBarRight - FishBarLeft
-	if (BfRodName = "" or span < 50)
+	if (BfRodName = "" or span < 50 or BfLabHwnd)
 		return
 	BfPhysKey := "phys2_" . BfKey(BfRodName)
 	f := DataDir . "\Tuning.ini"
@@ -7915,9 +7954,11 @@ BfRuntimeRunning(on) {
 }
 
 BfOnExit(reason, code) {
-	global DataDir
+	global DataDir, BfStartTick
 	BfLog("BlueFisch closing (" . reason . ")")
 	gosub, BfLogFlush
+	IniWrite, %reason%, %DataDir%\Runtime.ini, Run, LastExit
+	IniWrite, % Round((A_TickCount - BfStartTick) / 60000, 1), %DataDir%\Runtime.ini, Run, LastMins
 	IniWrite, % (reason = "Reload" ? "reload" : 1), %DataDir%\Runtime.ini, Run, Clean
 }
 
@@ -9737,10 +9778,12 @@ return
 ;====================================================================================================;
 
 BfRodDetect() {
-	global RobloxHwnd, RodSlotKey, BfRods, BfRodName, BfRodEnch, BfRodRaw, BfRodMode
+	global RobloxHwnd, RodSlotKey, BfRods, BfRodName, BfRodEnch, BfRodRaw, BfRodMode, BfLabHwnd, BfLabRod
 	BfRodName := "", BfRodEnch := "", BfRodRaw := "", BfRodMode := ""
-	; the Wine test has no hotbar to read: it names the rod in BF_TESTROD instead
+	; the Wine test and Macro test have no hotbar to read: the rod is named instead
 	EnvGet, tr, BF_TESTROD
+	if (tr = "" and BfLabHwnd and BfLabRod != "")
+		tr := BfLabRod
 	if (tr != "" and BfRodResolve([tr], name, ench, rmode))
 		{
 		BfRodName := name, BfRodEnch := ench, BfRodMode := rmode, BfRodRaw := tr
@@ -12203,6 +12246,86 @@ return
 ;   2. Whether the rod key and a cast reach the window right after it takes focus.
 ;   3. Whether a window keeps going while the other one has focus (pictures of both, any time,
 ;      through PrintWindow).
+; ---- Macro test: the real BlueFisch plays the rod lab (tools/sandbox) in its Macro test mode ----
+;   You click the lab window, say which rod it shows, and press Start. While it is on, nothing is
+;   sent anywhere and nothing is learned or tuned (the lab's bar movement is made up); choosing
+;   Macro test again ends it and puts those back.
+; the tester code turns the test tools in the tray menu on or off (BfTesterOn). It keeps players
+;   from wandering into tools that aren't for them - the code is in the source, so it is a door,
+;   not a lock.
+BfTesterMenu(code) {
+	global BfTesterOn, BfLabHwnd, BfLabRod, RobloxHwnd, BfTelOn, BfTuneOn, BfLabTelWas, BfLabTuneWas
+	static items := [["Test background mode", "BgTest"], ["Test two Roblox windows", "TwTest"], ["Macro test", "BfMacroTest"]]
+	on := (Format("{:U}", Trim(code)) = "REELDEEP-82")
+	for i, it in items
+		try Menu, Tray, Delete, % it[1]
+	if (on)
+		for i, it in items
+			Menu, Tray, Add, % it[1], % it[2]
+	; a Macro test still on when the tools are hidden is ended
+	if (!on and BfLabHwnd)
+		{
+		BfLabHwnd := 0, BfLabRod := "", RobloxHwnd := 0
+		BfTelOn := BfLabTelWas, BfTuneOn := BfLabTuneWas
+		}
+	BfTesterOn := on
+}
+
+BfMacroTest:
+if (BfLabHwnd)
+	{
+	BfLabHwnd := 0, BfLabRod := "", RobloxHwnd := 0
+	BfTelOn := BfLabTelWas, BfTuneOn := BfLabTuneWas
+	Menu, Tray, Uncheck, Macro test
+	BfToast("Macro test off - BlueFisch plays Roblox again", "info", 4000)
+	return
+	}
+if (MacroRunning)
+	{
+	BfToast("Stop fishing first, then pick Macro test", "warn", 4000)
+	return
+	}
+BfToast("Macro test: click the rod lab window (Macro test on) within 10 seconds", "info", 9000)
+mtSelf := WinExist("A"), mtHwnd := 0
+Loop, 100
+	{
+	Sleep, 100
+	if (GetKeyState("LButton", "P"))
+		{
+		KeyWait, LButton
+		mtHwnd := WinExist("A")
+		if (mtHwnd and mtHwnd != mtSelf and mtHwnd != A_ScriptHwnd)
+			break
+		mtHwnd := 0
+		}
+	}
+if (!mtHwnd)
+	{
+	BfToast("Macro test: no window clicked - try again", "warn", 5000)
+	return
+	}
+BfLabPicked := mtHwnd
+Menu, BfLabRods, Add, Normal rod, BfMacroTestRod
+Menu, BfLabRods, Add, Astraeus Serenade, BfMacroTestRod
+Menu, BfLabRods, Add, Apollo's Sunshot, BfMacroTestRod
+Menu, BfLabRods, Add, Lullaby, BfMacroTestRod
+Menu, BfLabRods, Show
+return
+
+BfMacroTestRod:
+if (!BfLabPicked or !WinExist("ahk_id " . BfLabPicked))
+	return
+BfLabHwnd := BfLabPicked, BfLabPicked := 0
+BfLabRod := (A_ThisMenuItem = "Normal rod") ? "" : A_ThisMenuItem
+GroupAdd, BfRoblox, ahk_id %BfLabHwnd%
+BfLabTelWas := BfTelOn, BfLabTuneWas := BfTuneOn
+BfTelOn := 0, BfTuneOn := 0
+RobloxHwnd := 0
+Menu, Tray, Check, Macro test
+BfLog("Macro test on: the rod lab window plays the part of Roblox (" . (BfLabRod != "" ? BfLabRod : "normal rod") . "); nothing sent, nothing learned")
+BfToast("Macro test on (" . (BfLabRod != "" ? BfLabRod : "normal rod") . ") - press Start. Tray > Macro test again ends it", "ok", 6000)
+return
+
 TwTest:
 if (MacroRunning)
 	{
@@ -12579,7 +12702,10 @@ BfTelSend(kind) {
 
 ; one request at a time, in the background; a failed one waits in a small queue (newest 20)
 BfTelPost(body) {
-	global BfTelUrl, BfTelReq, BfTelBody, BfTelT
+	global BfTelUrl, BfTelReq, BfTelBody, BfTelT, BfLabHwnd
+	; a Macro test (the rod lab) never reaches the stats sheet
+	if (BfLabHwnd)
+		return
 	if (IsObject(BfTelReq))
 		{
 		BfTelQueue(body)
@@ -27550,7 +27676,7 @@ Gui, Add, CheckBox, x%dgX% y1014 w220 h20 c%ColorText% vBfDodgeOn %dgChk% gSessi
 GeneralCtrls.Push(hC)
 IconTips[hC] := "Boss and hunt fish (Wyvern, Legionnaire Lamprey, Kerauno Wyrm, Styx Angler, Helios Sunray,`nTidecrasher Archon, Olympian Devil...) mark a spot on the bar - red, yellow, purple or a blue !`n- a moment before an attack lands there. BlueFisch moves the bar out from under the mark,`nas near the fish as it can, and back once it has gone. Normal rods only, and only in a fight`nthat has gone on 25 s (boss fights take minutes) or where a boss has thrown the bar."
 
-hC := AddPanel(CARDX, 1052, CARDW, 168)
+hC := AddPanel(CARDX, 1052, CARDW, 204)
 GeneralCtrls.Push(hC)
 Gui, Font, s8 Bold c%ColorMuted%, Segoe UI
 Gui, Add, Text, x%CX% y1062 w%TXW% h16 HwndhL, HELP IMPROVE BLUEFISCH
@@ -27580,6 +27706,24 @@ GeneralCtrls.Push(hC)
 SpecialBrushes[hC] := {brush: hBrushBorder, text: ColorAccentBGR}
 RoundCtrl(hC, 170, 24, 7)
 Gui, Font, s9 Norm c%ColorMuted%, Segoe UI
+Gui, Add, Text, x%CX% y1218 w%LW% h20 HwndhL, Tester code:
+GeneralCtrls.Push(hL)
+Gui, Add, Edit, x%IX% y1218 w%IW% h20 vBfTesterIn gBfTesterChanged Limit32 Password HwndhC, %BfTesterCode%
+GeneralCtrls.Push(hC)
+ThemedCtrls.Push(hC)
+IconTips[hC] := "Only for testers: the right code shows test tools in the tray menu.`nLeave empty if you weren't given one."
+return
+
+BfTesterChanged:
+GuiControlGet, BfTesterV, 1:, BfTesterIn
+BfTesterV := Trim(BfTesterV)
+IniWrite, %BfTesterV%, %SettingsFile%, GUI, TesterCode
+wasT := BfTesterOn
+BfTesterMenu(BfTesterV)
+if (BfTesterOn and !wasT)
+	BfToast("Tester tools on - they are in the tray menu", "ok", 4000)
+else if (!BfTesterOn and wasT)
+	BfToast("Tester tools off", "info", 3000)
 return
 
 ;====================================================================================================;
