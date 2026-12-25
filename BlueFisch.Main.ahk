@@ -21596,6 +21596,31 @@ NoiseGimmickTarget() {
 	NoisePendT := 0
 	return gz
 }
+; seconds to move the bar d px from rest and stop there: speeding up and braking at a, at most v fast
+BfPnTravel(d, v, a) {
+	return (d <= v * v / a) ? 2 * Sqrt(d / a) : d / v + v / a
+}
+
+; the same without stopping there: seconds until it gets d px away
+BfPnReach(d, v, a) {
+	return (d <= v * v / (2 * a)) ? Sqrt(2 * d / a) : d / v + v / (2 * a)
+}
+
+; where the bar's middle should be to catch a note. The fish close to the note: on the fish. Further
+;   apart but both within one bar: between them, the note towards one side of the bar and the fish
+;   towards the other, so progress keeps filling while the note is caught (in 20 recorded fights
+;   that was 48 of 119 notes, and the fish was given up for every one). Too far apart: on the note.
+;   The note is always at least 18 % of the bar's width from its side, the fish at least 6 %.
+BfPnCover(fishX, noteX, w, reach) {
+	if (fishX < 0 or w <= 0)
+		return noteX
+	d := Abs(fishX - noteX)
+	if (d <= reach)
+		return fishX
+	if (d > 0.76 * w)
+		return noteX
+	return noteX + ((fishX > noteX) ? 1 : -1) * (Max(0, d - 0.44 * w) + 0.32 * w) / 2
+}
 PinionPlan(fishX, noteX, ByRef isNote) {
 	global RunLeft, RunWidth, WindowWidth, WindowHeight, QpcFreq, NoteBias
 	global NoteLockY, NoteH, NoteFresh, NoteAllN
@@ -21763,10 +21788,7 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 			{
 			if (fishX >= 0)
 				{
-				if (fishX >= PnNoteX - reach and fishX <= PnNoteX + reach)
-					PnCoverX := fishX
-				else
-					PnCoverX := PnNoteX
+				PnCoverX := BfPnCover(fishX, PnNoteX, RunWidth, reach)
 				}
 			isNote := (PnCoverX != fishX and Abs(barC - PnCoverX) <= NoteHoldZone(RunWidth))
 			PnWhy := "hold"
@@ -21807,10 +21829,9 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 		PnWhy := "no note"
 		return fishX
 		}
-	if (fishX >= 0 and fishX >= noteX - reach and fishX <= noteX + reach)
-		cover := fishX
-	else
-		cover := noteX
+	cover := BfPnCover(fishX, noteX, RunWidth, reach)
+	; the note and the fish both in the bar: nothing is given up for this note
+	pnBoth := (fishX >= 0 and Abs(cover - fishX) < halfW)
 	; ---- when to leave the fish for this note: as late as possible and still in time ----
 	;   T_land    the note lands in tti seconds (its height and measured fall speed)
 	;   d         how far the bar's EDGE must travel: the bar catches a note along its width,
@@ -21826,13 +21847,13 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 	;   v = the fastest the bar has really moved this fight (at least 22 % of the window a second).
 	vBar := Max(WindowWidth * 0.22, Min(WindowWidth * 0.40, Max(BfPnVL, BfPnVR) * 0.9))
 	aBar := WindowWidth * 0.8
-	gapN := cover - barC
+	gapN := (pnBoth and cover != fishX) ? noteX - barC : cover - barC
 	dEdge := Max(0, Abs(gapN) - (halfW - RunWidth * 0.10))
 	vTo := BfPnV * ((gapN >= 0) ? 1 : -1)
 	tTurn := 0
 	if (vTo < 0)
 		tTurn := -vTo / aBar, dEdge := dEdge + (vTo * vTo) / (2 * aBar)
-	tMove := (dEdge <= vBar * vBar / aBar) ? 2 * Sqrt(dEdge / aBar) : dEdge / vBar + vBar / aBar
+	tMove := BfPnTravel(dEdge, vBar, aBar)
 	; the margin learns: a note lost while the bar was going for it adds to it, caught ones take
 	;   a little off (BfPnNotes)
 	tNeed := tTurn + tMove + 0.10 + BfPnMarginGet()
@@ -21847,7 +21868,7 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 		}
 	; Note priority 100 (default) = every note: no note is given up to save progress. Below 100,
 	;   a note that would leave too little progress (measured drain while away) is let go.
-	if (NoteBias < 100 and fishX >= 0 and cover != fishX)
+	if (NoteBias < 100 and fishX >= 0 and !pnBoth)
 		{
 		tOff := tti + Abs(cover - fishX) / vBar + 0.10
 		floor := 0.12 + (100 - NoteBias) * 0.005
@@ -21866,14 +21887,32 @@ PinionPlan(fishX, noteX, ByRef isNote) {
 			return fishX
 			}
 		}
-	; with 30 %+ progress in hand the bar goes with the note as soon as it is seen (it stays on the
-	;   fish only while the fish keeps the note well inside the bar): the recordings showed notes
-	;   appearing already inside the bar, the bar "waiting" on the fish for a second, the fish
-	;   dragging it away and the late dash missing by 50-120 px
-	if (!pnSpare and tti > tNeed + 0.04)
+	; ---- can the progress pay for it? ----
+	; Every note caught is a perfect catch, however long the fish is out of the bar. So the fish is
+	;   never kept for its own sake; only running out of progress (and losing the catch) stops a note.
+	;   The bill: progress drains only while the fish is really out of the bar, at the rate measured
+	;   this fight (11-13 % a second when not yet known):
+	;     on the way there, from when the bar's side has passed the fish;  0.08 s on the note;
+	;     on the way back, until the bar's side reaches the fish again (it need not stop for that).
+	;   Going now also pays for waiting under the note. 15 % or more left after all that: go now (a
+	;   note waited for is caught more surely - late dashes missed by 50-120 px in the recordings).
+	;   Less: stay on the fish, go at the last moment, come straight back. Not even 3 % left after
+	;   that: the note is let go.
+	if (!pnBoth and fishX >= 0 and PnProg >= 0)
 		{
-		PnWhy := "wait " . Round(tti - tNeed, 1) . "s"
-		return fishX
+		drain := (PnDrain > 0) ? Max(0.08, Min(0.30, PnDrain)) : 0.12
+		tStill := BfPnReach(Max(0, halfW + (fishX - barC) * ((cover >= barC) ? 1 : -1)), vBar, aBar)
+		tBack := BfPnReach(Max(0, Abs(cover - fishX) - halfW), vBar, aBar)
+		if (PnProg - drain * (Max(0, tMove - tStill) + 0.08 + tBack) < 0.03)
+			{
+			PnWhy := "skip: progress " . Round(PnProg * 100) . "% can't pay for it"
+			return fishX
+			}
+		if (PnProg - drain * (Max(0, tti - tStill) + 0.08 + tBack) < 0.15 and tti > tNeed + 0.04)
+			{
+			PnWhy := "wait " . Round(tti - tNeed, 1) . "s"
+			return fishX
+			}
 		}
 	PnState := 1
 	PnNoteX := noteX
