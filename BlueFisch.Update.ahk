@@ -20,6 +20,14 @@ BfUpdBranch() {
 	return RegExMatch(br, "^(main|dev)$") ? br : "main"
 }
 
+; true on a test build (dev channel). Read once: switching channel restarts BlueFisch
+BfIsTest() {
+	static t := ""
+	if (t = "")
+		t := (BfUpdBranch() = "dev")
+	return t
+}
+
 ; switch the update channel and install from it now (the launcher replaces every file that
 ;   differs from that branch's manifest, so going back to main also undoes a test build)
 BfUpdSetBranch(br) {

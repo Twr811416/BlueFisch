@@ -500,7 +500,7 @@ for SwI, SwD in [[SwitchRodKey, "SwitchToRod"], [SwitchSpearKey, "SwitchToSpear"
 	}
 Hotkey, IfWinActive
 
-Menu, Tray, Tip, BlueFisch
+Menu, Tray, Tip, % BfIsTest() ? "BlueFisch - TEST BUILD" : "BlueFisch"
 Menu, Tray, Add, Show BlueFisch, ShowGuiFromTray
 Menu, Tray, Default, Show BlueFisch
 Menu, Tray, Add, Open settings folder, OpenDataDir
@@ -820,11 +820,18 @@ PnlRender() {
 	PnlFillRR(g, 3 * s, 5 * s, W - 6 * s, H - 6 * s, 18 * s, 0x40000000)
 	PnlFillRRGrad(g, 0, 0, W - 2 * s, H - 4 * s, 16 * s, PnlTh.cardTop, PnlTh.cardBot)
 	PnlLineRR(g, 0.5 * s, 0.5 * s, W - 3 * s, H - 5 * s, 16 * s, PnlTh.edge, 1.2 * s)
-	PnlFillRR(g, 16 * s, 1 * s, W - 34 * s, 2 * s, 1 * s, PnlTh.edge)
+	PnlFillRR(g, 16 * s, 1 * s, W - 34 * s, 2 * s, 1 * s, BfIsTest() ? 0xFFF59E0B : PnlTh.edge)
 
 	; ---- header ----------------------------------------------------------------------------------
 	PnlFish(g, pad, 16 * s, s, PnlTh.accent)
-	PnlText(g, "BlueFisch", pad + 30 * s, 10 * s, 160 * s, 26 * s, 17 * s, PnlTh.text, 1)
+	tw := PnlText(g, "BlueFisch", pad + 30 * s, 10 * s, 160 * s, 26 * s, 17 * s, PnlTh.text, 1, 0, BfIsTest())
+	; test build: an amber TEST tag after the name
+	if (BfIsTest())
+		{
+		tx := pad + 30 * s + tw + 4 * s
+		PnlFillRR(g, tx, 15 * s, 38 * s, 17 * s, 8.5 * s, 0xFFF59E0B)
+		PnlText(g, "TEST", tx, 15 * s, 38 * s, 17 * s, 9.5 * s, 0xFF1A1200, 1, 1)
+		}
 	if (MacroPaused)
 		{
 		st := "PAUSED"
@@ -26028,8 +26035,26 @@ Gui, Margin, 0, 0
 Gui, Font, s14 Bold c%ColorText%, Segoe UI
 Gui, Add, Text, x20 y13 w320 h28, 🐟 BlueFisch
 Gui, Font, s8 Norm c%ColorMuted%, Segoe UI
-Gui, Add, Text, x22 y42 w320 h16 HwndhSubtitle, BlueFisch %BfVerText%  •  by 816  •  based on DeepFish 1.0.4 by Yato
-SpecialBrushes[hSubtitle] := {brush: hBrushBG, text: ColorMutedBGR}
+if (BfIsTest())
+	{
+	; test build: amber stripe along the top, a TEST BUILD tag by the name, amber subtitle
+	hBrushTest := DllCall("CreateSolidBrush", "UInt", 0x0B9EF5, "Ptr")
+	Gui, Add, Text, x0 y0 w%WINW% h4 HwndhTestStripe
+	SpecialBrushes[hTestStripe] := {brush: hBrushTest, text: 0x0B9EF5}
+	Gui, Font, s8 Bold c1A1200, Segoe UI
+	Gui, Add, Text, x168 y19 w92 h20 Center +0x200 HwndhTestTag, 🧪 TEST BUILD
+	SpecialBrushes[hTestTag] := {brush: hBrushTest, text: 0x00121A}
+	RoundCtrl(hTestTag, 92, 20, 10)
+	IconTips[hTestTag] := "Test build (dev channel): may break. Tray > Test builds (dev) goes back to the public version"
+	Gui, Font, s8 Norm cF59E0B, Segoe UI
+	Gui, Add, Text, x22 y42 w320 h16 HwndhSubtitle, Test build %BfVerText%  •  not the public version
+	SpecialBrushes[hSubtitle] := {brush: hBrushBG, text: 0x0B9EF5}
+	}
+else
+	{
+	Gui, Add, Text, x22 y42 w320 h16 HwndhSubtitle, BlueFisch %BfVerText%  •  by 816  •  based on DeepFish 1.0.4 by Yato
+	SpecialBrushes[hSubtitle] := {brush: hBrushBG, text: ColorMutedBGR}
+	}
 
 ; asking for a rod to be fixed, where everyone sees it (About > Request a rod fix)
 Gui, Font, s9 Bold cFFFFFF, Segoe UI
@@ -26204,7 +26229,7 @@ GuiControl, 1:Hide, %SbThumb%
 ;   window (the General page is twice its height - without this the bar only came after a scroll)
 ApplyScroll()
 
-Gui, Show, w%WINW% h%WINH%, BlueFisch
+Gui, Show, w%WINW% h%WINH%, % BfIsTest() ? "BlueFisch - TEST BUILD " . BfVerText : "BlueFisch"
 ; update check disabled in BlueFisch - it would download the original DeepFish over this fork
 gosub, RepaintGui
 
