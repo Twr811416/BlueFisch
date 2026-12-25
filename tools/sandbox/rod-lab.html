@@ -87,6 +87,14 @@ button:disabled{opacity:.45;cursor:default}
       <label for="fj"><span class="lv">Fish jumpiness <span id="fjv"></span></span><input id="fj" type="range" min="0" max="10" value="4"></label>
       <label for="sh"><span class="lv">Screen shake <span id="shv"></span></span><input id="sh" type="range" min="0" max="10" value="4"></label>
     </div>
+    <h2 style="margin-top:14px">Bar movement</h2>
+    <p class="hint">In track widths per second. BlueFisch measures these on real rods during fights; they will show up in the Fights sheet per rod.</p>
+    <div class="ctl">
+      <label for="au"><span class="lv">Rise (held) <span id="auv"></span></span><input id="au" type="range" min="0.3" max="4" step="0.05" value="1.35"></label>
+      <label for="ad"><span class="lv">Fall (let go) <span id="adv"></span></span><input id="ad" type="range" min="0.3" max="4" step="0.05" value="1.35"></label>
+      <label for="vm"><span class="lv">Top speed <span id="vmv"></span></span><input id="vm" type="range" min="0.2" max="2" step="0.05" value="0.75"></label>
+      <label for="bo"><span class="lv">Wall bounce <span id="bov"></span></span><input id="bo" type="range" min="0" max="0.6" step="0.05" value="0.3"></label>
+    </div>
     <div class="checks"><label class="inl"><input id="st" type="checkbox" checked>Falling stars</label><label class="inl"><input id="sp" type="checkbox" checked>Rod effects (sparkle, glow)</label></div>
     <p class="hint" id="note"></p>
   </section>
@@ -164,10 +172,10 @@ let MAC={on:false,st:'idle',t:0,was:false};
 const S={held:false,barX:0,barV:0,fishX:960,fishT:960,fishV:0,prog:25,onT:0,allT:0,perf:0,catches:0,losses:0,stars:[],shake:0,spark:0.5,sparkV:0.1,dir:1,over:0,t:0};
 let opt={};
 $('rod').innerHTML=Object.entries(RODS).map(([k,r])=>`<option value="${k}">${r.name}</option>`).join('');$('rod').value='astraeus';
-function readOpt(){opt={bw:+$('bw').value/100,fs:+$('fs').value,fj:+$('fj').value,sh:+$('sh').value,st:$('st').checked,sp:$('sp').checked};
- $('bwv').textContent=$('bw').value+' %';$('fsv').textContent=$('fs').value;$('fjv').textContent=$('fj').value;$('shv').textContent=$('sh').value}
+function readOpt(){opt={bw:+$('bw').value/100,fs:+$('fs').value,fj:+$('fj').value,sh:+$('sh').value,st:$('st').checked,sp:$('sp').checked,au:+$('au').value,ad:+$('ad').value,vm:+$('vm').value,bo:+$('bo').value};
+ $('bwv').textContent=$('bw').value+' %';$('fsv').textContent=$('fs').value;$('fjv').textContent=$('fj').value;$('shv').textContent=$('sh').value;for(const k of ['au','ad','vm','bo'])$(k+'v').textContent=(+$(k).value).toFixed(2)}
 function setRod(k){R=RODS[k]||RODS.normal;T=R.track;TW=T.r-T.l;$('bw').value=R.bw;$('note').textContent=R.note;readOpt();newFish()}
-['bw','fs','fj','sh','st','sp'].forEach(id=>$(id).addEventListener('input',readOpt));
+['bw','fs','fj','sh','st','sp','au','ad','vm','bo'].forEach(id=>$(id).addEventListener('input',readOpt));
 $('rod').addEventListener('change',e=>{setRod(e.target.value)});
 function newFish(){S.barX=T.l+TW*0.5-TW*opt.bw/2;S.barV=0;S.fishX=T.l+TW*(0.3+Math.random()*0.4);S.fishT=S.fishX;S.fishV=0;S.fk=0.75+Math.random()*0.5;S.fr=0.4+Math.random()*0.3;S.prog=25;S.perf=0;S.over=0;S.stars=[]}
 $('rs').addEventListener('click',()=>{newFish()});
@@ -183,9 +191,9 @@ function step(dt){
  if(MAC.on){if(MAC.st==='idle'){if(MAC.was&&!S.held){MAC.st='cast';MAC.t=1.2}MAC.was=S.held;return}
   if(MAC.st==='cast'){MAC.t-=dt;if(MAC.t<=0){MAC.st='reel';newFish()}return}}
  if(S.over>0){S.over-=dt;if(S.over<=0){if(MAC.on){MAC.st='idle';MAC.was=S.held}else newFish()}return}
- S.barV+=(S.held?1:-1)*TW*1.35*dt;S.barV=Math.max(-TW*0.75,Math.min(TW*0.75,S.barV));S.barX+=S.barV*dt;
+ S.barV+=(S.held?opt.au:-opt.ad)*TW*dt;S.barV=Math.max(-TW*opt.vm,Math.min(TW*opt.vm,S.barV));S.barX+=S.barV*dt;
  // a wall: the bar bounces back a little (a third of its speed) and settles
- if(S.barX<T.l){S.barX=T.l;S.barV=Math.abs(S.barV)>TW*0.05?-S.barV*0.3:0}if(S.barX+bw>T.r){S.barX=T.r-bw;S.barV=Math.abs(S.barV)>TW*0.05?-S.barV*0.3:0}
+ if(S.barX<T.l){S.barX=T.l;S.barV=Math.abs(S.barV)>TW*0.05?-S.barV*opt.bo:0}if(S.barX+bw>T.r){S.barX=T.r-bw;S.barV=Math.abs(S.barV)>TW*0.05?-S.barV*opt.bo:0}
  S.dir=S.held?1:-1;
  // the fish slides, as on ice: it speeds up towards where it is heading, overshoots and drifts
  //   back (speed and push from Fish speed, sudden new headings from Fish jumpiness)
@@ -279,7 +287,7 @@ let ROOM=null;(async()=>{try{ROOM=await window.claude?.use?.('room')}catch(e){}}
 $('tm').addEventListener('click',async()=>{const req={ask:'Test the real BlueFisch on the rod lab (watch live here)',rod:$('rod').value,rodName:R.name,settings:{...opt}};
  try{const can=ROOM?await ROOM.canSendToClaudeSession():'unavailable';
   if(can==='available'||can==='available_if_opened'){await ROOM.sendToClaudeSession(req,{deliver:'send',attachPresence:false});$('tms').textContent='Sent to Claude - the test shows up here as soon as it starts.';return}}catch(e){}
- $('tms').textContent='Ask Claude in the chat: "Test BlueFisch on '+R.name+'" - with these settings: bar '+$('bw').value+' %, fish speed '+opt.fs+', jumpiness '+opt.fj+', shake '+opt.sh+'.'});
+ $('tms').textContent='Ask Claude in the chat: "Test BlueFisch on '+R.name+'" - with these settings: bar '+$('bw').value+' %, fish speed '+opt.fs+', jumpiness '+opt.fj+', shake '+opt.sh+', bar rise '+opt.au+', fall '+opt.ad+', top speed '+opt.vm+'.'});
 $('sv').addEventListener('click',async()=>{if(!DB)return;$('sv').disabled=true;$('svs').textContent='Saving...';
  try{const c=document.createElement('canvas');c.width=1920;c.height=1080;const cc=c.getContext('2d');cc.drawImage(cv,0,0);cc.drawImage(ink,0,0);
   let asset='';if(AS){const blob=await new Promise(r=>c.toBlob(r,'image/png'));asset=(await AS.upload(blob)).id}

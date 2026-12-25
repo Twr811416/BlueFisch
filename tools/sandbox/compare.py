@@ -6,7 +6,9 @@ BlueFisch plays the lab blind (screen pixels only). Afterwards its own fight rec
 up with the lab's true positions (run.json from bridge.js), and the differences show how often it
 read the bar or the fish wrong.
 
-  python3 compare.py run.json fight1.csv [fight2.csv ...] [--seen out.json]
+  python3 compare.py run.json fight1.csv [fight2.csv ...] [--seen out.json] [--base]
+
+--base scores the base reader's shadow columns (seeL, seeR, seeFish) instead of the current reader.
 
 --seen writes run.json again with what BlueFisch read added to each frame (index 7:
 [barL, barR, fish] as read, fish -1 when not seen; 0 where it has no reading), so the lab's
@@ -28,11 +30,18 @@ def at(truth, ts, ms):
     k = (ms - a[0]) / (b[0] - a[0]) if b[0] > a[0] else 0
     return tuple(a[j] + (b[j] - a[j]) * k for j in (1, 2, 3)) if a[4] and b[4] else None
 
-def load_fight(p):
+def load_fight(p, see=False):
+    """(ms, bar middle, bar width, fish) per row: what the current reader saw, or with see=True
+    what the base reader saw (its shadow columns seeL, seeR, seeFish; -1 = nothing)."""
     out = []
     for r in csv.DictReader(open(p, encoding='utf-8-sig')):
-        try: out.append((float(r['ms']), float(r['barC']), float(r['barW']), float(r['fish'])))
-        except (KeyError, ValueError): pass
+        try:
+            if see:
+                l, rr = float(r['seeL']), float(r['seeR'])
+                if l < 0: continue
+                out.append((float(r['ms']), (l + rr) / 2, rr - l, float(r['seeFish'])))
+            else: out.append((float(r['ms']), float(r['barC']), float(r['barW']), float(r['fish'])))
+        except (KeyError, ValueError, TypeError): pass
     return out
 
 def align(truth, ts, fight):
@@ -53,7 +62,8 @@ def align(truth, ts, fight):
 
 def pct(xs, q): xs = sorted(xs); return xs[min(len(xs) - 1, int(len(xs) * q))] if xs else float('nan')
 
-args = sys.argv[1:]; seen_out = None
+args = sys.argv[1:]; seen_out = None; use_see = '--base' in args
+if use_see: args.remove('--base')
 if '--seen' in args:
     i = args.index('--seen'); seen_out = args[i + 1]; del args[i:i + 2]
 truth = load_truth(args[0]); ts = [t[0] for t in truth]
@@ -62,6 +72,7 @@ allc, allw, allf, n = [], [], [], 0
 for p in args[1:]:
     fight = load_fight(p)
     off = align(truth, ts, fight) if fight else None
+    if use_see and off is not None: fight = load_fight(p, see=True)   # lined up by the current reader's clock
     if off is None:
         print(f'{p.split("/")[-1]}: could not line up with the lab (no fight there?)'); continue
     c, w, f, wrongW, wrongF = [], [], [], 0, 0

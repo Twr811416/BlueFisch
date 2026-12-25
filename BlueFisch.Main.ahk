@@ -5053,7 +5053,8 @@ BfRecStart() {
 	if (SpecialRod = "Bellona's Waraxe")
 		BfRec := "ms,bar1,width1,fish1,left,bar2,width2,fish2,right,seen`r`n"
 	else
-		BfRec := "ms,barC,barW,fish,note,noteY,noteLandY,nextNote,notesSeen,target,onNote,why,progress,resonance,mouseDown`r`n"
+		BfRec := "ms,barC,barW,fish,note,noteY,noteLandY,nextNote,notesSeen,target,onNote,why,progress,resonance,mouseDown,seeL,seeR,seeFish`r`n"
+	BfSeeShadow("reset", 0, 0, "")
 	BfRecT0 := A_TickCount, BfRecLast := 0, BfRecWhy := ""
 }
 
@@ -5092,7 +5093,7 @@ BfRecBel() {
 
 BfRecFrame(fish, note, target, onNote) {
 	global BfRec, BfRecT0, BfRecLast, BfRecWhy, RunLeft, RunWidth, NoteLockY, NoteH, NoteNextX, NoteAllN
-	global PnWhy, PnProg, PnRes, PrecisionDown, BfWatch
+	global PnWhy, PnProg, PnRes, PrecisionDown, BfWatch, pCaptureBits, CaptureW, CaptureH, FishBarLeft
 	if (BfRec = "")
 		return
 	t := A_TickCount - BfRecT0
@@ -5106,7 +5107,21 @@ BfRecFrame(fish, note, target, onNote) {
 	BfRec .= t . "," . Round(RunLeft + RunWidth / 2) . "," . Round(RunWidth) . "," . Round(fish) . "," . Round(note)
 		. "," . Round(NoteLockY) . "," . Round(NoteH) . "," . Round(NoteNextX) . "," . NoteAllN . "," . Round(target)
 		. "," . (onNote ? 1 : 0) . "," . StrReplace(PnWhy, ",", ";") . "," . (PnProg >= 0 ? Round(PnProg * 100) : "") . "," . (PnRes ? 1 : 0)
-		. "," . ((BfWatch ? GetKeyState("LButton", "P") : PrecisionDown) ? 1 : 0) . "`r`n"
+		. "," . ((BfWatch ? GetKeyState("LButton", "P") : PrecisionDown) ? 1 : 0)
+	; the base reader in shadow mode (the rod lab's tests only, BF_SHADOW set): what it and the
+	;   filter made of this frame, beside what the current reader saw. Off for players: it costs
+	;   about 7 ms a frame until it is made faster
+	static shOn := ""
+	if (shOn = "")
+		{
+		EnvGet, shEnv, BF_SHADOW
+		shOn := (shEnv != "") ? 1 : 0
+		}
+	see := {barL: -1, barR: -1, fish: -1}
+	if (shOn)
+		BfSeeShadow(pCaptureBits, CaptureW, CaptureH, see)
+	BfRec .= "," . (see.barL >= 0 ? Round(FishBarLeft + see.barL) . "," . Round(FishBarLeft + see.barR) : "-1,-1")
+		. "," . (see.fish >= 0 ? Round(FishBarLeft + see.fish) : -1) . "`r`n"
 }
 
 BfRecEnd(why) {
@@ -6795,6 +6810,414 @@ BfAstraPick(rows, d, x, ref, ByRef best, ByRef bestN) {
 		best := x, bestN := n
 }
 
+;====================================================================================================;
+;
+;   BASE READER (Perception)  -  one way of seeing every rod's bar and fish, from pixels only
+;
+;     Built on what every reeling minigame shares, not on colours:
+;       - the fish is a thin mark that runs the height of the track and is darker (or lighter)
+;         than what is a few pixels either side of it;
+;       - a bar's sides are rim lines or clean steps in brightness, top to bottom; a small blob
+;         (a star, a sparkle) is not a side; the track looks the same either side of the bar;
+;       - a bar keeps its width, and many rods draw a centerpiece at its exact middle.
+;     Rods differ only in parameters (BfSeeParams). Measured on 24 real frames of 8 rods and
+;     160 rod-lab frames before use (tools/sandbox).
+;
+;     BfSee(pBits, W, H, wPrior, lastFx, out) reads rows of a top-down 32-bit capture W wide and
+;     H tall (the track's inside) and fills out: barL, barR (-1 if none), fish (-1 if none),
+;     score. Positions are relative to the capture's left edge. No globals are read or written.
+;
+;====================================================================================================;
+
+BfSeeParams() {
+	static p := ""
+	if (!IsObject(p))
+		p := {markT: 30, markRows: 4, sideRows: 5, markMaxW: 14, edgeT: 42, edgeRows: 5, blobW: 0.05, endPen: 40, pairBonus: 20, midBonus: 15, wPen: 1.5}
+	return p
+}
+
+BfSee(pBits, W, H, wPrior, lastFx, out) {
+	static fr := [0.15, 0.3, 0.45, 0.55, 0.7, 0.85], n := 6, buf, bufW := 0
+	out.barL := -1, out.barR := -1, out.fish := -1, out.score := 0
+	if (!pBits or W < 60 or W > 8000 or H < 6)
+		return false
+	prm := BfSeeParams()
+	sc := W / 776, d := Max(5, Round(7 * sc)), m := Max(3, Round(6 * sc))
+	if (W != bufW)
+		VarSetCapacity(buf, W * n * 2, 0), bufW := W
+	; 1) brightness of each row (kept for the checks), and the column profile (sum of rows)
+	P := []
+	Loop, %W%
+		P[A_Index - 1] := 0
+	Loop, %n%
+		{
+		i := A_Index - 1
+		base := pBits + Round((H - 1) * fr[A_Index]) * W * 4, off := i * W * 2
+		x := 0
+		while (x < W)
+			{
+			c := NumGet(base + 0, x * 4, "UInt"), v := ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)
+			NumPut(v, buf, off + x * 2, "UShort"), P[x] += v
+			x++
+			}
+		}
+	; prefix sums of the profile: the mean of any span in one step
+	Pc := [], Pc[0] := 0
+	Loop, %W%
+		Pc[A_Index] := Pc[A_Index - 1] + P[A_Index - 1]
+	; 2) marks: thin and darker/lighter than both sides; found on the profile, then checked row
+	;    by row (most rows, same direction)
+	T := prm.markT, Tp := T * n * 0.5, maxW := prm.markMaxW * sc
+	marks := [], cs := -1, cpol := 0, x := d
+	while (x <= W - d)
+		{
+		pol := 0
+		if (x < W - d)
+			{
+			v := P[x], a := P[x - d], b := P[x + d]
+			pol := (v < a - Tp and v < b - Tp) ? -1 : (v > a + Tp and v > b + Tp) ? 1 : 0
+			}
+		if (pol != 0 and cs >= 0 and pol = cpol and x - ce <= 2)
+			ce := x
+		else
+			{
+			if (cs >= 0 and ce - cs <= maxW)
+				{
+				hits := BfSeeRowsHit(buf, W, n, cs, ce, d, T, cpol)
+				if (hits >= prm.markRows)
+					marks.Push({x: (cs + ce) / 2, pol: cpol, hits: hits})
+				}
+			cs := (pol != 0) ? x : -1, ce := x, cpol := pol
+			}
+		x++
+		}
+	; a rimmed line (a dark core with light outlines, or the reverse) shows as two or three thin
+	;   lines side by side: they are one line - a fish - and never a bar's side (rim = 1)
+	if (marks.Length() > 1)
+		{
+		mg := [], i := 1
+		while (i <= marks.Length())
+			{
+			j := i
+			while (j < marks.Length() and marks[j + 1].x - marks[j].x <= 2 * d + 2 and marks[j + 1].pol != marks[j].pol)
+				j++
+			if (j = i)
+				mg.Push(marks[i])
+			else
+				{
+				hb := 0
+				Loop, % j - i + 1
+					hb := Max(hb, marks[i + A_Index - 1].hits)
+				mg.Push({x: (marks[i].x + marks[j].x) / 2, pol: 0, hits: hb, rim: 1})
+				}
+			i := j + 1
+			}
+		marks := mg
+		}
+	; 3) edges: a brightness step on most rows, same direction
+	Te := prm.edgeT, edges := [], es := -1, x := 2
+	while (x <= W - 2)
+		{
+		sg := 0
+		if (x < W - 2)
+			{
+			g := P[x + 2] - P[x - 2]
+			if (Abs(g) >= Te * n * 0.6 and BfSeeStepRows(buf, W, n, x, Te, g > 0 ? 1 : -1) >= prm.edgeRows)
+				sg := (g > 0) ? 1 : -1
+			}
+		if (sg != 0 and es >= 0 and sg = esg and x - ee <= 3)
+			ee := x
+		else
+			{
+			if (es >= 0)
+				edges.Push({x: (es + ee) / 2, sg: esg})
+			es := (sg != 0) ? x : -1, ee := x, esg := sg
+			}
+		x++
+		}
+	; 4) how strongly each place looks like a bar's side. A blob is an up-step and a down-step
+	;    close together with the same background either side: drawn on something, not a side
+	str := {}, kind := {}, feats := []
+	for i, mk in marks
+		{
+		feats.Push(mk.x)
+		; a bar's side runs the full height of the track: a line on fewer rows (an arrow drawn
+		;   inside the bar) can be a fish but never a side
+		if (!mk.rim and mk.hits >= prm.sideRows)
+			str[mk.x] := 60 * mk.hits / n, kind[mk.x] := mk.pol
+		}
+	for i, e in edges
+		{
+		feats.Push(e.x), blob := false
+		for j, f in edges
+			if (f.sg = -e.sg and Abs(f.x - e.x) < prm.blobW * W)
+				{
+				lo := Min(e.x, f.x), hi := Max(e.x, f.x)
+				if (Abs(P[Max(0, Round(lo - m))] - P[Min(W - 1, Round(hi + m))]) < 25 * n)
+					blob := true
+				}
+		if (!blob)
+			{
+			step := Abs(P[Min(W - 1, Round(e.x + m))] - P[Max(0, Round(e.x - m))]) / n
+			str[e.x] := Max(str.HasKey(e.x) ? str[e.x] : 0, Min(60, step * 0.6))
+			}
+		}
+	; 5) the best pair of sides
+	cand := [0]
+	for k in str
+		cand.Push(k)
+	cand.Push(W - 1)
+	best := "", bA := -1, bB := -1
+	for i, a in cand
+		for j, b in cand
+			{
+			bw := b - a
+			if (bw < 0.05 * W or bw > 0.98 * W)
+				continue
+			atL := (a <= 0.01 * W), atR := (b >= 0.99 * W)
+			sco := (str.HasKey(a) ? str[a] : 0) + (str.HasKey(b) ? str[b] : 0) - (atL + atR) * prm.endPen
+			; negative search: the track looks the same on both sides of the bar
+			if (!atL and !atR)
+				sco -= 0.5 * Abs(BfSeeMean(Pc, W, n, a - 3 * m, a - m) - BfSeeMean(Pc, W, n, b + m, b + 3 * m))
+			if (kind.HasKey(a) and kind.HasKey(b) and kind[a] = kind[b])
+				sco += prm.pairBonus
+			cm := (a + b) / 2
+			for k, f in feats
+				if (f > a + m and f < b - m and Abs(f - cm) <= Max(4, 0.02 * bw))
+					{
+					sco += prm.midBonus
+					break
+					}
+			if (wPrior > 0)
+				sco -= prm.wPen * Abs(bw - wPrior)
+			if (best = "" or sco > best)
+				best := sco, bA := a, bB := b
+			}
+	if (bA >= 0)
+		out.barL := bA, out.barR := bB, out.score := best
+	; 6) the fish: a mark that is not one of the bar's sides, preferring one away from the bar's
+	;    middle (the centerpiece); the most rows wins, then the one nearest where the fish was
+	fx := -1, fh := 0, mid := (bA >= 0) ? (bA + bB) / 2 : -1
+	Loop, 2
+		{
+		pass := A_Index
+		for i, mk in marks
+			{
+			if (bA >= 0 and (Abs(mk.x - bA) <= d + 3 or Abs(mk.x - bB) <= d + 3))
+				continue
+			if (pass = 1 and mid >= 0 and Abs(mk.x - mid) <= 10 * sc)
+				continue
+			if (mk.hits > fh or (mk.hits = fh and lastFx >= 0 and Abs(mk.x - lastFx) < Abs(fx - lastFx)))
+				fx := mk.x, fh := mk.hits
+			}
+		if (fx >= 0)
+			break
+		}
+	out.fish := fx, out.marks := marks, out.edges := edges
+	return (bA >= 0)
+}
+
+; rows where columns cs..ce hold a mark of polarity pol (darker -1 / lighter 1 than both sides)
+BfSeeRowsHit(ByRef buf, W, n, cs, ce, d, T, pol) {
+	hits := 0
+	Loop, %n%
+		{
+		off := (A_Index - 1) * W * 2, x := Max(d, cs - 1)
+		while (x <= Min(W - 1 - d, ce + 1))
+			{
+			v := NumGet(buf, off + x * 2, "UShort"), a := NumGet(buf, off + (x - d) * 2, "UShort"), b := NumGet(buf, off + (x + d) * 2, "UShort")
+			if ((pol < 0 and v < a - T and v < b - T) or (pol > 0 and v > a + T and v > b + T))
+				{
+				hits++
+				break
+				}
+			x++
+			}
+		}
+	return hits
+}
+
+; rows with a step of at least T at column x in direction sg
+BfSeeStepRows(ByRef buf, W, n, x, T, sg) {
+	k := 0
+	Loop, %n%
+		{
+		off := (A_Index - 1) * W * 2
+		g := NumGet(buf, off + (x + 2) * 2, "UShort") - NumGet(buf, off + (x - 2) * 2, "UShort")
+		k += (sg > 0) ? (g >= T) : (g <= -T)
+		}
+	return k
+}
+
+; mean brightness (per row, 0..765) of columns a..b from the profile's prefix sums
+BfSeeMean(S, W, n, a, b) {
+	a := Max(0, Round(a)), b := Min(W - 1, Round(b))
+	if (b < a)
+		return 0
+	return (S[b + 1] - S[a]) / ((b - a + 1) * n)
+}
+
+; ---- shadow mode: the base reader and the filter run beside the current readers, and what they
+;   make of each frame is only recorded (seeL, seeR, seeFish in the fight recordings)
+BfSeeShadow(pBits, W, H, out) {
+	global QpcFreq
+	static lastFx := -1
+	if (pBits = "reset")
+		{
+		BfTrk("reset"), lastFx := -1
+		return
+		}
+	g := BfTrk("get")
+	BfSee(pBits, W, H, g.barW, lastFx, out)
+	DllCall("QueryPerformanceCounter", "Int64*", qn)
+	BfTrk("update", out, qn / (QpcFreq ? QpcFreq : 1000), W)
+	g := BfTrk("get")
+	out.barL := g.ok ? g.barMid - (g.barW > 0 ? g.barW : 0) / 2 : -1
+	out.barR := g.ok ? g.barMid + (g.barW > 0 ? g.barW : 0) / 2 : -1
+	if (g.ok and g.barW <= 0)
+		out.barL := -1, out.barR := -1
+	out.fish := g.fishOk ? g.fish : -1
+	lastFx := out.fish
+	return g.ok
+}
+
+;====================================================================================================;
+;
+;   STATE ESTIMATION  -  turns the base reader's raw readings into steady positions and speeds
+;
+;     One alpha-beta filter each for the bar's middle and the fish (a steady-state Kalman filter
+;     for "moves with a speed that changes a little"): each frame it predicts where the thing
+;     should be by now from its last place and speed, then moves part of the way towards the new
+;     reading. On top of that:
+;       - gating: a reading too far from the prediction is a misread and is not used (three in a
+;         row means the thing really jumped, so the filter starts again from the reading);
+;       - dropouts: with no reading it keeps going on its last speed for a short while;
+;       - width: the bar never changes width in a fight, so it is learned (median of readings
+;         with both sides in view) and a bar with one side out of view or misread still gets its
+;         middle from the side that is seen;
+;       - look-ahead: readings are already old when the button is pressed; Ahead() gives where
+;         a thing will be after a delay, from its filtered speed.
+;     Positions are in capture pixels, times in seconds. State lives here only.
+;
+;     BfTrk("reset")                    a new fight
+;     BfTrk("update", obs, t, W)        obs = {barL, barR, fish} from BfSee (-1 = not seen)
+;     BfTrk("get")                      {ok, barMid, barW, barV, fishOk, fish, fishV, t}
+;
+;====================================================================================================;
+
+BfTrk(cmd, obs := "", t := 0, W := 0) {
+	static st := ""
+	static prm := {aBar: 0.6, bBar: 0.3, aFish: 0.7, bFish: 0.35, gateBar: 0.12, gateFish: 0.2, coast: 0.4, wN: 15}
+	if (cmd = "reset" or !IsObject(st))
+		{
+		st := {bar: BfTrkNew(), fish: BfTrkNew(), ws: [], w: 0}
+		if (cmd = "reset")
+			return
+		}
+	if (cmd = "get")
+		return {ok: st.bar.ok, barMid: st.bar.x, barW: st.w, barV: st.bar.v, fishOk: st.fish.ok, fish: st.fish.x, fishV: st.fish.v, t: st.bar.t}
+	if (cmd != "update" or !IsObject(obs) or W < 60)
+		return
+	; ---- the bar: its width first, then a reading of its middle -------------------------------
+	z := -1, edge := 0.01 * W
+	if (obs.barL >= 0 and obs.barR > obs.barL)
+		{
+		l := obs.barL, r := obs.barR, inL := (l > edge), inR := (r < W - 1 - edge)
+		if (inL and inR)
+			{
+			st.ws.Push(r - l)
+			if (st.ws.Length() > prm.wN)
+				st.ws.RemoveAt(1)
+			; misreadings are only ever short (an arrow or a mark inside the bar taken for a
+			;   side), so the width is taken from the wider readings
+			st.w := BfTrkPct(st.ws, 0.8)
+			}
+		bw := st.w
+		if (bw <= 0)
+			z := (l + r) / 2
+		else if (inL and inR and Abs((r - l) - bw) <= 0.08 * bw)
+			z := (l + r) / 2
+		else if (!inL and inR)
+			z := r - bw / 2
+		else if (inL and !inR)
+			z := l + bw / 2
+		else
+			{
+			; one side misread: keep the side that agrees with where the bar should be now
+			pz := st.bar.ok ? st.bar.x + st.bar.v * (t - st.bar.t) : (l + r) / 2
+			z1 := l + bw / 2, z2 := r - bw / 2
+			z := (Abs(z1 - pz) <= Abs(z2 - pz)) ? z1 : z2
+			}
+		}
+	BfTrkStep(st.bar, z, t, prm.aBar, prm.bBar, prm.gateBar * W, prm.coast)
+	BfTrkStep(st.fish, obs.fish, t, prm.aFish, prm.bFish, prm.gateFish * W, prm.coast)
+}
+
+BfTrkNew() {
+	return {ok: false, x: 0, v: 0, t: 0, miss: 0, seenT: 0}
+}
+
+; one alpha-beta step for one thing (f is changed in place); z < 0 = not seen this frame
+BfTrkStep(f, z, t, a, b, gate, coast) {
+	dt := f.ok ? t - f.t : 0
+	if (dt < 0 or dt > 1)
+		f.ok := false, dt := 0
+	if (z < 0)
+		{
+		; not seen: keep going on the last speed for a while, then let go
+		if (f.ok)
+			{
+			f.x += f.v * dt, f.t := t
+			if (t - f.seenT > coast)
+				f.ok := false
+			}
+		return
+		}
+	if (!f.ok)
+		{
+		f.ok := true, f.x := z, f.v := 0, f.t := t, f.seenT := t, f.miss := 0
+		return
+		}
+	xp := f.x + f.v * dt, res := z - xp
+	if (Abs(res) > gate)
+		{
+		; far from where it should be: a misread, unless it keeps happening (then it moved)
+		f.miss++
+		if (f.miss >= 3)
+			f.x := z, f.v := 0, f.miss := 0, f.seenT := t
+		else
+			f.x := xp
+		f.t := t
+		return
+		}
+	f.miss := 0, f.x := xp + a * res, f.t := t, f.seenT := t
+	if (dt > 0.001)
+		f.v += b * res / dt
+}
+
+; where a filtered thing will be after delay seconds (from its speed); -1 if not tracked
+BfTrkAhead(which, delay) {
+	g := BfTrk("get")
+	if (which = "fish")
+		return g.fishOk ? g.fish + g.fishV * delay : -1
+	return g.ok ? g.barMid + g.barV * delay : -1
+}
+
+BfTrkMedian(a) {
+	return BfTrkPct(a, 0.5)
+}
+
+; the value below which a share q of the list lies
+BfTrkPct(a, q) {
+	if (!a.Length())
+		return 0
+	srt := ""
+	for i, v in a
+		srt .= Format("{:08.2f}", v) . "`n"
+	Sort, srt
+	return StrSplit(Trim(srt, "`n"), "`n")[Max(1, Min(a.Length(), Ceil(a.Length() * q)))] + 0
+}
+
 BfDodgeFree(c, bad) {
 	for i, b in bad
 		if (c > b[1] and c < b[2])
@@ -7738,14 +8161,29 @@ if (MgInPlay or BfCommit = "" or BfUpdateReady)
 try
 	{
 	BfUpdReq := ComObjCreate("WinHttp.WinHttpRequest.5.1")
-	BfUpdReq.Open("GET", "https://api.github.com/repos/Twr811416/BlueFisch/commits/main", true)
+	; the release manifest's version line: it only changes on a real release (other changes to the
+	;   repository - tools, the rod lab - never announce an update), and GitHub's file server has
+	;   no hourly limit for it
+	BfUpdReq.Open("GET", "https://raw.githubusercontent.com/Twr811416/BlueFisch/main/manifest.txt", true)
 	BfUpdReq.SetRequestHeader("User-Agent", "BlueFisch")
-	BfUpdReq.SetRequestHeader("Accept", "application/vnd.github.sha")
+	BfUpdReq.SetRequestHeader("Cache-Control", "no-cache")
 	BfUpdReq.Send()
 	BfUpdPolls := 0
 	SetTimer, BfUpdPoll, 500
 	}
 return
+
+; true if version a (like 2.8.10) is newer than b; an unreadable b counts as older
+BfVerNewer(a, b) {
+	pa := StrSplit(a, "."), pb := StrSplit(b, ".")
+	Loop, 3
+		{
+		x := (pa[A_Index] != "") ? pa[A_Index] + 0 : 0, y := (pb[A_Index] != "") ? pb[A_Index] + 0 : 0
+		if (x != y)
+			return (x > y)
+		}
+	return false
+}
 
 BfUpdPoll:
 BfUpdPolls++
@@ -7771,11 +8209,14 @@ try
 	{
 	if (BfUpdReq.Status = 200)
 		{
-		BfUpdSha := Trim(BfUpdReq.ResponseText)
-		if (RegExMatch(BfUpdSha, "^[0-9a-f]{40}$") and BfUpdSha != BfCommit)
+		; only a well-formed version line is trusted; anything else counts as "couldn't check"
+		BfUpdSha := ""
+		if (RegExMatch(SubStr(BfUpdReq.ResponseText, 1, 200), "i)^\x{FEFF}?version=(\d{1,3}\.\d{1,3}\.\d{1,3})\r?\n", vm))
+			BfUpdSha := vm1
+		if (BfUpdSha != "" and BfVerNewer(BfUpdSha, BfVer))
 			{
 			BfUpdateReady := true
-			BfLog("Update available: " . SubStr(BfUpdSha, 1, 7))
+			BfLog("Update available: " . BfUpdSha)
 			BfUpdBtnText("⬇  Update now")
 			if (BfUpdManual)
 				{
@@ -7785,7 +8226,7 @@ try
 				}
 			BfToast("Update available - General > Update now (or the tray menu) installs it", "info", 7000)
 			}
-		else if (BfUpdManual and RegExMatch(BfUpdSha, "^[0-9a-f]{40}$"))
+		else if (BfUpdManual and BfUpdSha != "")
 			{
 			BfUpdBtnText("✓  Up to date")
 			BfToast("BlueFisch is up to date (" . BfVerText . ")", "ok", 4000)
@@ -11982,7 +12423,7 @@ BfTelRod() {
 ;   the fish was inside the bar. ok turns 0 when no catch pop-up follows.
 BfTelFightSum(why, n, inside) {
 	global BfTel, BfTelOn, BfRodName, BfRodEnch, SpecialRod, ControlMode, Kp, Kd, StoppingDistanceMultiplier
-	global WhiteBarSize, FishBarLeft, FishBarRight, BfFightT, BfPnLand, BfPnCatch, BfWatch, BfBossN
+	global WhiteBarSize, FishBarLeft, FishBarRight, BfFightT, BfPnLand, BfPnCatch, BfWatch, BfBossN, BfPhys
 	; a fight you played is a lesson, not a result of BlueFisch's steering values, and a boss's
 	;   attacks say nothing about them either
 	if (BfWatch or BfBossFight())
@@ -11990,12 +12431,15 @@ BfTelFightSum(why, n, inside) {
 	if (BfTelOn != 1 or !IsObject(BfTel) or n < 40 or ControlMode = "Manual" or BfTel.fl.MaxIndex() >= 120)
 		return
 	span := FishBarRight - FishBarLeft
+	; how this rod's bar moves, once BlueFisch has measured it well (track widths per s and s^2)
+	phOk := (IsObject(BfPhys) and span > 0 and BfPhys.nUp >= 40 and BfPhys.nDn >= 40 and BfPhys.vMax > 0)
 	BfTel.fl.Push({r: (BfRodName != "") ? BfRodName : "(not read)", e: BfRodEnch, m: SpecialRod, c: ControlMode
 		, w: (span > 0) ? Round(WhiteBarSize * 100 / span, 1) : ""
 		, kp: Round(Kp, 3), kd: Round(Kd, 3), sd: Round(StoppingDistanceMultiplier, 3)
 		, on: Round(inside * 100 / n, 1), ok: 1, why: (why = "") ? "bargone" : why
 		, nl: (SpecialRod = "Pinions Aria") ? BfPnLand : "", nc: (SpecialRod = "Pinions Aria") ? BfPnCatch : ""
-		, s: BfFightT ? Round((A_TickCount - BfFightT) / 1000) : ""})
+		, s: BfFightT ? Round((A_TickCount - BfFightT) / 1000) : ""
+		, au: phOk ? Round(BfPhys.aUp / span, 3) : "", ad: phOk ? Round(BfPhys.aDn / span, 3) : "", vm: phOk ? Round(BfPhys.vMax / span, 3) : ""})
 }
 
 ; a rod fight ended: how it ended and how much of it the fish was inside the bar

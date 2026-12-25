@@ -80,6 +80,7 @@ GL="$WORK/out/games.log"; : > "$GL"
 W() { winepath -w "$1" 2>/dev/null || echo "Z:${1//\//\\}"; }
 # account A bites fast and needs 2 shakes; B bites slower and goes straight to the reel
 if [ -n "${BF_SANDBOX:-}" ]; then
+	export BF_SHADOW=1   # the base reader records what it sees (shadow mode) in lab tests
 	# the rod lab instead of the fake game: bridge.js plays it, standin.ahk is its Roblox window
 	SB="$WORK/sandbox"; mkdir -p "$SB"; echo 0 > "$SB/in.txt"
 	node "$REPO/tools/sandbox/bridge.js" "$SB" "$BF_SANDBOX" "$((SECS + 20))" "${BF_SANDBOX_SET:-}" >"$SB/bridge.out" 2>&1 &

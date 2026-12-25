@@ -34,7 +34,8 @@ const HEAD = {
   Rarities: ['Received', 'Install ID', 'Version', 'Rarity', 'Count'],
   'Lost fights': ['Received', 'Install ID', 'Nickname', 'Version', 'Rod', 'Enchantments', 'Mode', 'Control', 'Ended', 'Rows', 'Recording'],
   Fights: ['Received', 'Install ID', 'Version', 'Rod', 'Enchantments', 'Mode', 'Control', 'Bar width %', 'Kp', 'Kd',
-    'Stopping', 'On fish %', 'Caught', 'Ended', 'Seconds', 'Notes landed', 'Notes caught'],
+    'Stopping', 'On fish %', 'Caught', 'Ended', 'Seconds', 'Notes landed', 'Notes caught',
+    'Bar rise', 'Bar fall', 'Bar top speed'],
   Crashes: ['Received', 'Install ID', 'Nickname', 'Version', 'Type', 'Message', 'Where', 'Line', 'Method', 'Rod',
     'Special rod', 'Control', 'Windows', 'AHK', 'End of log'],
   Shots: ['Received', 'Install ID', 'Nickname', 'Version', 'Why', 'Rod', 'Enchantments', 'Special rod', 'Picture',
@@ -124,6 +125,8 @@ function str(v, n) {
   return /^[=+\-@]/.test(s) ? "'" + s : s;   // never let a value turn into a formula
 }
 function num(v) { const x = Number(v); return isFinite(x) && v !== '' && v !== null ? x : ''; }
+// a number only if it lies in lo..hi (anything else from a client is dropped)
+function rng(v, lo, hi) { const x = num(v); return x !== '' && x >= lo && x <= hi ? x : ''; }
 function n0(v) { const x = Number(v); return isFinite(x) ? Math.max(0, Math.min(x, 1e6)) : 0; }
 function list(v) { return Array.isArray(v) ? v : (v && typeof v === 'object' ? Object.values(v) : []); }
 function map(v) { return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
@@ -135,6 +138,11 @@ function sheet(name) {
     sh = ss.insertSheet(name);
     sh.getRange(1, 1, 1, HEAD[name].length).setValues([HEAD[name]]).setFontWeight('bold');
     sh.setFrozenRows(1);
+  } else {
+    // a tab made before new columns were added: give them their headings
+    const c0 = headerCol(sh), want = HEAD[name] || [];
+    const have = sh.getRange(1, c0, 1, want.length).getValues()[0];
+    want.forEach((h, k) => { if (have[k] === '' || have[k] === null) sh.getRange(1, c0 + k).setValue(h).setFontWeight('bold'); });
   }
   return sh;
 }
@@ -214,7 +222,9 @@ function store(d) {
     num(f.kp) !== '' && f.kp >= 0.05 && f.kp <= 2 && num(f.kd) !== '' && f.kd >= 0 && f.kd <= 2
     && num(f.sd) !== '' && f.sd >= 0.2 && f.sd <= 10 && num(f.on) !== '' && f.on >= 0 && f.on <= 100)
     .map(f => [now, id, v, str(f.r, 40), str(f.e, 40), str(f.m, 24), str(f.c, 12), num(f.w), Number(f.kp), Number(f.kd),
-      Number(f.sd), Number(f.on), f.ok == 0 ? 0 : 1, str(f.why, 16), num(f.s), num(f.nl), num(f.nc)]));
+      Number(f.sd), Number(f.on), f.ok == 0 ? 0 : 1, str(f.why, 16), num(f.s), num(f.nl), num(f.nc),
+      // how the rod's bar moves, as BlueFisch measured it (track widths per second / per second^2)
+      rng(f.au, 0.05, 50), rng(f.ad, 0.05, 50), rng(f.vm, 0.05, 20)]));
 }
 
 // a player's log, sent with a problem (only with diagnostic data set to Full)
