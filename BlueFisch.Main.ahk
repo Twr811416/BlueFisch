@@ -2476,6 +2476,11 @@ RemBlackX := -1
 RemTargetX := -1
 CtrAcc := 0
 CtrBias := 0
+BfSteer("reset")
+BfSteerLook := 0.05   ; the steering module's look-ahead in seconds: aims where the fish will be (lab: 74 % on the fish vs 65 % without, one run each)
+EnvGet, BfSteerLookEnv, BF_STEERLOOK   ; rod-lab tests try other values
+if BfSteerLookEnv is number
+	BfSteerLook := Max(0, Min(0.3, BfSteerLookEnv))
 MiguLastX := -1
 NoiseFoundStreak := 0
 ZoneInset := WhiteBarSize*SideBarRatio
@@ -3346,6 +3351,14 @@ if (SteadyTarget and SpecialRod != "Noiseform")
 	StopDist := StopDist * 1.6
 
 ; --- reachable span ---------------------------------------------------------------------------
+; normal rods are steered by the steering module (BfSteer); what follows is only for the special
+;   rods' own mechanics (Castbound, Noiseform, steady note targets)
+if (SpecialRod = "None" and !SteadyTarget and FishX >= 0 and RunWidth > 8)
+	{
+	WantDown := BfSteer({barX: BarX, barV: BarVel, fishX: FishX, fishV: FishVel, runL: RunLeft, runW: RunWidth
+		, trackL: FishBarLeft, trackR: FishBarRight, dt: dtP}, {kp: Kp, kd: Kd, stop: StoppingDistanceMultiplier, rs: ResolutionScaling, look: BfSteerLook})
+	goto PrecisionApply
+	}
 HalfW := RunWidth/2
 MinReach := FishBarLeft + HalfW
 MaxReach := FishBarRight - HalfW
@@ -7263,6 +7276,72 @@ BfTrkPct(a, q) {
 		srt .= Format("{:08.2f}", v) . "`n"
 	Sort, srt
 	return StrSplit(Trim(srt, "`n"), "`n")[Max(1, Min(a.Length(), Ceil(a.Length() * q)))] + 0
+}
+
+;====================================================================================================;
+;
+;   STEERING (Control)  -  press or release, from the bar's and the fish's positions and speeds
+;
+;     The normal steering every rod without its own mechanic uses, as one function: everything it
+;     needs comes in as arguments, its own memory (the hover's duty cycle) lives here only.
+;       st   {barX, barV, fishX, fishV, runL, runW, trackL, trackR, held, dt}  (pixels, seconds)
+;       prm  {kp, kd, stop, rs, look}   stop = stopping distance multiplier, rs = resolution scale
+;            (2560 / window width), look = look-ahead in seconds (0 = none)
+;     Returns 1 to hold the button, 0 to let go. BfSteer("reset") at the start of a fight.
+;
+;     How it decides:
+;       - the fish beyond where the bar's middle can go: full hold or full release;
+;       - near the bar's middle and slow: hover - holds a share of the frames (duty cycle) that
+;         grows the further the bar is behind, so the bar sits still under the fish;
+;       - fish inside the bar: brake when the bar would overshoot (its stopping distance from
+;         its speed), else lead it by its speed;
+;       - fish outside the bar: a PD controller (distance and speed).
+;     look > 0 aims at where the fish will be after that delay (the button acts on a bar that is
+;     already a little further on than the picture it was decided from).
+;
+;====================================================================================================;
+
+BfSteer(st, prm := "") {
+	static bias := 0, acc := 0
+	if (st = "reset")
+		{
+		bias := 0, acc := 0
+		return 0
+		}
+	fx := st.fishX + ((prm.look > 0) ? st.fishV * prm.look : 0)
+	pos := st.barX - fx, rel := st.barV - st.fishV
+	stopD := Abs(rel) * prm.stop
+	halfW := st.runW / 2
+	rs := (prm.rs > 0) ? prm.rs : 1
+	zoneE := Min(36 / rs, st.runW * 0.35), zoneV := 120 / rs
+	if (fx < st.trackL + halfW)
+		return 0
+	if (fx > st.trackR - halfW)
+		return 1
+	if (Abs(pos) <= zoneE and Abs(rel) <= zoneV)
+		{
+		ckp := 0.0122 * rs, ckd := 0.00488 * rs
+		if (st.dt > 0 and st.dt < 0.1)
+			bias := Max(-0.2, Min(0.2, bias - 0.25 * ckp * pos * st.dt))
+		duty := Max(0, Min(1, 0.463 + bias - ckp * pos - ckd * rel))
+		acc += duty
+		if (acc >= 1)
+			{
+			acc -= 1
+			return 1
+			}
+		return 0
+		}
+	if (fx >= st.runL and fx <= st.runL + st.runW)
+		{
+		if (pos < -stopD)
+			return 1
+		if (pos > stopD)
+			return 0
+		lk := Max(0.02, Min(1.5, (prm.kp > 0) ? prm.kd / prm.kp : 0.12))
+		return (pos + rel * lk > 0) ? 0 : 1
+		}
+	return (prm.kp * pos + prm.kd * rel > 0) ? 0 : 1
 }
 
 BfDodgeFree(c, bad) {
