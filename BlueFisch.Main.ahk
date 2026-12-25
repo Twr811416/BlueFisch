@@ -2266,6 +2266,9 @@ BfWatchN := 0, BfWatchIn := 0
 if (!IsObject(BfPnSpares))
 	BfPnSpares := []
 BfRecStart()
+BfLeadRec := "", BfLeadBarT := 0, BfLeadNow := BfLeadOn   ; (switched in the menu: from the next fight)
+if (BfLeadFor())
+	BfLog("Steering: the new steering plays this fight")
 HudBel := "", BelSplit := 0
 BfTuneStart()
 BfPhysLoad()
@@ -2478,7 +2481,7 @@ RemBlackX := -1
 RemTargetX := -1
 CtrAcc := 0
 CtrBias := 0
-BfSteer("reset"), BfPipe("reset"), BfVel("reset")
+BfSteer("reset"), BfLead("reset"), BfPipe("reset"), BfVel("reset")
 BfSteerLook := 0.05   ; the steering module's look-ahead in seconds: aims where the fish will be (lab: 74 % on the fish vs 65 % without, one run each)
 EnvGet, BfSteerLookEnv, BF_STEERLOOK   ; rod-lab tests try other values
 if BfSteerLookEnv is number
@@ -3198,6 +3201,13 @@ BarPrecisionControl:
 
 if (!FoundBar)
 	{
+	; the new steering knows where the bar must be: it plays on through a short gap
+	if (BfLeadFor() and FishX >= 0 and BfLeadBarT > 0 and A_TickCount - BfLeadBarT < 100)
+		{
+		DllCall("QueryPerformanceCounter", "Int64*", tNowP)
+		WantDown := BfLeadAsk(tNowP / QpcFreq, "", FishX, WhiteBarSize)
+		goto PrecisionApply
+		}
 	if (SpecialRod = "Castbound" and CastBlindN < 40)
 		{
 		CastBlindN := CastBlindN + 1
@@ -3320,6 +3330,13 @@ if (SteadyTarget and SpecialRod != "Noiseform")
 ;   rods' own mechanics (Castbound, Noiseform, steady note targets)
 if (SpecialRod = "None" and !SteadyTarget and FishX >= 0 and RunWidth > 8)
 	{
+	; the new steering plays normal rods; it does not know a boss's safe spots or a thrown bar
+	if (BfLeadFor() and DgTgt < 0 and !BfBossFight())
+		{
+		BfLeadBarT := A_TickCount
+		WantDown := BfLeadAsk(tNowP / QpcFreq, BarX, FishX, RunWidth)
+		goto PrecisionApply
+		}
 	WantDown := BfSteer({barX: BarX, barV: BarVel, fishX: FishX, fishV: FishVel, runL: RunLeft, runW: RunWidth
 		, trackL: FishBarLeft, trackR: FishBarRight, dt: dtP}, {kp: Kp, kd: Kd, stop: StoppingDistanceMultiplier, rs: ResolutionScaling, look: BfSteerLook})
 	goto PrecisionApply
@@ -3630,6 +3647,7 @@ if (SpecialRod = "Pinions Aria")
 if (BfWatch)
 	BfWatchFightEnd()
 BfRecEnd(MgOverWhy)
+BfLeadSave()
 BfTelFightSum(MgOverWhy, BfTelFN, BfTelFIn)
 ; for the pop-up check that follows: how well this fight went
 BfLastOn := (BfTelFN >= 40) ? BfTelFIn * 100 / BfTelFN : -1
@@ -7732,6 +7750,14 @@ if (MacroRunning or MgInPlay)
 gosub, BfUpdInstall
 return
 
+BfLeadToggle:
+BfLeadOn := BfLeadOn ? 0 : 1
+IniWrite, %BfLeadOn%, %SettingsFile%, GUI, NewSteering
+Menu, Tray, ToggleCheck, New steering
+BfLog("Steering: " . (BfLeadOn ? "new" : "old") . " steering chosen")
+BfToast(BfLeadOn ? "New steering on - from the next fight" : "Old steering back - from the next fight", "ok", 4000)
+return
+
 BfDevToggle:
 if (BfUpdBranch() = "dev")
 	{
@@ -11478,8 +11504,8 @@ return
 ;   from wandering into tools that aren't for them - the code is in the source, so it is a door,
 ;   not a lock.
 BfTesterMenu(code) {
-	global BfTesterOn, BfLabHwnd, BfLabRod, RobloxHwnd, BfTelOn, BfTuneOn, BfLabTelWas, BfLabTuneWas
-	static items := [["Test builds (dev)", "BfDevToggle"], ["Test background mode", "BgTest"], ["Test two Roblox windows", "TwTest"], ["Macro test", "BfMacroTest"]]
+	global BfTesterOn, BfLeadOn, BfLabHwnd, BfLabRod, RobloxHwnd, BfTelOn, BfTuneOn, BfLabTelWas, BfLabTuneWas
+	static items := [["Test builds (dev)", "BfDevToggle"], ["Test background mode", "BgTest"], ["Test two Roblox windows", "TwTest"], ["Macro test", "BfMacroTest"], ["New steering", "BfLeadToggle"]]
 	on := (Format("{:U}", Trim(code)) = "REELDEEP-82")
 	for i, it in items
 		try Menu, Tray, Delete, % it[1]
@@ -11489,6 +11515,8 @@ BfTesterMenu(code) {
 			Menu, Tray, Add, % it[1], % it[2]
 		if (BfUpdBranch() = "dev")
 			Menu, Tray, Check, Test builds (dev)
+		if (BfLeadOn)
+			Menu, Tray, Check, New steering
 		}
 	; a Macro test still on when the tools are hidden is ended
 	if (!on and BfLabHwnd)
@@ -11972,6 +12000,56 @@ BfTuneNum(v, fallback, lo, hi) {
 	return (v < lo or v > hi) ? fallback : v
 }
 
+; does the new steering (BfLead) play this fight?
+BfLeadFor() {
+	global BfLeadNow, BfSmartOn, SpecialRod, ControlMode
+	return (BfLeadNow and !BfSmartOn and SpecialRod = "None" and ControlMode != "Manual")
+}
+
+; asks the new steering, in its own units, and keeps an exact frame-by-frame record of the fight:
+;   the ordinary recording is 50 ms apart, too coarse to see how fast a press shows
+BfLeadAsk(t, bar, fish, width) {
+	global FishBarLeft, FishBarRight, PrecisionDown, BfLeadRec, BfLeadT0
+	static lastT := 0, lastSeen := "", lastWant := 0
+	; the fight loop can run many times on one and the same game picture. That is one reading, not
+	;   many: the steering is asked once per new picture, or every 33 ms when nothing moves
+	seen := bar . "|" . fish . "|" . width
+	if (t > lastT and (t - lastT < 0.012 or (seen = lastSeen and t - lastT < 0.033)))
+		return lastWant
+	lastT := t, lastSeen := seen
+	span := FishBarRight - FishBarLeft
+	if (span < 50)
+		return PrecisionDown ? 1 : 0
+	k := 762 / span
+	b := (bar = "") ? "" : (bar - FishBarLeft) * k, g := (fish - FishBarLeft) * k
+	lastWant := want := BfLead({t: t, bar: b, fish: g, half: width * k / 2, down: PrecisionDown})
+	if (BfLeadRec = "")
+		BfLeadT0 := t, BfLeadRec := "ms,bar,half,fish,downBefore,press (track 762 wide)`r`n"
+	if (StrLen(BfLeadRec) < 600000)
+		BfLeadRec .= Round((t - BfLeadT0) * 1000, 1) . "," . (b = "" ? "" : Round(b, 1)) . "," . Round(width * k / 2, 1) . "," . Round(g, 1) . "," . (PrecisionDown ? 1 : 0) . "," . want . "`r`n"
+	return want
+}
+
+; fight over: the exact record goes to Documents\BlueFisch\Logs\Steering (newest 30, this PC only)
+BfLeadSave() {
+	global BfLeadRec, DataDir
+	rec := BfLeadRec, BfLeadRec := ""
+	if (rec = "")
+		return
+	dir := DataDir . "\Logs\Steering"
+	if !InStr(FileExist(dir), "D")
+		FileCreateDir, %dir%
+	FormatTime, st, , yyyy-MM-dd_HH-mm-ss
+	FileAppend, %rec%, %dir%\%st%.csv, UTF-8
+	lst := ""
+	Loop, Files, %dir%\*.csv
+		lst .= A_LoopFileName . "`n"
+	Sort, lst, R
+	Loop, Parse, lst, `n
+		if (A_Index > 30 and A_LoopField != "")
+			FileDelete, %dir%\%A_LoopField%
+}
+
 ; fight start: pick this rod's values (or start it from a preset / the profile's), new rod => relearn colours
 BfTuneStart() {
 	global BfTuneOn, ControlMode, SpecialRod, Kp, Kd, StoppingDistanceMultiplier, DataDir
@@ -11990,7 +12068,8 @@ BfTuneStart() {
 	BfTuneActive := false
 	; every rod is tuned (special rods too: their steering uses the same Kp / Kd / stopping
 	;   distance); only Manual control has nothing to tune
-	if (!BfTuneOn or ControlMode = "Manual")
+	; and the new steering does not use these values: scoring them on it would teach nonsense
+	if (!BfTuneOn or ControlMode = "Manual" or BfLeadFor())
 		return
 	key := BfTuneKey()
 	if (key = "")
@@ -12933,6 +13012,11 @@ BfTuneOn := (BfTuneOn = 0) ? 0 : 1
 IniRead, BfOcrOn, %SettingsFile%, GUI, ReadCatchText, 1
 IniRead, BfSmartOn, %SettingsFile%, GUI, SmartSteer, 0
 IniRead, BfDodgeOn, %SettingsFile%, GUI, DodgeBoss, 1
+IniRead, BfLeadOn, %SettingsFile%, GUI, NewSteering, 1
+EnvGet, BfLeadEnv, BF_LEAD   ; tests: 0 = the old steering, 1 = the new
+if (BfLeadEnv != "")
+	BfLeadOn := BfLeadEnv
+BfLeadOn := (BfLeadOn = 0) ? 0 : 1
 BfDodgeOn := (BfDodgeOn = 0) ? 0 : 1
 BfSmartOn := (BfSmartOn = 1) ? 1 : 0
 BfOcrOn := (BfOcrOn = 0) ? 0 : 1

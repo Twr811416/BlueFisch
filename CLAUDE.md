@@ -39,6 +39,10 @@ but what a player could see.
   (capture -> reader -> filter, and which rods use it: `BfPipeRods`), `BlueFisch.Telemetry.ahk`,
   `BlueFisch.Update.ahk`, `BlueFisch.Rods.ahk` (rod detection and modes), `BlueFisch.Card.ahk` (the
   settings window's drop-down cards).
+- Normal rods are steered by `BfLead` (BlueFisch.Steer.ahk; tray menu > New steering, on by default),
+  the old `BfSteer` is kept behind that switch. `BfLeadAsk` asks it once per new game picture, never
+  once per loop. After touching it run `python3 tools/wine-test/leadparity.py`. It does not use
+  Kp/Kd/stopping distance, so self-tune rests on those fights. The rod lab's JS copy still has the old one.
 - `BlueFisch.ahk`: the launcher (updates every file listed in manifest.txt, then starts the program).
 - `tools/sandbox/bfcore.js`: the rod lab's line-for-line copies of the reader, filter, speeds and
   steering. Change the AutoHotkey function first, copy the change, then run

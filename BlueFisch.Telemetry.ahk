@@ -126,7 +126,7 @@ BfTelFightSum(why, n, inside) {
 	span := FishBarRight - FishBarLeft
 	; how this rod's bar moves, once BlueFisch has measured it well (track widths per s and s^2)
 	phOk := (IsObject(BfPhys) and span > 0 and BfPhys.nUp >= 40 and BfPhys.nDn >= 40 and BfPhys.vMax > 0)
-	BfTel.fl.Push({r: (BfRodName != "") ? BfRodName : "(not read)", e: BfRodEnch, m: SpecialRod, c: ControlMode
+	BfTel.fl.Push({r: (BfRodName != "") ? BfRodName : "(not read)", e: BfRodEnch, m: SpecialRod, c: BfLeadFor() ? "New steering" : ControlMode
 		, w: (span > 0) ? Round(WhiteBarSize * 100 / span, 1) : ""
 		, kp: Round(Kp, 3), kd: Round(Kd, 3), sd: Round(StoppingDistanceMultiplier, 3)
 		, on: Round(inside * 100 / n, 1), ok: 1, why: (why = "") ? "bargone" : why
