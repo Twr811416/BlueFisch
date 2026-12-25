@@ -6244,6 +6244,13 @@ BfTelLog(why) {
 ;   learned movement, its self-tuning and the shared fight summary leave it out (the attacks say
 ;   nothing about the rod), and Smart steering doesn't take the fish leaving the bar under a throw,
 ;   or for a moment after it, as its own slip.
+; All boss handling (throws, attack-mark dodging) is switched off for now, until it has been
+;   checked against real boss fights: BfBossOff. Only the longer fight limit stays (it changes
+;   nothing in a normal fight).
+BfBossOff() {
+	return true
+}
+
 BfBossReset() {
 	global BfBossN, BfBossOn, BfBossPinT, BfBossEndT, BfBossInT, BfBossHeld, BfBossLongT, MgAliveT, MgAliveFx
 	BfBossN := 0, BfBossOn := false, BfBossPinT := 0, BfBossEndT := 0, BfBossInT := A_TickCount, BfBossHeld := -1
@@ -6263,6 +6270,8 @@ BfBossTick(left, width, fishX, held) {
 	; the fish still moving: the fight is going (see BarCalculationFailsafe)
 	if (fishX >= 0 and (MgAliveFx < 0 or Abs(fishX - MgAliveFx) > 4))
 		MgAliveT := now, MgAliveFx := fishX
+	if (BfBossOff())
+		return
 	BfDodgeTick(left, width, fishX)
 	if (held != BfBossHeld)
 		BfBossHeld := held, BfBossInT := now
@@ -6275,7 +6284,9 @@ BfBossTick(left, width, fishX, held) {
 		BfShotMaybe("long fight", "long")
 		}
 	; Dreambreaker turns the button around now and then: no telling a throw from that
-	if (width < 8 or FishBarRight - FishBarLeft < 50 or SpecialRod = "Dreambreaker")
+	; a very wide bar (Plaguereaver's, 85 % of the track) sits against a wall in a normal fight
+	if (width < 8 or FishBarRight - FishBarLeft < 50 or SpecialRod = "Dreambreaker"
+		or width > (FishBarRight - FishBarLeft) * 0.7)
 		return
 	; held moves the bar right, let go lets it fall left: pinned to the wall the button pushes away from
 	pinned := (held and left <= FishBarLeft + 8) or (!held and left + width >= FishBarRight - 8)
@@ -6331,7 +6342,8 @@ BfBossCalm() {
 ;   Normal rods only: special rods' bars, notes and circles have these colours.
 BfDodgeReset() {
 	global DgMask, DgBarCls, DgAge, DgHold, DgTgt, BfDodgeN, DgLogT, DgPrevN
-	DgMask := {}, DgBarCls := 0, DgAge := {}, DgHold := [], DgTgt := -1, BfDodgeN := 0, DgLogT := 0, DgPrevN := 0
+	global BfDodgeT0
+	DgMask := {}, DgBarCls := 0, DgAge := {}, DgHold := [], DgTgt := -1, BfDodgeN := 0, DgLogT := 0, DgPrevN := 0, BfDodgeT0 := 0
 }
 
 BfWarnClass(c) {
@@ -6352,14 +6364,26 @@ BfWarnClass(c) {
 
 BfDodgeTick(left, width, fishX) {
 	global BfDodgeOn, SpecialRod, BfRodName, FishingMethod, BfWatch, BfFightT, pCaptureBits, CaptureW, CaptureH
-	global FishBarLeft, FishBarRight, DgMask, DgBarCls, DgAge, DgHold, DgTgt, BfDodgeN, DgLogT, DgPrevN
+	global FishBarLeft, FishBarRight, DgMask, DgBarCls, DgAge, DgHold, DgTgt, BfDodgeN, DgLogT, DgPrevN, BfDodgeT0
 	static step := 3
 	DgTgt := -1
 	if (!BfDodgeOn or SpecialRod != "None" or InStr(BfRodName, "Fabulous") or FishingMethod != "Rod" or BfWatch
 		or !pCaptureBits or CaptureW < 60 or CaptureH < 4 or width < 8 or !IsObject(DgMask))
 		return
 	now := A_TickCount
-	base := (now - BfFightT < 1200)
+	; only in a long fight (25 s on) or once a boss has thrown the bar: boss and hunt fish reel
+	;   80-95 % slower, so their fights last minutes, while scenery seen through the track (pink,
+	;   on a Plaguereaver fight) passed for a mark in a normal one. The first 1.2 s of that
+	;   stretch are what the track looks like then.
+	global BfBossN
+	if (now - BfFightT < 25000 and !BfBossN)
+		{
+		BfDodgeT0 := 0
+		return
+		}
+	if (!BfDodgeT0)
+		BfDodgeT0 := now, DgMask := {}, DgBarCls := 0, DgAge := {}, DgHold := []
+	base := (now - BfDodgeT0 < 1200)
 	span := FishBarRight - FishBarLeft
 	bl := left - FishBarLeft, br := bl + width
 	; what each column (every third pixel) shows, from two rows of the track
@@ -26893,9 +26917,9 @@ GeneralCtrls.Push(hC)
 IconTips[hC] := "Every fight teaches BlueFisch how the rod in hand moves: how fast its bar speeds up while held,`nslows down when let go, and its top speed (kept per rod in Tuning.ini, learned with this box off too).`nWith the box ticked it steers with that: each moment it plays the next half second forward for`nmany ways of holding and letting go, and picks the one that keeps the fish nearest the middle.`nNormal rods and Halibut Harpoon only, and only once the rod has been learned (a fight or two);`nuntil then, and for other rods, the usual steering plays."
 dgX := CX + 340
 dgChk := BfDodgeOn ? "Checked" : ""
-Gui, Add, CheckBox, x%dgX% y1014 w220 h20 c%ColorText% vBfDodgeOn %dgChk% gSessionSettingChanged HwndhC, Dodge boss attacks
+Gui, Add, CheckBox, x%dgX% y1014 w220 h20 c%ColorText% vBfDodgeOn %dgChk% gSessionSettingChanged HwndhC Disabled, Dodge boss attacks (off for now)
 GeneralCtrls.Push(hC)
-IconTips[hC] := "Boss and hunt fish (Wyvern, Legionnaire Lamprey, Kerauno Wyrm, Styx Angler, Helios Sunray,`nTidecrasher Archon, Olympian Devil...) mark a spot on the bar - red, yellow, purple or a blue !`n- a moment before an attack lands there. BlueFisch moves the bar out from under the mark,`nas near the fish as it can, and back once it has gone. Normal rods only."
+IconTips[hC] := "Boss and hunt fish (Wyvern, Legionnaire Lamprey, Kerauno Wyrm, Styx Angler, Helios Sunray,`nTidecrasher Archon, Olympian Devil...) mark a spot on the bar - red, yellow, purple or a blue !`n- a moment before an attack lands there. BlueFisch moves the bar out from under the mark,`nas near the fish as it can, and back once it has gone. Normal rods only, and only in a fight`nthat has gone on 25 s (boss fights take minutes) or where a boss has thrown the bar."
 
 hC := AddPanel(CARDX, 1052, CARDW, 168)
 GeneralCtrls.Push(hC)
