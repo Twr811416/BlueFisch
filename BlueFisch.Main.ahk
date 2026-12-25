@@ -8205,12 +8205,55 @@ try
 	; the release manifest's version line: it only changes on a real release (other changes to the
 	;   repository - tools, the rod lab - never announce an update), and GitHub's file server has
 	;   no hourly limit for it
-	BfUpdReq.Open("GET", "https://raw.githubusercontent.com/Twr811416/BlueFisch/main/manifest.txt", true)
+	BfUpdReq.Open("GET", "https://raw.githubusercontent.com/Twr811416/BlueFisch/" . BfUpdBranch() . "/manifest.txt", true)
 	BfUpdReq.SetRequestHeader("User-Agent", "BlueFisch")
 	BfUpdReq.SetRequestHeader("Cache-Control", "no-cache")
 	BfUpdReq.Send()
 	BfUpdPolls := 0
 	SetTimer, BfUpdPoll, 500
+	}
+return
+
+; the update channel: the branch in Launcher.ini that the launcher installs from - "main" for
+;   everyone, "dev" for test builds (tester tools only). Anything odd counts as main
+BfUpdBranch() {
+	IniRead, br, %A_ScriptDir%\Launcher.ini, Update, Branch, main
+	br := Trim(br)
+	return RegExMatch(br, "^(main|dev)$") ? br : "main"
+}
+
+; switch the update channel and install from it now (the launcher replaces every file that
+;   differs from that branch's manifest, so going back to main also undoes a test build)
+BfUpdSetBranch(br) {
+	global MgInPlay
+	if (br != "main" and br != "dev")
+		return
+	IniWrite, %br%, %A_ScriptDir%\Launcher.ini, Update, Branch
+	BfLog("Update channel: " . br)
+	SetTimer, BfUpdInstallSoon, -300
+}
+
+BfUpdInstallSoon:
+if (MacroRunning or MgInPlay)
+	{
+	BfToast("Update channel changed - it installs when you press Update (stop fishing first)", "info", 6000)
+	return
+	}
+gosub, BfUpdInstall
+return
+
+BfDevToggle:
+if (BfUpdBranch() = "dev")
+	{
+	MsgBox, 0x40024, BlueFisch, Leave test builds and go back to the public version?`n`nBlueFisch updates and restarts now.
+	IfMsgBox, Yes
+		BfUpdSetBranch("main")
+	}
+else
+	{
+	MsgBox, 0x40034, BlueFisch, Switch to test builds (the dev branch)?`n`nThey can be unfinished or broken. BlueFisch updates and restarts now. Untick Test builds in this menu to go back.
+	IfMsgBox, Yes
+		BfUpdSetBranch("dev")
 	}
 return
 
@@ -12256,13 +12299,17 @@ return
 ;   not a lock.
 BfTesterMenu(code) {
 	global BfTesterOn, BfLabHwnd, BfLabRod, RobloxHwnd, BfTelOn, BfTuneOn, BfLabTelWas, BfLabTuneWas
-	static items := [["Test background mode", "BgTest"], ["Test two Roblox windows", "TwTest"], ["Macro test", "BfMacroTest"]]
+	static items := [["Test builds (dev)", "BfDevToggle"], ["Test background mode", "BgTest"], ["Test two Roblox windows", "TwTest"], ["Macro test", "BfMacroTest"]]
 	on := (Format("{:U}", Trim(code)) = "REELDEEP-82")
 	for i, it in items
 		try Menu, Tray, Delete, % it[1]
 	if (on)
+		{
 		for i, it in items
 			Menu, Tray, Add, % it[1], % it[2]
+		if (BfUpdBranch() = "dev")
+			Menu, Tray, Check, Test builds (dev)
+		}
 	; a Macro test still on when the tools are hidden is ended
 	if (!on and BfLabHwnd)
 		{
@@ -27726,6 +27773,9 @@ if (BfTesterOn)
 		IniWrite, %A_Space%, %SettingsFile%, GUI, TesterCode
 		BfTesterMenu("")
 		BfToast("Tester tools off", "info", 3000)
+		; no test builds without the tester tools: back to the public version
+		if (BfUpdBranch() = "dev")
+			BfUpdSetBranch("main")
 		}
 	return
 	}
