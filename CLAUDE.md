@@ -37,13 +37,46 @@ but what a player could see.
 - `BlueFisch.See.ahk` (perception: the base reader), `BlueFisch.Track.ahk` (state estimation: the
   filter and the speeds), `BlueFisch.Steer.ahk` (control: press or release), `BlueFisch.Pipe.ahk`
   (capture -> reader -> filter, and which rods use it: `BfPipeRods`), `BlueFisch.Telemetry.ahk`,
-  `BlueFisch.Update.ahk`, `BlueFisch.Rods.ahk` (rod detection and modes).
+  `BlueFisch.Update.ahk`, `BlueFisch.Rods.ahk` (rod detection and modes), `BlueFisch.Card.ahk` (the
+  settings window's drop-down cards).
 - `BlueFisch.ahk`: the launcher (updates every file listed in manifest.txt, then starts the program).
 - `tools/sandbox/bfcore.js`: the rod lab's line-for-line copies of the reader, filter, speeds and
   steering. Change the AutoHotkey function first, copy the change, then run
   `python3 tools/sandbox/parity.py work <set dir>` - it must say identical.
 - `tools/sandbox/seeset/`: the fixed test set for the reader (make_lab.js, eval.py).
 - A new module file must be added to manifest.txt (and the zip) or players won't get it.
+
+## Engineering standard (living draft - improve it as we go)
+
+- **Order of priorities:** correct behaviour > security and data integrity > reliability >
+  clarity > extensibility > measured speed > style. Speed never buys back correctness.
+- **Workflow:** inspect (files, callers, who owns the state, failure paths) -> design (smallest
+  adequate change, its interface, how it will be checked) -> implement -> verify (ahkcheck,
+  Wine load check, lab / wine-test runs) -> report.
+- **Report with exact status words:** built / checked how / measured / not tested / assumed.
+  Never say something was tested when it was not.
+- **Change safety:** before changing a shared function, find its callers. Targeted edits, not
+  whole-file replacements. Don't delete "unused" code without checking labels, timers, g-labels
+  and INI keys that reach it. Don't change saved formats (INI keys, profile fields, telemetry
+  columns) without a migration.
+- **Observations must be honest:** a capture, OCR or read that fails says so; stale or partial
+  pixels are never passed on as a fresh reading (the filter coasts instead).
+- **Ownership:** every timer, GDI/GDI+ object, file handle and window has one owner that frees
+  it, also on errors and on stop.
+- **Rebuild rule:** BlueFisch is being rebuilt as our own code, one module at a time
+  (behaviour-preserving extraction, checked against the old behaviour), never a big-bang
+  rewrite. Formulas and methods (PD steering, least-squares fits, the physics) may be the same
+  as anyone's; the code, structure and wording around them are written fresh, never translated
+  line by line from DeepFish. Don't split files just to have more files.
+- **Open items (from the review):**
+  1. Capture validity: the pipeline has no "capture failed" flag yet (check BitBlt/GetDIBits
+     results; a failed frame must not reach the filter as a reading).
+  2. Update trust: manifest and files come from the same branch, so the hashes prove integrity,
+     not the publisher. Consider a signed manifest or pinning to release commits.
+  3. Settings: profile values are type-checked, not range-checked. Give each tuning field
+     bounds and a default; reset out-of-range values.
+  4. Telemetry consent: re-check that the first-run choice and closing the dialog leave
+     diagnostics off until the player picks.
 
 ## Practicalities
 

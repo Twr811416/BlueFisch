@@ -108,7 +108,7 @@ if [ -n "${BF_APP:-}" ]; then
 	printf '[Meta]\nFirstRunDone=1\n[GUI]\nReadThisAccepted=1\n[Hotkeys]\nStartStop=F8\n' > "$WORK/app/Settings.ini"
 	(cd "$WORK/app" && "$WINE" "$AHK" Rival.ahk >/dev/null 2>&1 &)
 	sleep 8
-	printf 'SendLevel 1\nSetTitleMatchMode 2\nControlClick, x674 y36, DeepFish\nSleep 1500\nSetTitleMatchMode 3\nWinActivate, Roblox\nSleep 500\nSend {F8}\nExitApp\n' > "$WORK/app/press.ahk"
+	printf 'SendLevel 1\nSetTitleMatchMode 2\nControlClick, x687 y64, DeepFish\nSleep 1500\nSetTitleMatchMode 3\nWinActivate, Roblox\nSleep 500\nSend {F8}\nExitApp\n' > "$WORK/app/press.ahk"
 	(cd "$WORK/app" && "$WINE" "$AHK" press.ahk >/dev/null 2>&1)
 else
 (cd "$WORK/app" && "$WINE" "$AHK" BlueFisch.Main.ahk /resume >/dev/null 2>&1 &)
