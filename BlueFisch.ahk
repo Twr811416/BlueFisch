@@ -100,7 +100,9 @@ if (Manifest != "")
 		if (f.path = A_ScriptName)
 			SelfUpdated := true
 		}
-	if (RemoteVersion != "")
+	; the version is only recorded once every file of it is in place (a failed update must not
+	;   make BlueFisch think it is the new version)
+	if (RemoteVersion != "" and Problems = "")
 		IniWrite, %RemoteVersion%, %StateIni%, Update, InstalledVersion
 	; which GitHub commit this is, so BlueFisch can show it and spot newer ones
 	if (Problems = "" and RegExMatch(Sha, "^[0-9a-f]{40}$"))
