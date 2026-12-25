@@ -78,7 +78,14 @@ trap cleanup EXIT
 GL="$WORK/out/games.log"; : > "$GL"
 W() { winepath -w "$1" 2>/dev/null || echo "Z:${1//\//\\}"; }
 # account A bites fast and needs 2 shakes; B bites slower and goes straight to the reel
-if [ -n "${BF_REPLAY:-}" ]; then
+if [ -n "${BF_SANDBOX:-}" ]; then
+	# the rod lab instead of the fake game: bridge.js plays it, standin.ahk is its Roblox window
+	SB="$WORK/sandbox"; mkdir -p "$SB"; echo 0 > "$SB/in.txt"
+	node "$REPO/tools/sandbox/bridge.js" "$SB" "$BF_SANDBOX" "$((SECS + 20))" "${BF_SANDBOX_SET:-}" >"$SB/bridge.out" 2>&1 &
+	sleep 3
+	cp "$REPO/tools/sandbox/standin.ahk" "$WORK/roblox/"
+	(cd "$WORK/roblox" && "$WINE" RobloxPlayerBeta.exe standin.ahk A "$(W "$GL")" "$(W "$SB")" >/dev/null 2>&1 &)
+elif [ -n "${BF_REPLAY:-}" ]; then
 	# a recording instead of the fake game (see replay.ahk)
 	cp "$HERE/replay.ahk" "$WORK/roblox/"
 	(cd "$WORK/roblox" && "$WINE" RobloxPlayerBeta.exe replay.ahk A "$(W "$GL")" "$(W "$BF_REPLAY")" >/dev/null 2>&1 &)
@@ -93,8 +100,18 @@ fi
 (cd "$WORK/app" && "$WINE" "$AHK" BlueFisch.Main.ahk /resume >/dev/null 2>&1 &)
 [ -n "${BF_PROBE:-}" ] && (cd "$(dirname "$BF_PROBE")" && "$WINE" "$AHK" "$(basename "$BF_PROBE")" >/dev/null 2>&1 &)
 echo "fishing for $SECS s..."
+# BF_RECORD=1: a video of the screen (BlueFisch's panel and the game window) to out/screen.mp4
+[ -n "${BF_RECORD:-}" ] && ffmpeg -loglevel error -y -f x11grab -video_size 1920x1080 -framerate 15 -i "$DISP" -t "$SECS" -vf scale=1280:-2 -c:v libx264 -preset veryfast -crf 26 -pix_fmt yuv420p "$WORK/out/screen.mp4" &
 sleep "$SECS"
 "$WINE" "$AHK" "$HERE/stop.ahk" >/dev/null 2>&1 || true
 sleep 4
 cp "$DOCS/Logs/last-session.log" "$WORK/out/bluefisch.log" 2>/dev/null || true
+if [ -n "${BF_SANDBOX:-}" ]; then
+	# the bridge writes its recording (run.json) when its time is up
+	for i in $(seq 1 30); do [ -f "$SB/run.json" ] && break; sleep 1; done
+	cp "$SB/log.txt" "$WORK/out/lab.log" 2>/dev/null || true; cp "$SB/run.json" "$WORK/out/run.json" 2>/dev/null || true
+	echo "--- rod lab ($BF_SANDBOX): what happened in the game"
+	grep -E "caught|got away|^end" "$WORK/out/lab.log" || cat "$SB/bridge.out"
+	exit 0
+fi
 python3 "$HERE/check.py" "$MODE" "$WORK/out"

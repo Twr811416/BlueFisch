@@ -1,5 +1,5 @@
 <title>Rod minigame lab</title>
-<meta name="claude:search" content="Playable copies of reeling minigames from the Roblox game Fisch, one per fishing rod: normal, Astraeus Serenade, Apollo's Sunshot and Lullaby. Hold the mouse or Space to raise the bar and keep the fish line inside it. Sliders change bar width, fish behaviour and effects; a scoreboard counts catches, losses and time on the fish. A test bench for a fishing macro.">
+<meta name="claude:search" content="Playable copies of reeling minigames from the Roblox game Fisch, one per fishing rod: normal, Astraeus Serenade, Apollo's Sunshot and Lullaby. Hold the mouse or Space to raise the bar and keep the fish line inside it. Sliders change bar width, fish behaviour and effects; a scoreboard counts catches, losses and time on the fish. A test bench for a fishing macro: pause, draw on a frame and leave notes, and watch recorded test runs.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600&display=swap" rel="stylesheet">
@@ -24,6 +24,18 @@ select{font:inherit;font-size:16px;color:var(--ink);background:#231c36;border:1p
 button{font:inherit;font-size:15px;color:var(--ink);background:#231c36;border:1px solid var(--line);border-radius:8px;padding:10px 16px;min-height:44px;cursor:pointer}
 button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .hint{font-size:13px;color:var(--mut)}
+#ink{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#wrap.drawing #ink{pointer-events:auto;cursor:crosshair}
+#banner{position:absolute;left:12px;top:12px;background:rgba(13,11,20,.85);color:var(--ink);padding:6px 12px;border-radius:8px;font-size:14px}
+.panel{margin-top:28px;border-top:1px solid var(--line);padding-top:18px}
+h2{font-size:22px;margin:0 0 6px;font-weight:600}
+textarea{width:100%;font:inherit;font-size:16px;color:var(--ink);background:#17122a;border:1px solid var(--line);border-radius:8px;padding:8px}
+.list{display:grid;gap:12px;margin-top:14px}
+.item{display:grid;grid-template-columns:minmax(0,240px) minmax(0,1fr);gap:14px;align-items:start;background:#151024;border:1px solid var(--line);border-radius:10px;padding:10px}
+.item img{width:100%;border-radius:6px;display:block}
+.item .meta{font-size:13px;color:var(--mut)}
+.item p{color:var(--ink);margin:4px 0}
+@media(max-width:600px){.item{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){#wrap{scroll-behavior:auto}}
 </style>
 
@@ -31,7 +43,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-o
   <h1>Rod minigame lab</h1>
   <p>Copies of Fisch reeling minigames, one per rod, each built from frames of the real game. Hold the mouse (or Space) to raise the bar, let go and it falls back. Keep the fish line inside the bar.</p>
   <div class="row" style="margin:0 0 12px"><label for="rod" style="display:flex;gap:10px;align-items:center">Rod <select id="rod"></select></label></div>
-  <div id="wrap" aria-label="Minigame: hold to raise the bar"><canvas id="cv" width="1920" height="1080"></canvas></div>
+  <div id="wrap" aria-label="Minigame: hold to raise the bar"><canvas id="cv" width="1920" height="1080"></canvas><canvas id="ink" width="1920" height="1080"></canvas><div id="banner" hidden></div></div>
   <div class="row" id="stats"></div>
   <div class="ctl">
     <label for="bw">Bar width <span id="bwv"></span><input id="bw" type="range" min="25" max="90" value="50"></label>
@@ -40,9 +52,22 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-o
     <label for="sh">Screen shake <span id="shv"></span><input id="sh" type="range" min="0" max="10" value="4"></label>
     <div class="chk"><input id="st" type="checkbox" checked><label for="st" style="display:inline">Falling stars</label></div>
     <div class="chk"><input id="sp" type="checkbox" checked><label for="sp" style="display:inline">Rod effects (sparkle, glow)</label></div>
-    <div class="chk"><button id="rs" type="button">New fish</button></div>
+    <div class="chk"><button id="rs" type="button">New fish</button> <button id="pz" type="button">Pause</button></div>
   </div>
   <p class="hint" style="margin-top:12px" id="note"></p>
+  <section class="panel">
+    <h2>Notes for Claude</h2>
+    <p>Pause on a problem, press Draw and mark it on the picture, write what's wrong, then Save. Claude reads every note, with the picture and the exact game state at that moment.</p>
+    <div class="row"><button id="dr" type="button" disabled>Draw</button><button id="clr" type="button" disabled>Clear drawing</button></div>
+    <label for="nt" style="margin-top:10px">What's wrong<textarea id="nt" rows="2" placeholder="e.g. the star should sit in the middle of the bar"></textarea></label>
+    <div class="row"><button id="sv" type="button" disabled>Save note</button><span class="hint" id="svs"></span></div>
+    <div id="notes" class="list"></div>
+  </section>
+  <section class="panel">
+    <h2>Claude's test runs</h2>
+    <p>Each run of BlueFisch on this lab, played back here with the game's own visuals: the bar where BlueFisch put it, the fish, and every press.</p>
+    <div id="runs" class="list"></div>
+  </section>
 </div>
 
 <script>
@@ -58,7 +83,7 @@ const RODS={
  normal:{name:'Normal rod',track:{l:571,r:1349,t:912,b:944},bw:39,note:'The usual look: white bar, grey fish line on a dark track.',
   trackFill:'#101218',bar(b){x.fillStyle='#f1f1f1';x.fillRect(b.x,b.t,b.w,b.h)},fish(f){x.fillStyle='#434b5b';x.fillRect(f.x-3,f.t,6,f.h)}},
  astraeus:{name:'Astraeus Serenade',track:{l:432,r:1488,t:900,b:943},bw:50,custom:true,stars:true,
-  note:'Built from pieces cut straight out of real game frames: background, track, bar ends (with and without the < > arrows), bar middle, fish line, yellow dot, sparkle and progress bar. The bar bounces slightly off the walls. Stars land harder the longer you stay on the fish.',
+  note:'Built from pieces cut straight out of real game frames: background, track, bar ends (with and without the < > arrows), bar middle, fish line, yellow dot, sparkle and progress bar. The bar bounces slightly off the walls. The Polaris star is locked to the bar\'s middle; one falling star at a time flies at it, sooner and harder the longer you stay on the fish. P pauses.',
   // the track: each of its 80 rows (with the glow band above and below) in the colour measured
   //   from a real frame - the track is see-through, so pieces of two frames didn't match
   rows:'#383638,#3c3839,#3e3a3b,#413d3d,#423e3d,#443f3e,#45403f,#484241,#494442,#4c4443,#4c4544,#4d4544,#4d4545,#4e4747,#4f4749,#474145,#726c73,#5f5864,#171020,#211b2c,#20192b,#201a2c,#201a2c,#201a2c,#201a2c,#201a2c,#201a2c,#201a2c,#201a2c,#201a2c,#201a2c,#201a2c,#201a2c,#201a2c,#201a2c,#201a2c,#201a2c,#201a2c,#201a2c,#201a2c,#201a2c,#201a2c,#201a2c,#201a2c,#201a2c,#201a2b,#201a2b,#201a2b,#201a2b,#201a2c,#201a2c,#201a2c,#201a2c,#20192c,#20192c,#20192a,#211a29,#221a28,#221a24,#322b2f,#696364,#4a4342,#4c4543,#4d4544,#4c4544,#4d4544,#4d4543,#4c4443,#4c4442,#4b4443,#4a4342,#4a4341,#484240,#47413f,#46413f,#45403f,#44403e,#433f3d,#413d3b,#3f3b3a'.split(','),
@@ -67,7 +92,7 @@ const RODS={
    const lw=Math.min(L.width,b.w/2),rw=Math.min(Rr.width,b.w/2);
    x.drawImage(IMG.mid,0,0,70,64,b.x+lw,890,Math.max(0,b.w-lw-rw),64);
    x.drawImage(L,0,0,lw,64,b.x,890,lw,64);x.drawImage(Rr,Rr.width-rw,0,rw,64,b.x+b.w-rw,890,rw,64);
-   if(opt.sp&&IMG.spark.complete)x.drawImage(IMG.spark,b.x+b.w*S.spark-75,924-75)},
+   if(opt.sp&&IMG.spark.complete)x.drawImage(IMG.spark,b.x+b.w/2-75,924-75)},
   fish(f){if(IMG.fish.complete)x.drawImage(IMG.fish,f.x-8,874);if(IMG.dot.complete)x.drawImage(IMG.dot,f.x-45,829-45)},
   progress(p){if(!IMG.prog.complete)return;x.drawImage(IMG.prog,535,0,50,18,668,981,582,18);if(p>0)x.drawImage(IMG.prog,4,0,526,18,668,981,582*p/100,18)}},
  apollo:{name:"Apollo's Sunshot",track:{l:571,r:1349,t:912,b:944},bw:40,note:'From a real frame: bar #412A20 on a track #2C242C - the same brightness, only the hue differs; thin light rim; fish line a dark band between pale edges; a lighter streak beside the fish line.',
@@ -83,7 +108,10 @@ const RODS={
   fish(f){x.fillStyle='#3a3a3c';x.fillRect(f.x-4,f.t-10,8,f.h+20)}}
 };
 let R=RODS.astraeus,T,TW;
-const S={held:false,barX:0,barV:0,fishX:960,fishT:960,prog:25,onT:0,allT:0,perf:0,catches:0,losses:0,stars:[],shake:0,spark:0.5,sparkV:0.1,dir:1,over:0,t:0};
+// macro mode (for testing BlueFisch): no minigame until a cast (a click let go), a bite 1.2 s later,
+//   then the fight; after a catch or escape it is gone again until the next cast
+let MAC={on:false,st:'idle',t:0,was:false};
+const S={held:false,barX:0,barV:0,fishX:960,fishT:960,fishV:0,prog:25,onT:0,allT:0,perf:0,catches:0,losses:0,stars:[],shake:0,spark:0.5,sparkV:0.1,dir:1,over:0,t:0};
 let opt={};
 $('rod').innerHTML=Object.entries(RODS).map(([k,r])=>`<option value="${k}">${r.name}</option>`).join('');$('rod').value='astraeus';
 function readOpt(){opt={bw:+$('bw').value/100,fs:+$('fs').value,fj:+$('fj').value,sh:+$('sh').value,st:$('st').checked,sp:$('sp').checked};
@@ -91,31 +119,40 @@ function readOpt(){opt={bw:+$('bw').value/100,fs:+$('fs').value,fj:+$('fj').valu
 function setRod(k){R=RODS[k]||RODS.normal;T=R.track;TW=T.r-T.l;$('bw').value=R.bw;$('note').textContent=R.note;readOpt();newFish()}
 ['bw','fs','fj','sh','st','sp'].forEach(id=>$(id).addEventListener('input',readOpt));
 $('rod').addEventListener('change',e=>{setRod(e.target.value)});
-function newFish(){S.barX=T.l+TW*0.5-TW*opt.bw/2;S.barV=0;S.fishX=T.l+TW*(0.3+Math.random()*0.4);S.fishT=S.fishX;S.prog=25;S.perf=0;S.over=0;S.stars=[]}
+function newFish(){S.barX=T.l+TW*0.5-TW*opt.bw/2;S.barV=0;S.fishX=T.l+TW*(0.3+Math.random()*0.4);S.fishT=S.fishX;S.fishV=0;S.prog=25;S.perf=0;S.over=0;S.stars=[]}
 $('rs').addEventListener('click',()=>{newFish()});
+let paused=false;const pz=()=>{paused=!paused;$('pz').textContent=paused?'Resume':'Pause';canNote(paused)};$('pz').addEventListener('click',pz);addEventListener('keydown',e=>{if(e.code==='KeyP')pz()});
 const down=e=>{S.held=true;e.preventDefault&&e.preventDefault()},up=()=>{S.held=false};
 wrap.addEventListener('pointerdown',down);addEventListener('pointerup',up);addEventListener('pointercancel',up);
 addEventListener('keydown',e=>{if(e.code==='Space'){S.held=true;e.preventDefault()}});addEventListener('keyup',e=>{if(e.code==='Space')S.held=false});
 // Test hooks (same for every rod): true positions, input, settings
-window.game={rods:Object.keys(RODS),rod:k=>{$('rod').value=k;setRod(k)},state:()=>({rod:$('rod').value,track:{...T},barL:S.barX,barR:S.barX+TW*opt.bw,fish:S.fishX,prog:S.prog,held:S.held,catches:S.catches,losses:S.losses,on:S.allT?S.onT/S.allT:0}),
+window.game={macro:v=>{MAC.on=!!v;MAC.st='idle';MAC.was=false;S.over=0},phase:()=>MAC.on?MAC.st:'play',pause:v=>{if(!!v!==paused)pz()},rods:Object.keys(RODS),rod:k=>{$('rod').value=k;setRod(k)},state:()=>({rod:$('rod').value,track:{...T},barL:S.barX,barR:S.barX+TW*opt.bw,fish:S.fishX,prog:S.prog,held:S.held,catches:S.catches,losses:S.losses,on:S.allT?S.onT/S.allT:0}),
  hold:v=>{S.held=!!v},reset:()=>{S.catches=0;S.losses=0;S.onT=0;S.allT=0;newFish()},set:o=>{for(const k in o){const el=$(k);if(!el)continue;if(el.type==='checkbox')el.checked=!!o[k];else el.value=o[k]}readOpt()}};
 function step(dt){
  S.t+=dt;const bw=TW*opt.bw;
- if(S.over>0){S.over-=dt;if(S.over<=0)newFish();return}
+ if(MAC.on){if(MAC.st==='idle'){if(MAC.was&&!S.held){MAC.st='cast';MAC.t=1.2}MAC.was=S.held;return}
+  if(MAC.st==='cast'){MAC.t-=dt;if(MAC.t<=0){MAC.st='reel';newFish()}return}}
+ if(S.over>0){S.over-=dt;if(S.over<=0){if(MAC.on){MAC.st='idle';MAC.was=S.held}else newFish()}return}
  S.barV+=(S.held?1:-1)*TW*1.35*dt;S.barV=Math.max(-TW*0.75,Math.min(TW*0.75,S.barV));S.barX+=S.barV*dt;
  // a wall: the bar bounces back a little (a third of its speed) and settles
  if(S.barX<T.l){S.barX=T.l;S.barV=Math.abs(S.barV)>TW*0.05?-S.barV*0.3:0}if(S.barX+bw>T.r){S.barX=T.r-bw;S.barV=Math.abs(S.barV)>TW*0.05?-S.barV*0.3:0}
  S.dir=S.held?1:-1;
- if(Math.abs(S.fishX-S.fishT)<6||Math.random()<dt*0.3)S.fishT=T.l+12+Math.random()*(TW-24);
- const sp=TW*(0.04+opt.fs*0.025)*(Math.random()<opt.fj*0.012?4:1);
- S.fishX+=Math.sign(S.fishT-S.fishX)*Math.min(Math.abs(S.fishT-S.fishX),sp*dt);
+ // the fish slides, as on ice: it speeds up towards where it is heading, overshoots and drifts
+ //   back (speed and push from Fish speed, sudden new headings from Fish jumpiness)
+ if(Math.abs(S.fishX-S.fishT)<TW*0.03||Math.random()<dt*(0.25+opt.fj*0.12))S.fishT=T.l+12+Math.random()*(TW-24);
+ const push=TW*(0.35+opt.fs*0.22),vmax=TW*(0.10+opt.fs*0.06);
+ S.fishV+=Math.sign(S.fishT-S.fishX)*push*dt;S.fishV*=Math.pow(0.55,dt);S.fishV=Math.max(-vmax,Math.min(vmax,S.fishV));
+ S.fishX+=S.fishV*dt;if(S.fishX<T.l+6){S.fishX=T.l+6;S.fishV=Math.abs(S.fishV)*0.4}if(S.fishX>T.r-6){S.fishX=T.r-6;S.fishV=-Math.abs(S.fishV)*0.4}
  const on=S.fishX>=S.barX&&S.fishX<=S.barX+bw;S.allT+=dt;if(on){S.onT+=dt;S.perf+=dt}else S.perf=0;
  S.prog+=(on?9:-7)*dt;
  if(S.prog>=100){S.catches++;S.over=0.8;S.prog=100}if(S.prog<=0){S.losses++;S.over=0.8;S.prog=0}
  S.spark+=S.sparkV*dt;if(S.spark<0.1||S.spark>0.9||Math.random()<dt*0.5)S.sparkV=(Math.random()-0.5)*0.6;S.spark=Math.max(0.08,Math.min(0.92,S.spark));
- if(R.stars&&opt.st&&Math.random()<dt*(0.4+Math.min(S.perf,10)*0.12))S.stars.push({x:200+Math.random()*1520,y:-40,v:700+Math.random()*500,p:Math.min(S.perf,10)});
- for(const s of S.stars){s.y+=s.v*dt;if(s.y>860&&!s.hit){s.hit=1;S.shake=Math.max(S.shake,opt.sh*(1.5+s.p*0.9))}}
- S.stars=S.stars.filter(s=>s.y<1100);S.shake*=Math.pow(0.02,dt);
+ // falling star: one at a time, flies straight at the Polaris star in the bar's middle; the longer
+ //   the fish stays in the bar, the sooner the next one comes and the harder it lands
+ if(R.stars&&opt.st&&!S.stars.length&&Math.random()<dt*(0.25+Math.min(S.perf,12)*0.08))S.stars.push({x:300+Math.random()*1320,y:-60,p:Math.min(S.perf,12)});
+ for(const s of S.stars){const tx=S.barX+bw/2,ty=(T.t+T.b)/2,dx=tx-s.x,dy=ty-s.y,d=Math.hypot(dx,dy),v=1100*dt;
+  if(d<=v){s.done=1;S.shake=Math.max(S.shake,opt.sh*(3+s.p*1.4))}else{s.x+=dx/d*v;s.y+=dy/d*v}}
+ S.stars=S.stars.filter(s=>!s.done);S.shake*=Math.pow(0.02,dt);
 }
 function star4(cx,cy,r,col,a){x.save();x.globalAlpha=a;x.fillStyle=col;x.beginPath();x.moveTo(cx,cy-r);x.quadraticCurveTo(cx,cy,cx+r*0.28,cy);x.quadraticCurveTo(cx,cy,cx,cy+r);x.quadraticCurveTo(cx,cy,cx-r*0.28,cy);x.quadraticCurveTo(cx,cy,cx,cy-r);x.fill();x.beginPath();x.moveTo(cx-r*0.9,cy);x.quadraticCurveTo(cx,cy,cx,cy-r*0.12);x.quadraticCurveTo(cx,cy,cx+r*0.9,cy);x.quadraticCurveTo(cx,cy,cx,cy+r*0.12);x.quadraticCurveTo(cx,cy,cx-r*0.9,cy);x.fill();x.restore()}
 function astraDecor(){x.strokeStyle='rgba(216,197,91,0.75)';x.lineWidth=4;x.beginPath();x.arc(960,925,210,Math.PI*1.08,Math.PI*1.92);x.stroke();
@@ -135,16 +172,57 @@ function draw(){
  x.fillStyle=R.trackFill;x.fillRect(T.l,T.t,TW,T.b-T.t);x.strokeStyle='rgba(120,100,150,0.5)';x.lineWidth=1.5;x.strokeRect(T.l+0.5,T.t+0.5,TW-1,T.b-T.t-1);
  x.fillStyle='#d9804a';x.beginPath();x.moveTo(T.l-32,T.t+12);x.lineTo(T.l-14,T.t+21);x.lineTo(T.l-32,T.t+30);x.fill();x.beginPath();x.moveTo(T.r+32,T.t+12);x.lineTo(T.r+14,T.t+21);x.lineTo(T.r+32,T.t+30);x.fill();
  }
+ if(MAC.on&&MAC.st!=='reel'){x.fillStyle='#1b1d27';x.fillRect(360,690,1200,380);return}
  R.bar({x:S.barX,w:bw,t:T.t,h:T.b-T.t,dir:S.dir});R.fish({x:S.fishX,t:T.t,h:T.b-T.t});
  const py=T.b+41;if(R.progress)R.progress(S.prog);else{x.fillStyle='rgba(20,16,30,0.9)';x.fillRect(668,py,582,12);
  g=x.createLinearGradient(668,0,1250,0);g.addColorStop(0,'#d8c55b');g.addColorStop(0.5,'#c79be0');g.addColorStop(1,'#9e59ff');x.fillStyle=g;x.fillRect(668,py,582*S.prog/100,12);
  x.strokeStyle='rgba(180,160,210,0.6)';x.lineWidth=1.5;x.strokeRect(668,py,582,12)}
- for(const s of S.stars)star4(s.x,s.y,30,'#ffffff',0.9);
+ for(const s of S.stars){x.fillStyle='rgba(255,255,255,0.18)';x.beginPath();x.arc(s.x,s.y,34,0,Math.PI*2);x.fill();star4(s.x,s.y,62,'#ffffff',0.95)}
  x.textAlign='center';if(!R.custom){x.fillStyle='rgba(230,220,245,0.85)';x.font='italic 26px Outfit, sans-serif';x.fillText('+50% Progress Speed',960,py+60)}if(S.over>0){x.fillStyle='rgba(255,255,255,0.9)';x.font='600 54px Outfit, sans-serif';x.fillText(S.prog>=100?'Caught!':'Got away',960,640)}
 }
+// ---- Playback of Claude's runs: positions recorded by the test bridge, drawn with the rod's look
+let PB=null;
+function playRun(r){PB={r,f:r.frames,t0:performance.now(),i:0};game.rod(r.rod);if(r.settings)game.set(r.settings);if(paused)pz();$('banner').hidden=false}
+function stopRun(){PB=null;$('banner').hidden=true;newFish()}
+function pbStep(){const t=(performance.now()-PB.t0)/1000,f=PB.f;while(PB.i<f.length-1&&f[PB.i+1][0]<=t)PB.i++;
+ const a=f[PB.i];if(!a)return stopRun();if(PB.i>=f.length-1&&t>a[0]+1)return stopRun();
+ const bwP=(a[2]-a[1])/TW;if(Math.abs(bwP-opt.bw)>0.005){$('bw').value=Math.round(bwP*100);readOpt()}
+ S.barX=a[1];S.fishX=a[3];S.prog=a[4];S.held=!!a[5];S.dir=a[5]?1:-1;S.over=0;MAC.on=true;MAC.st=a[6]===1?'reel':'idle';
+ $('banner').textContent=`Claude's run: ${PB.r.title} - ${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')} - ${a[5]?'BlueFisch holding':'released'}`}
+// ---- Notes: drawing on a paused frame, saved with the picture and the game state
+const ink=$('ink'),ic=ink.getContext('2d');let drawing=false,pen=null;
+function pt(e){const r=ink.getBoundingClientRect();return[(e.clientX-r.left)*1920/r.width,(e.clientY-r.top)*1080/r.height]}
+ink.addEventListener('pointerdown',e=>{if(!drawing)return;e.stopPropagation();pen=pt(e);ink.setPointerCapture(e.pointerId)});
+ink.addEventListener('pointermove',e=>{if(!pen)return;const p=pt(e);ic.strokeStyle='#ff3b3b';ic.lineWidth=6;ic.lineCap='round';ic.beginPath();ic.moveTo(...pen);ic.lineTo(...p);ic.stroke();pen=p});
+ink.addEventListener('pointerup',()=>{pen=null});
+$('dr').addEventListener('click',()=>{drawing=!drawing;wrap.classList.toggle('drawing',drawing);$('dr').textContent=drawing?'Stop drawing':'Draw'});
+$('clr').addEventListener('click',()=>ic.clearRect(0,0,1920,1080));
+function canNote(on){['dr','clr','sv'].forEach(id=>$(id).disabled=!on);if(!on&&drawing){drawing=false;wrap.classList.remove('drawing');$('dr').textContent='Draw'}}
+let DB=null,AS=null;
+(async()=>{try{DB=await window.claude?.use?.('db');AS=await window.claude?.use?.('assets')}catch(e){}
+ if(!DB){$('svs').textContent='Saving notes needs the page opened on claude.ai.';return}
+ DB.collection('notes').orderBy('ts','desc').limit(40).onSnapshot(q=>renderNotes(q.docs),()=>{});
+ DB.collection('runs').orderBy('ts','desc').limit(30).onSnapshot(q=>renderRuns(q.docs),()=>{})})();
+$('sv').addEventListener('click',async()=>{if(!DB)return;$('sv').disabled=true;$('svs').textContent='Saving...';
+ try{const c=document.createElement('canvas');c.width=1920;c.height=1080;const cc=c.getContext('2d');cc.drawImage(cv,0,0);cc.drawImage(ink,0,0);
+  let asset='';if(AS){const blob=await new Promise(r=>c.toBlob(r,'image/png'));asset=(await AS.upload(blob)).id}
+  await DB.collection('notes').add({ts:Date.now(),rod:$('rod').value,text:$('nt').value.slice(0,2000),asset,state:game.state(),settings:{...opt}});
+  $('nt').value='';ic.clearRect(0,0,1920,1080);$('svs').textContent='Saved - Claude can read it now.'}
+ catch(e){$('svs').textContent='Not saved: '+(e&&e.message||e)}$('sv').disabled=false});
+function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
+function renderNotes(docs){const box=$('notes');box.replaceChildren();if(!docs.length){box.append(el('p','hint','No notes yet.'));return}
+ for(const d of docs){const v=d.data()||{},it=el('div','item');const im=document.createElement('img');if(v.asset)im.src='/_blob/'+v.asset;im.alt='Paused frame with drawing';
+  const m=el('div');m.append(el('div','meta',new Date(v.ts||0).toLocaleString()+' - '+(RODS[v.rod]?.name||v.rod||'')),el('p','',v.text||'(no text)'));
+  const del=el('button','','Delete');del.type='button';del.addEventListener('click',()=>DB.doc('notes/'+d.id).delete().catch(()=>{}));m.append(del);
+  it.append(v.asset?im:el('div','hint','(no picture)'),m);box.append(it)}}
+function renderRuns(docs){const box=$('runs');box.replaceChildren();if(!docs.length){box.append(el('p','hint','No runs yet - Claude adds one after each test.'));return}
+ for(const d of docs){const v=d.data()||{},it=el('div','item');const m=el('div');
+  m.append(el('div','meta',new Date(v.ts||0).toLocaleString()+' - '+(RODS[v.rod]?.name||v.rod||'')),el('p','',v.title||''),el('p','',v.verdict||''));
+  const b=el('button','','Watch');b.type='button';b.addEventListener('click',()=>{if(Array.isArray(v.frames))playRun(v)});m.append(b);
+  it.append(el('div','meta',(v.frames?.length||0)+' frames'),m);box.append(it)}}
 function stats(){$('stats').innerHTML=[['catches',S.catches],['got away',S.losses],['% on the fish',S.allT?Math.round(S.onT/S.allT*100):0]].map(([k,v])=>`<span class="stat"><b>${v}</b>${k}</span>`).join('')}
 let last=performance.now(),acc=0;
-function loop(now){const dt=Math.min(0.05,(now-last)/1000);last=now;step(dt);draw();acc+=dt;if(acc>0.25){acc=0;stats()}requestAnimationFrame(loop)}
+function loop(now){const dt=Math.min(0.05,(now-last)/1000);last=now;if(PB){pbStep();if(PB)draw()}else if(!paused){step(dt);draw()}acc+=dt;if(acc>0.25){acc=0;stats()}requestAnimationFrame(loop)}
 setRod('astraeus');stats();requestAnimationFrame(loop);
 }
 </script>
