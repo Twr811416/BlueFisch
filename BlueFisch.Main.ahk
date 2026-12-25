@@ -6871,34 +6871,32 @@ BfAstraPick(rows, d, x, ref, ByRef best, ByRef bestN) {
 BfSeeParams() {
 	static p := ""
 	if (!IsObject(p))
-		p := {markT: 30, markRows: 4, sideRows: 5, markMaxW: 14, edgeT: 42, edgeRows: 5, blobW: 0.05, endPen: 40, pairBonus: 20, midBonus: 15, wPen: 1.5}
+		p := {markT: 30, markRows: 4, sideRows: 5, nomT: 0.3, nomE: 0.4, markMaxW: 14, edgeT: 42, edgeRows: 5, blobW: 0.05, endPen: 40, pairBonus: 20, midBonus: 15, wPen: 1.5}
 	return p
 }
 
 BfSee(pBits, W, H, wPrior, lastFx, out) {
-	static fr := [0.15, 0.3, 0.45, 0.55, 0.7, 0.85], n := 6, buf, bufW := 0
+	static fr := [0.15, 0.3, 0.45, 0.55, 0.7, 0.85], n := 6
 	out.barL := -1, out.barR := -1, out.fish := -1, out.score := 0
 	if (!pBits or W < 60 or W > 8000 or H < 6)
 		return false
 	prm := BfSeeParams()
 	sc := W / 776, d := Max(5, Round(7 * sc)), m := Max(3, Round(6 * sc))
-	if (W != bufW)
-		VarSetCapacity(buf, W * n * 2, 0), bufW := W
-	; 1) brightness of each row (kept for the checks), and the column profile (sum of rows)
-	P := []
-	Loop, %W%
-		P[A_Index - 1] := 0
-	Loop, %n%
+	; 1) the column profile from three of the six rows (top, middle, bottom), doubled so it is in
+	;    the same units as six rows: half the pixel reads. It only nominates places - every line
+	;    and edge is then confirmed on all six rows, so a mark the three rows miss can still be
+	;    found only if the profile shows it, and nothing is accepted on three rows alone.
+	rb := []
+	for i, f in fr
+		rb.Push(pBits + Round((H - 1) * f) * W * 4)
+	r1 := rb[1], r2 := rb[4], r3 := rb[6]
+	P := [], x := 0, o := 0
+	while (x < W)
 		{
-		i := A_Index - 1
-		base := pBits + Round((H - 1) * fr[A_Index]) * W * 4, off := i * W * 2
-		x := 0
-		while (x < W)
-			{
-			c := NumGet(base + 0, x * 4, "UInt"), v := ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)
-			NumPut(v, buf, off + x * 2, "UShort"), P[x] += v
-			x++
-			}
+		c1 := NumGet(r1 + o, "UInt"), c2 := NumGet(r2 + o, "UInt"), c3 := NumGet(r3 + o, "UInt")
+		P[x] := (((c1 >> 16) & 255) + ((c1 >> 8) & 255) + (c1 & 255) + ((c2 >> 16) & 255) + ((c2 >> 8) & 255) + (c2 & 255)
+			+ ((c3 >> 16) & 255) + ((c3 >> 8) & 255) + (c3 & 255)) * 2
+		x++, o += 4
 		}
 	; prefix sums of the profile: the mean of any span in one step
 	Pc := [], Pc[0] := 0
@@ -6906,7 +6904,9 @@ BfSee(pBits, W, H, wPrior, lastFx, out) {
 		Pc[A_Index] := Pc[A_Index - 1] + P[A_Index - 1]
 	; 2) marks: thin and darker/lighter than both sides; found on the profile, then checked row
 	;    by row (most rows, same direction)
-	T := prm.markT, Tp := T * n * 0.5, maxW := prm.markMaxW * sc
+	; the profile only nominates: its threshold is lenient (a line missing from one of the three
+	;   rows it is built from shows weaker there), and the six-row check below decides
+	T := prm.markT, Tp := T * n * prm.nomT, maxW := prm.markMaxW * sc
 	marks := [], cs := -1, cpol := 0, x := d
 	while (x <= W - d)
 		{
@@ -6922,7 +6922,7 @@ BfSee(pBits, W, H, wPrior, lastFx, out) {
 			{
 			if (cs >= 0 and ce - cs <= maxW)
 				{
-				hits := BfSeeRowsHit(buf, W, n, cs, ce, d, T, cpol)
+				hits := BfSeeRowsHit(rb, W, cs, ce, d, T, cpol)
 				if (hits >= prm.markRows)
 					marks.Push({x: (cs + ce) / 2, pol: cpol, hits: hits})
 				}
@@ -6961,7 +6961,7 @@ BfSee(pBits, W, H, wPrior, lastFx, out) {
 		if (x < W - 2)
 			{
 			g := P[x + 2] - P[x - 2]
-			if (Abs(g) >= Te * n * 0.6 and BfSeeStepRows(buf, W, n, x, Te, g > 0 ? 1 : -1) >= prm.edgeRows)
+			if (Abs(g) >= Te * n * prm.nomE and BfSeeStepRows(rb, x, Te, g > 0 ? 1 : -1) >= prm.edgeRows)
 				sg := (g > 0) ? 1 : -1
 			}
 		if (sg != 0 and es >= 0 and sg = esg and x - ee <= 3)
@@ -7013,6 +7013,11 @@ BfSee(pBits, W, H, wPrior, lastFx, out) {
 			bw := b - a
 			if (bw < 0.05 * W or bw > 0.98 * W)
 				continue
+			; with the width known, a pair whose best possible score (both sides as strong as can
+			;   be, every bonus, minus its width penalty) can't beat the best so far is skipped
+			;   before anything is worked out for it - the same answer, found faster
+			if (wPrior > 0 and best != "" and 120 + prm.pairBonus + prm.midBonus - prm.wPen * Abs(bw - wPrior) <= best)
+				continue
 			atL := (a <= 0.01 * W), atR := (b >= 0.99 * W)
 			sco := (str.HasKey(a) ? str[a] : 0) + (str.HasKey(b) ? str[b] : 0) - (atL + atR) * prm.endPen
 			; negative search: the track looks the same on both sides of the bar
@@ -7056,15 +7061,18 @@ BfSee(pBits, W, H, wPrior, lastFx, out) {
 	return (bA >= 0)
 }
 
-; rows where columns cs..ce hold a mark of polarity pol (darker -1 / lighter 1 than both sides)
-BfSeeRowsHit(ByRef buf, W, n, cs, ce, d, T, pol) {
+; rows where columns cs..ce hold a mark of polarity pol (darker -1 / lighter 1 than both sides);
+;   rb holds the rows' start addresses in the capture
+BfSeeRowsHit(rb, W, cs, ce, d, T, pol) {
 	hits := 0
-	Loop, %n%
+	for i, base in rb
 		{
-		off := (A_Index - 1) * W * 2, x := Max(d, cs - 1)
+		x := Max(d, cs - 1)
 		while (x <= Min(W - 1 - d, ce + 1))
 			{
-			v := NumGet(buf, off + x * 2, "UShort"), a := NumGet(buf, off + (x - d) * 2, "UShort"), b := NumGet(buf, off + (x + d) * 2, "UShort")
+			c := NumGet(base + x * 4, "UInt"), v := ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)
+			c := NumGet(base + (x - d) * 4, "UInt"), a := ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)
+			c := NumGet(base + (x + d) * 4, "UInt"), b := ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)
 			if ((pol < 0 and v < a - T and v < b - T) or (pol > 0 and v > a + T and v > b + T))
 				{
 				hits++
@@ -7077,12 +7085,12 @@ BfSeeRowsHit(ByRef buf, W, n, cs, ce, d, T, pol) {
 }
 
 ; rows with a step of at least T at column x in direction sg
-BfSeeStepRows(ByRef buf, W, n, x, T, sg) {
+BfSeeStepRows(rb, x, T, sg) {
 	k := 0
-	Loop, %n%
+	for i, base in rb
 		{
-		off := (A_Index - 1) * W * 2
-		g := NumGet(buf, off + (x + 2) * 2, "UShort") - NumGet(buf, off + (x - 2) * 2, "UShort")
+		c := NumGet(base + (x + 2) * 4, "UInt"), g := ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)
+		c := NumGet(base + (x - 2) * 4, "UInt"), g -= ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)
 		k += (sg > 0) ? (g >= T) : (g <= -T)
 		}
 	return k
