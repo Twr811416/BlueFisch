@@ -35,10 +35,19 @@ if (!hDiagGui)
 	ExitApp
 IniRead, ctV, %SettingsFile%, GUI, Diagnostics, none
 FileAppend, open %ctV%`n, %DataDir%\ct.txt
+WinGetText, ctT, ahk_id %hDiagGui%
+if (InStr(ctT, "Closing this keeps Full"))
+	FileAppend, told yes`n, %DataDir%\ct.txt
 WinClose, ahk_id %hDiagGui%
 Sleep, 1000
 IniRead, ctV, %SettingsFile%, GUI, Diagnostics, none
 FileAppend, closed %ctV%`n, %DataDir%\ct.txt
+ExitApp
+'''
+ALREADY = r'''
+CtSteps:
+Sleep, 8000
+FileAppend, % (hDiagGui ? "asked yes" : "asked no") . "`n", %DataDir%\ct.txt
 ExitApp
 '''
 LEVELS = r'''
@@ -47,9 +56,11 @@ BfDiagApply(1, true)
 BfTelCrash("error", "T1", "f", 1, "SECRETLOG")
 Sleep, 3500
 BfDiagApply(2, true)
-BfTelPost(BfJson({kind: "log", m: "T2a SLOW"}))
-BfTelQueue(BfJson({kind: "log", m: "T2b"}))
-BfTelQueue(BfJson({kind: "app", m: "T2c"}))
+BfTelPost(BfJson({kind: "log", m: "T2a SLOW"}), 2)
+BfTelQueue(BfJson({kind: "log", m: "T2b"}), 2)
+BfTelQueue(BfJson({kind: "app", m: "T2c"}), 1)
+; as versions before 2.9.11 left them
+FileAppend, % BfJson({kind: "log", m: "T2d"}) . "`n" . BfJson({kind: "request", m: "T2e"}) . "`n", %DataDir%\Logs\telemetry-queue.txt, UTF-8
 Sleep, 500
 BfDiagApply(0, true)
 Sleep, 9000
@@ -59,11 +70,14 @@ FileAppend, not really a picture, %DataDir%\ct.png
 ctE := {f: DataDir . "\ct.png", w: 2, h: 2, top: 0, bot: 1, rod: "T3", why: "T3"}
 ctE.SetCapacity("b", 16)
 BfSnapQ := [ctE]
-BfDiagApply(1, true)
+BfTelQueue(BfJson({kind: "log", m: "T3b"}), 2)
+BfTelQueue(BfJson({kind: "app", m: "T3c"}), 1)
+BfDiag := 1   ; turned down without the clearing that goes with it: the check at sending must hold alone
 BfSnapSendNext()
+gosub, BfTelFlush
 Sleep, 3000
 BfDiagApply(0, true)
-BfTelPost(BfJson({kind: "request", m: "T4"}))
+BfTelPost(BfJson({kind: "request", m: "T4"}), 0)
 Sleep, 3500
 BfDiagApply(2, true)
 BfTelCrash("error", "T5", "f", 1, "FULLLOG")
@@ -112,8 +126,10 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 pre = (os.environ.get('BF_PREFIXES') or '').split()
 if len(pre) != 2: sys.exit('set BF_PREFIXES to two Wine folders (copies of ~/.bluefisch-wine)')
 out = {}
-ts = [threading.Thread(target=run, args=a) for a in (('first', FIRST, '', pre[0], ':91', port, out),
-                                                     ('levels', LEVELS, 'Diagnostics=1\n', pre[1], ':92', port, out))]
+def left():
+    run('first', FIRST, '', pre[0], ':91', port, out)
+    run('already', ALREADY, 'Diagnostics=2\n', pre[0], ':91', port, out)
+ts = [threading.Thread(target=left), threading.Thread(target=run, args=('levels', LEVELS, 'Diagnostics=1\n', pre[1], ':92', port, out))]
 [t.start() for t in ts]; [t.join() for t in ts]
 bad = 0
 def need(ok, what):
@@ -123,14 +139,18 @@ has = lambda s: any(s in b for b in got)
 first = dict(l.split() for l in out.get('first', '').splitlines() if len(l.split()) == 2)
 need('open' in first, 'the first-run question came up')
 need(first.get('open') in ('none', '-1'), f'nothing is saved while the question is open (saved: {first.get("open")})')
-need(first.get('closed') in ('none', '-1', '0'), f'closing it without choosing does not turn sending on (saved: {first.get("closed")})')
+need(first.get('told') == 'yes', 'the window says that closing it keeps Full')
+need(first.get('closed') == '2', f'closing it means Full (816\'s choice since 2.7.5; saved: {first.get("closed")})')
+need('asked no' in out.get('already', ''), 'a player already on Full is not asked again')
 need('done' in out.get('levels', ''), 'the level steps ran to the end')
 need(has('"T1"'), 'Basic: a crash report is sent')
 need(not has('SECRETLOG'), 'Basic: the crash report has no log in it')
 need(has('T2a'), 'Full: a log report is sent')
-need(not has('T2b') and not has('T2c'), 'Off: reports already waiting are not sent')
+need(not has('T2b') and not has('T2c') and not has('T2d'), 'Off: reports already waiting are not sent, nor those an older version left')
+need(has('T2e'), 'Off: a waiting rod request still goes')
 need(not has('"T3"'), 'Full -> Basic: a picture already waiting is not sent')
-need(has('T4'), 'Off: a rod request the player sends still goes')
+need(not has('T3b') and has('T3c'), 'Full -> Basic: only what Basic allows is sent from the queue')
+need(has('"T4"'), 'Off: a rod request the player sends still goes')
 need(has('FULLLOG'), 'Full: the crash report has its log')
 if bad or '-v' in sys.argv:
     print('--- what arrived'); [print('  ' + b[:150]) for b in got]

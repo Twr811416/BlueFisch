@@ -7251,8 +7251,14 @@ BfSnapGrab(n) {
 BfSnapSendNext() {
 	global BfSnapQ, BfShotReq, BfShotT, BfShotRod, BfShotW, BfShotH, BfShotTop, BfShotBot, BfShotBits, BfShotInfoOnly
 	global BfTelUrl, BfTelId, BfTelNick, BfVer, BfRodEnch, SpecialRod, FishingMethod, FishColor, BarLeftColor, BfTelOn
-	if (IsObject(BfShotReq) or !IsObject(BfSnapQ) or !BfSnapQ.Length() or BfTelOn != 1 or BfTelUrl = "")
+	if (IsObject(BfShotReq) or !IsObject(BfSnapQ) or !BfSnapQ.Length() or BfTelUrl = "")
 		return
+	; pictures are Full only, also those taken before the player turned it down
+	if (!BfTelAllowed(2))
+		{
+		BfSnapQ := []
+		return
+		}
 	e := BfSnapQ.RemoveAt(1)
 	b64 := BfB64File(e.f)
 	if (b64 = "" or StrLen(b64) > 1800000)
@@ -11668,7 +11674,8 @@ BfReadable(c) {
 
 ; the diagnostic data level -> what is sent (and kept in Settings)
 BfDiagApply(lvl, save := false) {
-	global BfDiag, BfTelOn, BfTelLogOn, BfShotOn, SettingsFile, hBfDiagTxt
+	global BfDiag, BfTelOn, BfTelLogOn, BfShotOn, SettingsFile, hBfDiagTxt, BfSnapQ
+	lower := (lvl < BfDiag)
 	BfDiag := lvl
 	BfTelOn := (lvl = -1) ? -1 : (lvl >= 1) ? 1 : 0
 	BfTelLogOn := (lvl = 2) ? 1 : 0
@@ -11682,11 +11689,18 @@ BfDiagApply(lvl, save := false) {
 		IniWrite, %BfTelLogOn%, %SettingsFile%, GUI, ShareLog
 		IniWrite, %BfShotOn%, %SettingsFile%, GUI, ShareShots
 		}
+	; turned down: what is waiting and no longer allowed is thrown away now
+	if (lower)
+		{
+		if (lvl != 2)
+			BfSnapQ := []
+		BfTelDequeue(none, true)
+		}
 }
 
 BfDiagText(lvl) {
 	if (lvl = 2)
-		return "Basic, plus the end of the log when something goes wrong, recordings of caught fights where the fish slipped out, and a picture of the minigame bar when a rod can't be played (to learn its colours)."
+		return "Basic, plus the end of the log when something goes wrong, recordings of caught fights where the fish slipped out, and a few pictures of the area around the minigame bar when a rod is new or can't be played (read automatically to learn its colours)."
 	if (lvl = 1)
 		return "Anonymous rod stats, lost-fight recordings and crash reports. No log, no pictures."
 	return "Nothing is sent."
@@ -11779,25 +11793,25 @@ else if (BfTelOk = 1 and BfTelAns != "ok")
 	BfTelOk := 0
 if (BfTelOk = 0 or BfTelOk = -1)
 	{
-	BfTelQueue(BfTelBody)
+	BfTelQueue(BfTelBody, BfTelNeed)
 	BfLog("Community stats: could not send" . (BfTelAns != "" ? " (" . BfTelAns . ")" : "") . " - kept for later")
 	if (InStr(BfTelBody, """F12 report"""))
 		BfToast("Report kept - it goes out in a few minutes (the sheet is busy)", "info", 5000)
 	SetTimer, BfTelFlush, -660000
 	return
 	}
-BfTelNext := BfTelDequeue()
+BfTelNext := BfTelDequeue(BfTelNextNeed)
 if (BfTelNext != "")
-	BfTelPost(BfTelNext)
+	BfTelPost(BfTelNext, BfTelNextNeed)
 return
 
 ; reports that could not be sent before go out a while after start
 BfTelFlush:
-if (BfTelOn = 1 and BfTelUrl != "" and !IsObject(BfTelReq))
+if (BfTelUrl != "" and !IsObject(BfTelReq))
 	{
-	BfTelNext := BfTelDequeue()
+	BfTelNext := BfTelDequeue(BfTelNextNeed)
 	if (BfTelNext != "")
-		BfTelPost(BfTelNext)
+		BfTelPost(BfTelNext, BfTelNextNeed)
 	}
 return
 
@@ -11812,8 +11826,8 @@ if (!ReadThisAccepted or MacroRunning)
 	}
 ; new installs start on Full (few people change a setting they are only asked about once, and
 ;   closing the old question meant Off). A window in BlueFisch's own look says what is sent, with
-;   Full / Basic / Off right there; closing it keeps Full.
-BfDiagApply(2, true)
+;   Full / Basic / Off right there; closing it means Full, and the window says so. Nothing is saved
+;   or sent until it is answered or closed.
 Gui, Diag:New, +Owner1 +AlwaysOnTop -MinimizeBox +HwndhDiagGui, BlueFisch
 Gui, Diag:Color, %ColorBG%, %ColorInput%
 Gui, Diag:Margin, 0, 0
@@ -11828,7 +11842,7 @@ Gui, Diag:Add, Text, x24 y124 w440 h68, % "•  Version, time fished and catches
 Gui, Diag:Font, s8 Bold c%ColorAccent%, Segoe UI
 Gui, Diag:Add, Text, x24 y202 w440 h16, FULL ALSO SENDS
 Gui, Diag:Font, s10 Norm c%ColorText%, Segoe UI
-Gui, Diag:Add, Text, x24 y222 w440 h56, % "•  The end of BlueFisch's log when something goes wrong (names removed)`n•  A picture of just the minigame bar when a rod can't be played"
+Gui, Diag:Add, Text, x24 y222 w440 h56, % "•  The end of BlueFisch's log when something goes wrong (names removed)`n•  A few pictures around the minigame bar when a rod is new or can't be played"
 Gui, Diag:Font, s9 Norm c%ColorMuted%, Segoe UI
 Gui, Diag:Add, Text, x24 y288 w440 h20, Never your Roblox name, files or chat. A random ID stands in for you.
 Gui, Diag:Font, s10 Norm c%ColorText%, Segoe UI
@@ -11838,7 +11852,7 @@ Gui, Diag:Add, Radio, x274 y324 w60 h22, Off
 Gui, Diag:Font, s10 Bold, Segoe UI
 Gui, Diag:Add, Button, x364 y318 w100 h32 Default gDiagOk, OK
 Gui, Diag:Font, s9 Norm c%ColorMuted%, Segoe UI
-Gui, Diag:Add, Text, x24 y366 w440 h20, Change it any time: General > Help improve BlueFisch.
+Gui, Diag:Add, Text, x24 y366 w440 h20, Closing this keeps Full. Change it any time: General > Help improve BlueFisch.
 Gui, Diag:Show, w488 h400
 return
 
@@ -11848,6 +11862,8 @@ Gui, Diag:Submit
 BfDiagApply((DiagPick = 1) ? 2 : (DiagPick = 2) ? 1 : 0, true)
 DiagGuiClose:
 DiagGuiEscape:
+if (BfDiag = -1)
+	BfDiagApply(2, true)
 Gui, Diag:Destroy
 if (hBfDiagDdl)
 	GuiControl, 1:Choose, %hBfDiagDdl%, % BfDiag + 1
@@ -29071,7 +29087,7 @@ if (BfReqRecV)
 	}
 BfReqD := {kind: "request", v: BfVer, id: BfTelId, nick: BfTelNick, rod: SubStr(BfReqRodV, 1, 60), problem: BfReqProbV
 	, note: SubStr(Trim(BfReqNoteV), 1, 400), inhand: Trim(BfRodEnch . " " . BfRodName), csv: SubStr(BfReqCsv, 1, 100000)}
-BfTelPost(BfJson(BfReqD))
+BfTelPost(BfJson(BfReqD), 0)
 BfReqLastT := A_TickCount
 BfLog("Rod fix request sent: " . BfReqRodV . " - " . BfReqProbV . ((BfReqCsv != "") ? " (with a recording)" : ""))
 GuiControl, 1:, BfReqNote

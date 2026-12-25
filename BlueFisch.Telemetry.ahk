@@ -23,7 +23,7 @@ BfTelLog(why) {
 	d := {kind: "log", v: BfVer, id: BfTelId, nick: BfTelNick, why: why, method: FishingMethod
 		, rod: Trim(BfRodEnch . " " . BfRodName), special: SpecialRod
 		, log: SubStr(BfScrub(BfReportHeader() . "`n" . BfTail(BfLogText(), 150)), -29999)}
-	BfTelPost(BfJson(d))
+	BfTelPost(BfJson(d), 2)
 	BfLog("Community stats: log sent (" . why . ")")
 }
 
@@ -31,10 +31,12 @@ BfTelCrash(type, msg, what, ln, logTail) {
 	global BfTelOn, BfTelUrl, BfTelId, BfTelNick, BfVer, SpecialRod, ControlMode, FishingMethod, BfRodName
 	if (BfTelOn != 1 or BfTelUrl = "")
 		return
+	; Basic says "no log": the crash goes without one
+	full := BfTelAllowed(2)
 	d := {kind: "crash", v: BfVer, id: BfTelId, nick: BfTelNick, type: type, msg: SubStr(msg, 1, 300), what: SubStr(what, 1, 60)
 		, line: ln, method: FishingMethod, rod: BfRodName, special: SpecialRod, control: ControlMode
-		, os: A_OSVersion, ahk: A_AhkVersion, log: SubStr(BfScrub(logTail), -15999)}
-	BfTelPost(BfJson(d))
+		, os: A_OSVersion, ahk: A_AhkVersion, log: full ? SubStr(BfScrub(logTail), -15999) : ""}
+	BfTelPost(BfJson(d), full ? 2 : 1)
 	BfLog("Community stats: crash report sent (" . type . ")")
 }
 
@@ -216,7 +218,7 @@ BfTelSendSlip() {
 	d := {kind: "fight", v: BfVer, id: BfTelId, nick: BfTelNick, rod: BfRodName, ench: BfRodEnch, mode: SpecialRod, control: ControlMode
 		, why: "slip " . Round(BfLastOn) . "%", csv: SubStr(BfRecLastCsv, 1, 100000)}
 	BfRecLastCsv := ""
-	BfTelPost(BfJson(d))
+	BfTelPost(BfJson(d), 2)
 	BfLog("Community stats: recording of a caught fight with slips sent (" . BfTelSlipN . " this session)")
 }
 
@@ -269,14 +271,22 @@ BfTelSend(kind) {
 }
 
 ; one request at a time, in the background; a failed one waits in a small queue (newest 20)
-BfTelPost(body) {
-	global BfTelUrl, BfTelReq, BfTelBody, BfTelT, BfLabHwnd
+; may a report that needs this level be sent right now? 0 = the player sent it themselves (a rod
+;   request), 1 = Basic, 2 = Full. Asked at the moment of sending, so a report that waited in the
+;   queue while the player turned diagnostic data down is dropped, not sent
+BfTelAllowed(need) {
+	global BfDiag
+	return (need = 0 or (need = 1 and BfDiag >= 1) or (need = 2 and BfDiag = 2)) ? true : false
+}
+
+BfTelPost(body, need := 1) {
+	global BfTelUrl, BfTelReq, BfTelBody, BfTelNeed, BfTelT, BfLabHwnd
 	; a Macro test (the rod lab) never reaches the stats sheet
-	if (BfLabHwnd)
+	if (BfLabHwnd or !BfTelAllowed(need))
 		return
 	if (IsObject(BfTelReq))
 		{
-		BfTelQueue(body)
+		BfTelQueue(body, need)
 		return
 		}
 	try
@@ -289,22 +299,41 @@ BfTelPost(body) {
 		}
 	catch
 		{
-		BfTelQueue(body)
+		BfTelQueue(body, need)
 		return
 		}
-	BfTelReq := r, BfTelBody := body, BfTelT := A_TickCount
+	BfTelReq := r, BfTelBody := body, BfTelNeed := need, BfTelT := A_TickCount
 	SetTimer, BfTelCheck, 1000
 }
 
-BfTelQueue(body) {
+; the level a waiting line needs, and its report. Lines are "level|report"; those from before
+;   2.9.11 are the bare report, and their kind tells (slip recordings and crash logs were Full's)
+BfTelLine(line, ByRef body) {
+	if (RegExMatch(line, "^([012])\|(.*)$", m))
+		{
+		body := m2
+		return m1 + 0
+		}
+	body := line
+	if (InStr(line, """kind"":""request"""))
+		return 0
+	if (InStr(line, """kind"":""log""") or InStr(line, """kind"":""shot""") or InStr(line, """why"":""slip ")
+		or (InStr(line, """kind"":""crash""") and !InStr(line, """log"":"""",")))
+		return 2
+	return 1
+}
+
+BfTelQueue(body, need := 1) {
 	global DataDir
+	if (body = "" or !BfTelAllowed(need))
+		return
 	f := DataDir . "\Logs\telemetry-queue.txt"
 	FileRead, q, %f%
 	lines := []
 	Loop, Parse, q, `n, `r
 		if (A_LoopField != "")
 			lines.Push(A_LoopField)
-	lines.Push(body)
+	lines.Push(need . "|" . body)
 	while (lines.MaxIndex() > 20)
 		lines.RemoveAt(1)
 	out := ""
@@ -314,8 +343,11 @@ BfTelQueue(body) {
 	FileAppend, %out%, %f%, UTF-8
 }
 
-BfTelDequeue() {
+; the next waiting report that may still be sent; the ones that may not are thrown away. With
+;   peek only the throwing away is done (when the player turns diagnostic data down)
+BfTelDequeue(ByRef need, peek := false) {
 	global DataDir
+	need := 0
 	f := DataDir . "\Logs\telemetry-queue.txt"
 	if (!FileExist(f))
 		return ""
@@ -325,8 +357,11 @@ BfTelDequeue() {
 		{
 		if (A_LoopField = "")
 			continue
-		if (first = "")
-			first := A_LoopField
+		lvl := BfTelLine(A_LoopField, body)
+		if (!BfTelAllowed(lvl))
+			continue
+		if (first = "" and !peek)
+			first := body, need := lvl
 		else
 			rest .= A_LoopField . "`n"
 		}

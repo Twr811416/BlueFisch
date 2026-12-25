@@ -105,11 +105,11 @@ available here, so tests run the real AutoHotkey.
      purpose (run it after changing a test tool). `run.sh check` also runs
      `tools/manifestcheck.py`; run that before every commit that touches a player file.
      `compare.py --check PCT` counts frames with no reading as wrong.
-  1. (Reproduced: `tools/wine-test/consent.py` runs the real build against a local receiver and
-     must pass when this is done. 816: players already on Full are NOT asked again.)
-     Diagnostics consent: nothing saved until OK; one send-time check per report kind
-     (queued reports, pictures and retries included); no log on Basic; player-sent rod
-     requests stay allowed; the dialog explains the bar picture and where it goes.
+  1. DONE (2.9.11). Diagnostics: `BfTelAllowed(level)` is asked at the moment of sending; every new
+     report passes its level to `BfTelPost` (0 sent by the player, 1 Basic, 2 Full). No log on
+     Basic; turning it down throws away what waits. `tools/wine-test/consent.py` must pass.
+     816's decisions: new installs start on Full and closing the window keeps it (the window says
+     so); anyone who already has a setting is never asked again.
   2. Capture validity: all 22 BitBlt calls checked (strip, note, SpCap for spear/harpoon,
      totem, OCR, snapshots); failed frames make no press, recording or tuning sample; bounded
      retry, then pause with a reason; resume on a fresh frame.
