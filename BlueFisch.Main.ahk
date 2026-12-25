@@ -12250,7 +12250,8 @@ return
 ;   You click the lab window, say which rod it shows, and press Start. While it is on, nothing is
 ;   sent anywhere and nothing is learned or tuned (the lab's bar movement is made up); choosing
 ;   Macro test again ends it and puts those back.
-; the tester code turns the test tools in the tray menu on or off (BfTesterOn). It keeps players
+; the tester code (entered by tapping the version line, BfVerTap) turns the test tools in the tray
+;   menu on or off (BfTesterOn). It keeps players
 ;   from wandering into tools that aren't for them - the code is in the source, so it is a door,
 ;   not a lock.
 BfTesterMenu(code) {
@@ -27676,7 +27677,7 @@ Gui, Add, CheckBox, x%dgX% y1014 w220 h20 c%ColorText% vBfDodgeOn %dgChk% gSessi
 GeneralCtrls.Push(hC)
 IconTips[hC] := "Boss and hunt fish (Wyvern, Legionnaire Lamprey, Kerauno Wyrm, Styx Angler, Helios Sunray,`nTidecrasher Archon, Olympian Devil...) mark a spot on the bar - red, yellow, purple or a blue !`n- a moment before an attack lands there. BlueFisch moves the bar out from under the mark,`nas near the fish as it can, and back once it has gone. Normal rods only, and only in a fight`nthat has gone on 25 s (boss fights take minutes) or where a boss has thrown the bar."
 
-hC := AddPanel(CARDX, 1052, CARDW, 204)
+hC := AddPanel(CARDX, 1052, CARDW, 168)
 GeneralCtrls.Push(hC)
 Gui, Font, s8 Bold c%ColorMuted%, Segoe UI
 Gui, Add, Text, x%CX% y1062 w%TXW% h16 HwndhL, HELP IMPROVE BLUEFISCH
@@ -27706,24 +27707,40 @@ GeneralCtrls.Push(hC)
 SpecialBrushes[hC] := {brush: hBrushBorder, text: ColorAccentBGR}
 RoundCtrl(hC, 170, 24, 7)
 Gui, Font, s9 Norm c%ColorMuted%, Segoe UI
-Gui, Add, Text, x%CX% y1218 w%LW% h20 HwndhL, Tester code:
-GeneralCtrls.Push(hL)
-Gui, Add, Edit, x%IX% y1218 w%IW% h20 vBfTesterIn gBfTesterChanged Limit32 Password HwndhC, %BfTesterCode%
-GeneralCtrls.Push(hC)
-ThemedCtrls.Push(hC)
-IconTips[hC] := "Only for testers: the right code shows test tools in the tray menu.`nLeave empty if you weren't given one."
 return
 
-BfTesterChanged:
-GuiControlGet, BfTesterV, 1:, BfTesterIn
-BfTesterV := Trim(BfTesterV)
-IniWrite, %BfTesterV%, %SettingsFile%, GUI, TesterCode
-wasT := BfTesterOn
+; the tester code is entered out of sight: click the version line on the About page 7 times in a
+;   row (like Android's developer options); doing it again with the tools on turns them off
+BfVerTap:
+if (!BfVerTapT or !BfVerTapN or A_TickCount - BfVerTapT > 1500)
+	BfVerTapN := 0
+BfVerTapN := BfVerTapN + 1, BfVerTapT := A_TickCount
+if (BfVerTapN < 7)
+	return
+BfVerTapN := 0
+if (BfTesterOn)
+	{
+	MsgBox, 0x40024, BlueFisch, Turn the tester tools off?
+	IfMsgBox, Yes
+		{
+		IniWrite, %A_Space%, %SettingsFile%, GUI, TesterCode
+		BfTesterMenu("")
+		BfToast("Tester tools off", "info", 3000)
+		}
+	return
+	}
+InputBox, BfTesterV, BlueFisch, Tester code:, HIDE, 260, 130
+if (ErrorLevel)
+	return
+BfTesterV := SubStr(Trim(BfTesterV), 1, 32)
 BfTesterMenu(BfTesterV)
-if (BfTesterOn and !wasT)
+if (BfTesterOn)
+	{
+	IniWrite, %BfTesterV%, %SettingsFile%, GUI, TesterCode
 	BfToast("Tester tools on - they are in the tray menu", "ok", 4000)
-else if (!BfTesterOn and wasT)
-	BfToast("Tester tools off", "info", 3000)
+	}
+else
+	BfToast("That code isn't right", "warn", 3000)
 return
 
 ;====================================================================================================;
@@ -29960,7 +29977,7 @@ Gui, Add, Text, x%CX% y132 w%TXW% h28 HwndhAbtHdr, 🐟 BlueFisch
 AboutCtrls.Push(hAbtHdr)
 SpecialBrushes[hAbtHdr] := {brush: hBrushCard, text: ColorAccentBGR}
 Gui, Font, s9 Norm cFFFFFF, Segoe UI
-Gui, Add, Text, x%CX% y162 w%TXW% h18 HwndhAbtVer, BlueFisch %BfVerText%  •  by 816  •  based on DeepFish 1.0.4 by Yato
+Gui, Add, Text, x%CX% y162 w%TXW% h18 gBfVerTap HwndhAbtVer, BlueFisch %BfVerText%  •  by 816  •  based on DeepFish 1.0.4 by Yato
 AboutCtrls.Push(hAbtVer)
 SpecialBrushes[hAbtVer] := {brush: hBrushCard, text: 0xFFFFFF}
 
