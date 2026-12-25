@@ -7022,13 +7022,26 @@ BfShotMaybe(why, key := "") {
 	BfShotSend(why)
 }
 
-; the strip: the track with 80 px above (fish icons, the line) and 60 below
+; the picture: the minigame track and what some rods draw around it - Lullaby's metronome reaches
+;   about 250 px above the track at 1080p, other rods' extra bars and meters about 100 px below.
+;   So 300 px above, 130 below and 60 either side (scaled to the window: the track is about
+;   776 px wide at 1080p), kept inside the Roblox window - never the whole screen.
 BfShotGrab(ByRef w, ByRef h, ByRef trTop, ByRef trBot) {
 	static hDC := 0, hBM := 0, pBits := 0, bw := 0, bh := 0
 	global hCaptureScreenDC, RobloxHwnd, FishBarLeft, FishBarRight, FishBarTop, FishBarBottom
-	x0 := Round(FishBarLeft) - 40, y0 := Round(FishBarTop) - 80
-	w := Round(FishBarRight - FishBarLeft) + 80, h := Round(FishBarBottom - FishBarTop) + 140
-	trTop := 80, trBot := Round(FishBarBottom - FishBarTop) + 80
+	RobloxClientRect(RobloxHwnd, cwx, cwy, cww, cwh)
+	sc := (FishBarRight - FishBarLeft) / 776
+	if (sc < 0.3 or sc > 4)
+		sc := 1
+	up := Round(300 * sc), dn := Round(130 * sc), sd := Round(60 * sc)
+	x0 := Max(0, Round(FishBarLeft) - sd), y0 := Max(0, Round(FishBarTop) - up)
+	x1 := Round(FishBarRight) + sd, y1 := Round(FishBarBottom) + dn
+	if (cww > 0)
+		x1 := Min(x1, cww)
+	if (cwh > 0)
+		y1 := Min(y1, cwh)
+	w := x1 - x0, h := y1 - y0
+	trTop := Round(FishBarTop) - y0, trBot := Round(FishBarBottom) - y0
 	if (w < 40 or h < 40 or !hCaptureScreenDC)
 		return 0
 	if (bw != w or bh != h)
@@ -7046,7 +7059,6 @@ BfShotGrab(ByRef w, ByRef h, ByRef trTop, ByRef trBot) {
 		DllCall("SelectObject", "Ptr", hDC, "Ptr", hBM, "Ptr")
 		bw := w, bh := h
 		}
-	RobloxClientRect(RobloxHwnd, cwx, cwy)
 	DllCall("BitBlt", "Ptr", hDC, "Int", 0, "Int", 0, "Int", w, "Int", h, "Ptr", hCaptureScreenDC, "Int", cwx + x0, "Int", cwy + y0, "UInt", 0x00CC0020)
 	return pBits
 }
@@ -29546,11 +29558,10 @@ if (IsObject(VersionNotes) and VersionNotes.Length())
 	return
 VersionNotes := []
 VersionNotes.Push(["BlueFisch 2.8.6", ["When a rod is equipped, a note says how well it is supported: supported, not fully supported (still being improved), not supported yet, or not tested much yet", "Rod support.txt in the download lists every rod's support level"]])
-VersionNotes.Push(["BlueFisch 2.8.4", ["While the bar is being looked for, the log says once a second what was seen - so a problem report (F12) shows where a fight that never starts gets stuck"]])
 VersionNotes.Push(["BlueFisch 2.8.3", ["Lullaby: a fight no longer ends after a few seconds when the glow hides the metronome - it ends when the bar has gone for 1.2 s; while the metronome can't be seen, presses aren't held back", "Lullaby: the catch picture after a fight is no longer taken for the bar"]])
 VersionNotes.Push(["BlueFisch 2.8.2", ["Lullaby: its wide pastel bar is read properly (it was read as 66 px wide instead of about 590), and its fish line told apart from the star in the bar's middle; steering it is on/off - held while the fish is right of the bar's middle, let go once it is in the left third", "A rod nobody has confirmed yet sends three pictures from the start of its first fight to the vision AI (diagnostic data Full; once per rod); its colours are only changed if its fights go badly"]])
-VersionNotes.Push(["BlueFisch 2.8.1", ["Lullaby: the bar is steered as on other rods, and a press only starts while the metronome is on white (once started it is held as long as needed); a press on black only when the fish is about to get away", "Apollo's Sunshot: its bar, about as dark as the track, is now found by its colour, and its fish line by its pale edges (before, the minigame wasn't even noticed)", "A rod whose bar nothing else finds is looked for by its colour, and learned that way", "Dodge boss attacks (General, on): when a boss marks the spot it will hit (Wyvern, Legionnaire Lamprey, Kerauno Wyrm, Styx Angler, Tidecrasher Archon...), the bar moves out from under the mark"], 1])
-VersionNotes.Push(["BlueFisch 2.8.0", ["Boss fish: fights with Megalodon, Kraken, Scylla, Bloop Fish, Olympian Devil and other hunt fish are played to the end - up to 30 minutes while the fish still moves (they reel 80-95 % slower; before, a fight was given up after 5 minutes)", "When a boss throws the bar to the side and the button does nothing, BlueFisch waits it out and carries on, and that fight doesn't spoil the rod's learned steering or tuning", "The README has a boss guide: what each boss does in the minigame and how to win it"], 1])
+VersionNotes.Push(["BlueFisch 2.8.1", ["Lullaby: the bar is steered as on other rods, and a press only starts while the metronome is on white (once started it is held as long as needed); a press on black only when the fish is about to get away", "Apollo's Sunshot: its bar, about as dark as the track, is now found by its colour, and its fish line by its pale edges (before, the minigame wasn't even noticed)", "A rod whose bar nothing else finds is looked for by its colour, and learned that way"], 1])
+VersionNotes.Push(["BlueFisch 2.8.0", ["Boss fish: fights with Megalodon, Kraken, Scylla, Bloop Fish, Olympian Devil and other hunt fish are played to the end - up to 30 minutes while the fish still moves (they reel 80-95 % slower; before, a fight was given up after 5 minutes)", "The README has a boss guide: what each boss does in the minigame and how to win it"], 1])
 VersionNotes.Push(["BlueFisch 2.7.10", ["Fixed: All changes in the What's new window broke the main window", "Versions page: long notes are shown in full instead of cut off after one line"]])
 VersionNotes.Push(["BlueFisch 2.7.9", ["After an update with something bigger in it, a What's new window shows those changes once (smaller fixes are only counted - all of them stay on the Versions page)"]])
 VersionNotes.Push(["BlueFisch 2.7.8", ["A Request a rod fix button at the top of the window and in the sidebar, going straight to the form"]])

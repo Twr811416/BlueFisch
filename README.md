@@ -32,11 +32,7 @@ Boss and hunt fish use the normal reeling bar, with attacks on top. They also re
 
 - A fight is played to the end while the fish is still moving, for up to 30 minutes. Before 2.8.0 it gave up at 5 minutes.
 - A shrunk bar is followed as it shrinks and grows back.
-- When the bar is thrown to the side and the button does nothing, BlueFisch waits it out. It then carries on.
-- **Dodging marked attacks** (General > Dodge boss attacks, on by default, normal rods only). Many bosses mark the spot an attack will hit a moment before it lands: the Wyvern's red area with a !, the Legionnaire Lamprey's red area, the Kerauno Wyrm's blue ! and yellow area, the Styx Angler's beam warning, and the Tidecrasher Archon's trident. BlueFisch moves the bar out from under the mark, as near the fish as it can, and back once it has gone.
-- Those fights don't count against the rod's learned steering, its self-tuning or the community tuning.
-
-**Still to check against the real game:** the mark colours come from the wiki descriptions, not from pictures. With diagnostic data on Full, the first mark BlueFisch dodges sends one picture of the minigame, so the dodging can be checked. If it dodges something that isn't an attack, untick the box and press **F12**.
+- Dodging marked attacks and waiting out bar throws are **switched off for now**. In a normal fight, scenery seen through the track was taken for an attack mark. They come back once they've been checked against real boss fights. If you fight a boss, press **F12** during the fight and send the report.
 
 **Wiki figures for other special fights:**
 
