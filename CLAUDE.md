@@ -46,7 +46,7 @@ but what a player could see.
 - `tools/sandbox/seeset/`: the fixed test set for the reader (make_lab.js, eval.py).
 - A new module file must be added to manifest.txt (and the zip) or players won't get it.
 
-## Engineering standard (living draft - improve it as we go)
+## Engineering standard (docs/engineering-handbook.pdf, pages 2-3)
 
 - **Order of priorities:** correct behaviour > security and data integrity > reliability >
   clarity > extensibility > measured speed > style. Speed never buys back correctness.
@@ -63,20 +63,48 @@ but what a player could see.
   pixels are never passed on as a fresh reading (the filter coasts instead).
 - **Ownership:** every timer, GDI/GDI+ object, file handle and window has one owner that frees
   it, also on errors and on stop.
-- **Rebuild rule:** BlueFisch is being rebuilt as our own code, one module at a time
-  (behaviour-preserving extraction, checked against the old behaviour), never a big-bang
-  rewrite. Formulas and methods (PD steering, least-squares fits, the physics) may be the same
-  as anyone's; the code, structure and wording around them are written fresh, never translated
-  line by line from DeepFish. Don't split files just to have more files.
-- **Open items (from the review):**
-  1. Capture validity: the pipeline has no "capture failed" flag yet (check BitBlt/GetDIBits
-     results; a failed frame must not reach the filter as a reading).
-  2. Update trust: manifest and files come from the same branch, so the hashes prove integrity,
-     not the publisher. Consider a signed manifest or pinning to release commits.
-  3. Settings: profile values are type-checked, not range-checked. Give each tuning field
-     bounds and a default; reset out-of-range values.
-  4. Telemetry consent: re-check that the first-run choice and closing the dialog leave
-     diagnostics off until the player picks.
+- **Rebuild rule:** BlueFisch is being rebuilt as our own code. Formulas and methods (PD
+  steering, least-squares fits, the physics) may be the same as anyone's; the code, structure and
+  wording around them are written fresh, never translated line by line from DeepFish.
+- **Frames:** every frame carries its window, sequence number, timestamp and valid/invalid. A
+  scan belongs to one frame and one window; it is invalidated on a failed copy, a resize or an
+  account switch. The frame number only advances on a successful copy.
+- **Input:** one component owns releasing input on pause, stop or failure. Estimation and control
+  stay separate.
+
+## Rebuild plan and findings (docs/engineering-handbook.pdf - read it before rebuild work)
+
+The handbook (standard, technical assessment of main 2.8.13, hotfix brief) is the reference.
+Where it differs from dev: the base reader IS live on dev for rods in BfPipeRods (Astraeus);
+the launcher no longer records InstalledVersion after a partial install (2.9.4); Wine is
+available here, so tests run the real AutoHotkey.
+
+- **Rebuild, in slices:** 1 baseline (record sessions of every method, special rods, dual
+  windows, interrupted fights; note which profile/tuning/import formats must carry over) ->
+  2 first slice (one ordinary rod, capture to input) -> 3 extend (special rods, spear, harpoon,
+  each a step; identical frames replayed against both builds) -> 4 release (profile migration
+  on copies, recovery after interrupted updates, old build kept until the new one passes).
+- **Judge an improvement** on the same hardware/resolution: p95 frame time, stop latency,
+  missed detections, catches, resources, by mode, with sample counts and run-to-run variation.
+  A speed gain counts only if it repeats beyond that variation.
+- **Fixes for the current build (in order, each its own dev commit):**
+  0. Test harness tells the truth: loader exit codes, solo run needs a clean log, comparisons
+     fail on zero coverage.
+  1. Diagnostics consent: nothing saved until OK; one send-time check per report kind
+     (queued reports, pictures and retries included); no log on Basic; player-sent rod
+     requests stay allowed; the dialog explains the bar picture and where it goes.
+  2. Capture validity: all 22 BitBlt calls checked (strip, note, SpCap for spear/harpoon,
+     totem, OCR, snapshots); failed frames make no press, recording or tuning sample; bounded
+     retry, then pause with a reason; resume on a fresh frame.
+  3. One idempotent start/stop/abort path (StartMacroFlow can leave WasRunning set);
+     BfShotGrab deletes its bitmap while still selected (restore the old one first).
+  4. Settings: shared field rules with bounds for load, import and save (positive divisors,
+     bounded delays, valid fallback gains); keep DF1 field order; check write results.
+  5. Updates: stage and verify the whole release before swapping, recovery record, then
+     signed metadata (key plan first).
+- **Rollback:** structure separate from features and tuning. If actions differ on valid frames,
+  the existing reader stays. A released regression is undone by a higher main version with the
+  previous verified files.
 
 ## Practicalities
 
