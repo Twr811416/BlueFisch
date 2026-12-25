@@ -295,17 +295,51 @@ HttpDownload(url, path) {
 			HttpLastError := "HTTP " . req.Status
 			return false
 			}
-		st := ComObjCreate("ADODB.Stream")
-		st.Type := 1
-		st.Open()
-		st.Write(req.ResponseBody)
-		st.SaveToFile(path, 2)
-		st.Close()
-		HttpLastError := "could not save the file"
-		return FileExist(path) != ""
+		; saved with ADODB.Stream (part of Windows); where that is missing or incomplete (some
+		;   stripped-down Windows installs, Wine), the bytes are written out directly instead
+		saved := false
+		try
+			{
+			st := ComObjCreate("ADODB.Stream")
+			st.Type := 1
+			st.Open()
+			st.Write(req.ResponseBody)
+			st.SaveToFile(path, 2)
+			st.Close()
+			saved := (FileExist(path) != "")
+			}
+		if (!saved)
+			saved := SaveBody(req.ResponseBody, path)
+		HttpLastError := saved ? "" : "could not save the file"
+		return saved
 		}
 	catch e
 		HttpLastError := "network error"
+	return false
+}
+
+; writes a response body (a byte array) to a file without ADODB: the array's bytes are read
+;   straight from memory (SafeArrayAccessData) and written raw
+SaveBody(body, path) {
+	try
+		{
+		psa := ComObjValue(body)
+		n := DllCall("oleaut32\SafeArrayGetUBound", "Ptr", psa, "UInt", 1, "Int*", ub) ? -1 : ub + 1
+		if (n < 0)
+			return false
+		if (DllCall("oleaut32\SafeArrayAccessData", "Ptr", psa, "Ptr*", pData) != 0)
+			return false
+		f := FileOpen(path, "w")
+		ok := IsObject(f)
+		if (ok)
+			{
+			if (n > 0)
+				ok := (f.RawWrite(pData + 0, n) = n)
+			f.Close()
+			}
+		DllCall("oleaut32\SafeArrayUnaccessData", "Ptr", psa)
+		return ok and FileExist(path) != ""
+		}
 	return false
 }
 

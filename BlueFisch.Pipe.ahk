@@ -10,10 +10,11 @@ BfPipeRods() {
 	if (!IsObject(t))
 		{
 		t := {}
-		; each rod here was measured in the rod lab against its old reader and was at least as good
-		;   (2.9.2: Astraeus 80 % 95 vs 91 % on the fish, 50 % 65 vs 52 %; Apollo 55 vs 54 %).
-		;   Lullaby was not (90 vs 97 %) and keeps its own reader for now.
-		for i, name in ["Astraeus Serenade", "Apollo's Sunshot"]
+		; a rod is added once its rod-lab copy is confirmed true to the game (built from real
+		;   pictures) and BlueFisch plays it at least as well on the pipeline as on its old reader
+		;   (Astraeus 80 %: 95 vs 91 % on the fish, 50 %: 65 vs 52 %). Apollo's Sunshot and Lullaby
+		;   wait for their lab copies to be tuned.
+		for i, name in ["Astraeus Serenade"]
 			t[BfKey(name)] := 1
 		}
 	return t

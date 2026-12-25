@@ -22765,12 +22765,13 @@ BfEdgePairFish() {
 	return -1
 }
 
-; the rod in hand is played by hue: a rod learned to need it (Apollo's Sunshot, the first such rod,
-;   is read by the shared pipeline now - see BfPipeRods)
+; the rod in hand is played by hue: Apollo's Sunshot (measured), or a rod learned to need it
 BfChromaRod() {
 	global BfRodName, SpecialRod, BfChromaRods
 	if (BfRodName = "" or SpecialRod != "None")
 		return false
+	if (InStr(BfRodName, "Apollo"))
+		return true
 	return IsObject(BfChromaRods) and BfChromaRods.HasKey(BfKey(BfRodName))
 }
 
