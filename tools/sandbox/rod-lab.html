@@ -175,9 +175,17 @@ let opt={};
 $('rod').innerHTML=Object.entries(RODS).map(([k,r])=>`<option value="${k}">${r.name}</option>`).join('');$('rod').value='astraeus';
 function readOpt(){opt={bw:+$('bw').value/100,fs:+$('fs').value,fj:+$('fj').value,sh:+$('sh').value,st:$('st').checked,sp:$('sp').checked,rs:+$('rs2').value/100,au:+$('au').value,ad:+$('ad').value,vm:+$('vm').value,bo:+$('bo').value};
  $('bwv').textContent=$('bw').value+' %';$('fsv').textContent=$('fs').value;$('fjv').textContent=$('fj').value;$('shv').textContent=$('sh').value;$('rs2v').textContent=$('rs2').value+' %';for(const k of ['au','ad','vm','bo'])$(k+'v').textContent=(+$(k).value).toFixed(2)}
-function setRod(k){R=RODS[k]||RODS.normal;T=R.track;TW=T.r-T.l;$('bw').value=R.bw;$('note').textContent=R.note;readOpt();newFish()}
-['bw','rs2','fs','fj','sh','st','sp','au','ad','vm','bo'].forEach(id=>$(id).addEventListener('input',readOpt));
-$('rod').addEventListener('change',e=>{setRod(e.target.value)});
+// your settings are kept in this browser, per rod (and the rod you used last); tests that set
+//   values through game.set never overwrite them - only your own changes are saved
+const SKEY='rodlab.settings.v1',SIDS=['bw','rs2','fs','fj','sh','st','sp','au','ad','vm','bo'];
+function loadPrefs(){try{const v=JSON.parse(localStorage.getItem(SKEY)||'{}');return v&&typeof v==='object'?v:{}}catch(e){return{}}}
+function savePrefs(){try{const p=loadPrefs(),k=$('rod').value,o={};for(const id of SIDS){const el=$(id);o[id]=el.type==='checkbox'?el.checked:+el.value}
+ p.rod=k;p.per=p.per&&typeof p.per==='object'?p.per:{};p.per[k]=o;localStorage.setItem(SKEY,JSON.stringify(p))}catch(e){}}
+function applyPrefs(k){const o=(loadPrefs().per||{})[k];if(!o||typeof o!=='object')return;for(const id of SIDS){const el=$(id);if(!el||!(id in o))continue;
+ if(el.type==='checkbox')el.checked=!!o[id];else{const v=+o[id];if(isFinite(v))el.value=Math.min(+el.max,Math.max(+el.min,v))}}}
+function setRod(k){R=RODS[k]||RODS.normal;T=R.track;TW=T.r-T.l;$('bw').value=R.bw;if(!PB)applyPrefs(k);$('note').textContent=R.note;readOpt();newFish()}
+SIDS.forEach(id=>$(id).addEventListener('input',()=>{readOpt();savePrefs()}));
+$('rod').addEventListener('change',e=>{setRod(e.target.value);savePrefs()});
 function newFish(){S.barX=T.l+TW*0.5-TW*opt.bw/2;S.barV=0;S.fishX=T.l+TW*(0.3+Math.random()*0.4);S.fishT=S.fishX;S.fishV=0;S.fk=0.75+Math.random()*0.5;S.fr=0.4+Math.random()*0.3;S.prog=25;S.perf=0;S.over=0;S.stars=[]}
 $('rs').addEventListener('click',()=>{newFish()});
 let paused=false;const pz=()=>{paused=!paused;$('pz').textContent=$('pbpz').textContent=paused?'Resume':'Pause';canNote(paused)};$('pz').addEventListener('click',pz);addEventListener('keydown',e=>{if((e.code==='Space'||e.code==='KeyP')&&!/TEXTAREA|INPUT|SELECT|BUTTON/.test(e.target.tagName)){e.preventDefault();pz()}});
@@ -309,6 +317,6 @@ function renderRuns(docs){const box=$('runs');box.replaceChildren();if(!docs.len
 function stats(){$('stats').innerHTML=[['catches',S.catches],['got away',S.losses],['% on the fish',S.allT?Math.round(S.onT/S.allT*100):0]].map(([k,v])=>`<span class="stat"><b>${v}</b>${k}</span>`).join('')}
 let last=performance.now(),acc=0;
 function loop(now){const dt=Math.min(0.05,(now-last)/1000);last=now;if(PB){pbStep(dt);if(PB){draw();if($('pbseen').checked)seenOverlay(PB.seen,'what BlueFisch saw')}}else if(!paused){step(dt);draw()}acc+=dt;if(acc>0.25){acc=0;stats()}requestAnimationFrame(loop)}
-setRod('astraeus');stats();requestAnimationFrame(loop);
+{const r0=loadPrefs().rod;const k0=(typeof r0==='string'&&RODS[r0])?r0:'astraeus';$('rod').value=k0;setRod(k0)}stats();requestAnimationFrame(loop);
 }
 </script>
