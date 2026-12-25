@@ -110,6 +110,10 @@ if [ -n "${BF_SANDBOX:-}" ]; then
 	# the bridge writes its recording (run.json) when its time is up
 	for i in $(seq 1 30); do [ -f "$SB/run.json" ] && break; sleep 1; done
 	cp "$SB/log.txt" "$WORK/out/lab.log" 2>/dev/null || true; cp "$SB/run.json" "$WORK/out/run.json" 2>/dev/null || true
+	# what BlueFisch saw (its fight recordings) against what was really there
+	mkdir -p "$WORK/out/fights"; cp "$DOCS"/Logs/Fights/*.csv "$WORK/out/fights/" 2>/dev/null || true
+	echo "--- what BlueFisch saw against what was there"
+	python3 "$REPO/tools/sandbox/compare.py" "$WORK/out/run.json" "$WORK"/out/fights/*.csv 2>/dev/null | tail -1
 	echo "--- rod lab ($BF_SANDBOX): what happened in the game"
 	grep -E "caught|got away|^end" "$WORK/out/lab.log" || cat "$SB/bridge.out"
 	exit 0
