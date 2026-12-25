@@ -294,6 +294,8 @@ BfCardTick() {
 		BfCard.hover := id
 		BfCardRender()
 		; the tool buttons are named by a normal Windows tooltip
+		; (tooltip places are relative to the active window unless told otherwise)
+		CoordMode, ToolTip, Screen
 		if (IsObject(h) and h.tip != "")
 			ToolTip, % h.tip, % BfCard.x + h.x, % BfCard.y + h.y + h.h + 4, 18
 		else
