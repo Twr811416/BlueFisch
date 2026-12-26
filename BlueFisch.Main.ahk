@@ -30366,6 +30366,7 @@ BfVersionNotesLoad:
 if (IsObject(VersionNotes) and VersionNotes.Length())
 	return
 VersionNotes := []
+VersionNotes.Push(["BlueFisch 2.8.14", ["A major overhaul of BlueFisch is coming soon", "Until then BlueFisch keeps working as before - there is nothing you need to do"], 1])
 VersionNotes.Push(["BlueFisch 2.8.6", ["When a rod is equipped, a note says how well it is supported: supported, not fully supported (still being improved), not supported yet, or not tested much yet", "Rod support.txt in the download lists every rod's support level"]])
 VersionNotes.Push(["BlueFisch 2.8.3", ["Lullaby: a fight no longer ends after a few seconds when the glow hides the metronome - it ends when the bar has gone for 1.2 s; while the metronome can't be seen, presses aren't held back", "Lullaby: the catch picture after a fight is no longer taken for the bar"]])
 VersionNotes.Push(["BlueFisch 2.8.2", ["Lullaby: its wide pastel bar is read properly (it was read as 66 px wide instead of about 590), and its fish line told apart from the star in the bar's middle; steering it is on/off - held while the fish is right of the bar's middle, let go once it is in the left third", "A rod nobody has confirmed yet sends three pictures from the start of its first fight to the vision AI (diagnostic data Full; once per rod); its colours are only changed if its fights go badly"]])
