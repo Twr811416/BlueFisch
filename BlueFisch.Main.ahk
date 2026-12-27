@@ -520,6 +520,9 @@ BfTesterMenu(BfTesterCode)
 Menu, Tray, Click, 1
 
 gosub, BuildGui
+; at once: with a delay people had started the macro before it came
+if (A_Args[1] != "/resume")
+	SetTimer, BfWhatsNew, -10
 ; Two Accounts was the mode last time
 IniRead, DuoWasMode, %SettingsFile%, GUI, TwoAccounts, 0
 if (DuoWasMode = 1)
@@ -1531,6 +1534,12 @@ ToggleMacro:
 if (!MacroRunning and !ReadThisAccepted)
 	{
 	gosub, ReadThisLockedNotice
+	return
+	}
+; an announcement is open: its OK comes first
+if (!MacroRunning and BfWnPicName != "" and WinExist("ahk_id " . hWnGui))
+	{
+	WinActivate, ahk_id %hWnGui%
 	return
 	}
 if (MacroRunning)
@@ -14031,8 +14040,6 @@ BfTelInit()
 BfCommLoad()
 SetTimer, BfCommFetch, -45000
 SetTimer, BfTelAsk, -8000
-if (A_Args[1] != "/resume")
-	SetTimer, BfWhatsNew, -5000
 SetTimer, BfTelFlush, -90000
 BfUpdateReady := false
 IniRead, BfAutoCalibOn, %SettingsFile%, GUI, AutoCalibrate, 1
@@ -30449,6 +30456,7 @@ if (IsObject(VersionNotes) and VersionNotes.Length())
 	return
 VersionNotes := []
 ; (a fourth value is a picture shown in place of the What's new window: BfWnPicture)
+VersionNotes.Push(["BlueFisch 2.8.19", ["The Bismuth window comes up right away, and Start waits for its OK"]])
 VersionNotes.Push(["BlueFisch 2.8.18", ["The Bismuth window shows once more, its OK counts down first"]])
 VersionNotes.Push(["BlueFisch 2.8.17", ["The Bismuth window shows once for everybody"]])
 VersionNotes.Push(["BlueFisch 2.8.16", ["Bismuth is coming soon"
