@@ -8396,6 +8396,12 @@ return
 ;====================================================================================================;
 
 WizOpen:
+; one window at a time: it covered the OK of an announcement
+if (BfWnPicName != "" and WinExist("ahk_id " . hWnGui))
+	{
+	SetTimer, WizOpen, -1000
+	return
+	}
 if (!ReadThisAccepted)
 	{
 	gosub, ReadThisLockedNotice
@@ -12938,6 +12944,11 @@ return
 BfTelAsk:
 if (BfTelUrl = "" or BfTelOn != -1)
 	return
+if (BfWnPicName != "" and WinExist("ahk_id " . hWnGui))
+	{
+	SetTimer, BfTelAsk, -2000
+	return
+	}
 if (!ReadThisAccepted or MacroRunning)
 	{
 	SetTimer, BfTelAsk, -60000
@@ -30299,7 +30310,7 @@ if (BfWnSeen = "")
 gosub, BfVersionNotesLoad
 ; the newest picture has a mark of its own, set by its OK: everybody gets it once, whatever version they saw last
 ; (a new number here shows it to everybody again)
-BfWnRound := " 2"
+BfWnRound := " 3"
 IniRead, BfWnPicSeen, %SettingsFile%, GUI, WhatsNewOk, %A_Space%
 for BfWnI, BfWnV in VersionNotes
 	{
@@ -30456,6 +30467,7 @@ if (IsObject(VersionNotes) and VersionNotes.Length())
 	return
 VersionNotes := []
 ; (a fourth value is a picture shown in place of the What's new window: BfWnPicture)
+VersionNotes.Push(["BlueFisch 2.8.20", ["The Bismuth window shows once more for everybody"]])
 VersionNotes.Push(["BlueFisch 2.8.19", ["The Bismuth window comes up right away, and Start waits for its OK"]])
 VersionNotes.Push(["BlueFisch 2.8.18", ["The Bismuth window shows once more, its OK counts down first"]])
 VersionNotes.Push(["BlueFisch 2.8.17", ["The Bismuth window shows once for everybody"]])
