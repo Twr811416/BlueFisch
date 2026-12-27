@@ -30291,14 +30291,16 @@ if (BfWnSeen = "")
 	}
 gosub, BfVersionNotesLoad
 ; the newest picture has a mark of its own, set by its OK: everybody gets it once, whatever version they saw last
+; (a new number here shows it to everybody again)
+BfWnRound := " 2"
 IniRead, BfWnPicSeen, %SettingsFile%, GUI, WhatsNewOk, %A_Space%
 for BfWnI, BfWnV in VersionNotes
 	{
 	if (BfWnV[4] = "")
 		continue
-	if (Trim(BfWnPicSeen) != BfWnV[4] and BfWnPicture(A_ScriptDir . "\" . BfWnV[4], 500, 400))
+	if (Trim(BfWnPicSeen) != BfWnV[4] . BfWnRound and BfWnPicture(A_ScriptDir . "\" . BfWnV[4], 500, 400))
 		{
-		BfWnPicName := BfWnV[4]
+		BfWnPicName := BfWnV[4] . BfWnRound
 		IniWrite, %BfVer%, %SettingsFile%, GUI, WhatsNewSeen
 		return
 		}
@@ -30365,24 +30367,25 @@ BfWnPicture(file, w, h) {
 	DllCall("gdiplus\GdipGetImageGraphicsContext", "Ptr", pOut, "Ptr*", pG)
 	DllCall("gdiplus\GdipSetInterpolationMode", "Ptr", pG, "Int", 7)
 	DllCall("gdiplus\GdipSetPixelOffsetMode", "Ptr", pG, "Int", 2)
-	DllCall("gdiplus\GdipDrawImageRectI", "Ptr", pG, "Ptr", pIn, "Int", 0, "Int", 0, "Int", pw, "Int", ph)
+	DllCall("gdiplus\GdipDrawImageRectI", "Ptr", pG, "Ptr", pIn, "Int", 0, "Int", 0, "Int", pw, "Int", Round((h + 36) * k))
 	DllCall("gdiplus\GdipCreateHBITMAPFromBitmap", "Ptr", pOut, "Ptr*", hPic, "UInt", 0xFF091120)
 	DllCall("gdiplus\GdipDeleteGraphics", "Ptr", pG)
-	; the OK darkened, for the first second
-	x := Round(374 * k), y := Round(337 * k), bw := Round(90 * k), bh := Round(36 * k), pBtn := 0, pBr := 0, hDim := 0
+	; under the picture, in the same file, is the grey OK of the first second
+	bw := Round(90 * k), bh := Round(36 * k), pBtn := 0, hDim := 0
 	DllCall("gdiplus\GdipCreateBitmapFromScan0", "Int", bw, "Int", bh, "Int", 0, "Int", 0x26200A, "Ptr", 0, "Ptr*", pBtn)
 	DllCall("gdiplus\GdipGetImageGraphicsContext", "Ptr", pBtn, "Ptr*", pG)
-	DllCall("gdiplus\GdipDrawImageRectI", "Ptr", pG, "Ptr", pOut, "Int", -x, "Int", -y, "Int", pw, "Int", ph)
-	DllCall("gdiplus\GdipCreateSolidFill", "UInt", 0xB0091120, "Ptr*", pBr)
-	DllCall("gdiplus\GdipFillRectangleI", "Ptr", pG, "Ptr", pBr, "Int", 0, "Int", 0, "Int", bw, "Int", bh)
+	DllCall("gdiplus\GdipSetInterpolationMode", "Ptr", pG, "Int", 7)
+	DllCall("gdiplus\GdipSetPixelOffsetMode", "Ptr", pG, "Int", 2)
+	DllCall("gdiplus\GdipDrawImageRectI", "Ptr", pG, "Ptr", pIn, "Int", 0, "Int", -ph, "Int", pw, "Int", Round((h + 36) * k))
 	DllCall("gdiplus\GdipCreateHBITMAPFromBitmap", "Ptr", pBtn, "Ptr*", hDim, "UInt", 0xFF091120)
-	DllCall("gdiplus\GdipDeleteBrush", "Ptr", pBr), DllCall("gdiplus\GdipDeleteGraphics", "Ptr", pG), DllCall("gdiplus\GdipDisposeImage", "Ptr", pBtn)
+	DllCall("gdiplus\GdipDeleteGraphics", "Ptr", pG), DllCall("gdiplus\GdipDisposeImage", "Ptr", pBtn)
 	DllCall("gdiplus\GdipDisposeImage", "Ptr", pOut), DllCall("gdiplus\GdipDisposeImage", "Ptr", pIn)
 	if (!hPic)
 		return false
 	Gui, Wn:New, +Owner1 +AlwaysOnTop -Caption -DPIScale +HwndhWnGui, BlueFisch
 	Gui, Wn:Margin, 0, 0
 	Gui, Wn:Color, 091120
+	x := Round(375 * k), y := Round(338 * k)
 	; the OK first: of two on the same spot the first one gets the click
 	Gui, Wn:Add, Text, x%x% y%y% w%bw% h%bh% BackgroundTrans gWnGuiClose
 	Gui, Wn:Add, Picture, x0 y0 w%pw% h%ph% gWnDrag, HBITMAP:%hPic%
@@ -30446,6 +30449,7 @@ if (IsObject(VersionNotes) and VersionNotes.Length())
 	return
 VersionNotes := []
 ; (a fourth value is a picture shown in place of the What's new window: BfWnPicture)
+VersionNotes.Push(["BlueFisch 2.8.18", ["The Bismuth window shows once more, its OK counts down first"]])
 VersionNotes.Push(["BlueFisch 2.8.17", ["The Bismuth window shows once for everybody"]])
 VersionNotes.Push(["BlueFisch 2.8.16", ["Bismuth is coming soon"
 	, "New app", "Better steering", "Works on sand and snow", "Special rods", "Runs on slow PCs", "Keeps your BlueFisch settings"
