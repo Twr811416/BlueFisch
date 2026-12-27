@@ -30289,10 +30289,28 @@ if (BfWnSeen = "")
 		}
 	BfWnSeen := "2.7.6"
 	}
-if (BfVerCmp(BfVer, BfWnSeen) <= 0)
-	return
 gosub, BfVersionNotesLoad
-BfWnText := "", BfWnBig := 0, BfWnSmall := 0, BfWnPic := ""
+; the newest picture has a mark of its own, set by its OK: everybody gets it once, whatever version they saw last
+IniRead, BfWnPicSeen, %SettingsFile%, GUI, WhatsNewOk, %A_Space%
+for BfWnI, BfWnV in VersionNotes
+	{
+	if (BfWnV[4] = "")
+		continue
+	if (Trim(BfWnPicSeen) != BfWnV[4] and BfWnPicture(A_ScriptDir . "\" . BfWnV[4], 500, 400))
+		{
+		BfWnPicName := BfWnV[4]
+		IniWrite, %BfVer%, %SettingsFile%, GUI, WhatsNewSeen
+		return
+		}
+	break
+	}
+BfWnCmp := BfVerCmp(BfVer, BfWnSeen)
+; back from the test builds, whose numbers are higher: from now on it counts from this version
+if (BfWnCmp < 0)
+	IniWrite, %BfVer%, %SettingsFile%, GUI, WhatsNewSeen
+if (BfWnCmp <= 0)
+	return
+BfWnText := "", BfWnBig := 0, BfWnSmall := 0
 for BfWnI, BfWnV in VersionNotes
 	{
 	BfWnNum := Trim(StrReplace(BfWnV[1], "BlueFisch"))
@@ -30304,8 +30322,6 @@ for BfWnI, BfWnV in VersionNotes
 		continue
 		}
 	BfWnBig++
-	if (BfWnPic = "" and BfWnV[4] != "" and FileExist(A_ScriptDir . "\" . BfWnV[4]))
-		BfWnPic := A_ScriptDir . "\" . BfWnV[4]
 	if (BfWnBig > 3)
 		continue
 	BfWnText .= BfWnV[1] . "`r`n"
@@ -30315,8 +30331,6 @@ for BfWnI, BfWnV in VersionNotes
 	}
 IniWrite, %BfVer%, %SettingsFile%, GUI, WhatsNewSeen
 if (!BfWnBig)
-	return
-if (BfWnPic != "" and BfWnPicture(BfWnPic, 500, 400))
 	return
 if (BfWnSmall)
 	BfWnText .= "+ " . BfWnSmall . " smaller fix" . (BfWnSmall = 1 ? "" : "es") . " and improvement" . (BfWnSmall = 1 ? "" : "s") . " - all of them on the Versions page."
@@ -30340,7 +30354,7 @@ return
 ; What's new as a picture (twice as large as it is shown: sharp with Windows' scaling too). Its OK button is drawn in it, the
 ;   click lies over it; Enter and Esc close it as well. false: it couldn't be shown, then the words are
 BfWnPicture(file, w, h) {
-	global hWnGui
+	global hWnGui, BfWnWait, BfWnShown
 	if (!HudGdipStart())
 		return false
 	pIn := 0, pOut := 0, pG := 0, hPic := 0, k := A_ScreenDPI / 96, pw := Round(w * k), ph := Round(h * k)
@@ -30353,22 +30367,40 @@ BfWnPicture(file, w, h) {
 	DllCall("gdiplus\GdipSetPixelOffsetMode", "Ptr", pG, "Int", 2)
 	DllCall("gdiplus\GdipDrawImageRectI", "Ptr", pG, "Ptr", pIn, "Int", 0, "Int", 0, "Int", pw, "Int", ph)
 	DllCall("gdiplus\GdipCreateHBITMAPFromBitmap", "Ptr", pOut, "Ptr*", hPic, "UInt", 0xFF091120)
-	DllCall("gdiplus\GdipDeleteGraphics", "Ptr", pG), DllCall("gdiplus\GdipDisposeImage", "Ptr", pOut), DllCall("gdiplus\GdipDisposeImage", "Ptr", pIn)
+	DllCall("gdiplus\GdipDeleteGraphics", "Ptr", pG)
+	; the OK darkened, for the first second
+	x := Round(374 * k), y := Round(337 * k), bw := Round(90 * k), bh := Round(36 * k), pBtn := 0, pBr := 0, hDim := 0
+	DllCall("gdiplus\GdipCreateBitmapFromScan0", "Int", bw, "Int", bh, "Int", 0, "Int", 0x26200A, "Ptr", 0, "Ptr*", pBtn)
+	DllCall("gdiplus\GdipGetImageGraphicsContext", "Ptr", pBtn, "Ptr*", pG)
+	DllCall("gdiplus\GdipDrawImageRectI", "Ptr", pG, "Ptr", pOut, "Int", -x, "Int", -y, "Int", pw, "Int", ph)
+	DllCall("gdiplus\GdipCreateSolidFill", "UInt", 0xB0091120, "Ptr*", pBr)
+	DllCall("gdiplus\GdipFillRectangleI", "Ptr", pG, "Ptr", pBr, "Int", 0, "Int", 0, "Int", bw, "Int", bh)
+	DllCall("gdiplus\GdipCreateHBITMAPFromBitmap", "Ptr", pBtn, "Ptr*", hDim, "UInt", 0xFF091120)
+	DllCall("gdiplus\GdipDeleteBrush", "Ptr", pBr), DllCall("gdiplus\GdipDeleteGraphics", "Ptr", pG), DllCall("gdiplus\GdipDisposeImage", "Ptr", pBtn)
+	DllCall("gdiplus\GdipDisposeImage", "Ptr", pOut), DllCall("gdiplus\GdipDisposeImage", "Ptr", pIn)
 	if (!hPic)
 		return false
 	Gui, Wn:New, +Owner1 +AlwaysOnTop -Caption -DPIScale +HwndhWnGui, BlueFisch
 	Gui, Wn:Margin, 0, 0
 	Gui, Wn:Color, 091120
 	; the OK first: of two on the same spot the first one gets the click
-	x := Round(374 * k), y := Round(337 * k), bw := Round(90 * k), bh := Round(36 * k)
 	Gui, Wn:Add, Text, x%x% y%y% w%bw% h%bh% BackgroundTrans gWnGuiClose
 	Gui, Wn:Add, Picture, x0 y0 w%pw% h%ph% gWnDrag, HBITMAP:%hPic%
+	; for its first second the OK is covered and nothing closes the window, so it isn't clicked away by accident
+	;   (added last: the last one is painted on top)
+	Gui, Wn:Add, Picture, x%x% y%y% w%bw% h%bh% vBfWnWait, HBITMAP:%hDim%
 	Gui, Wn:Add, Button, x-300 y0 w50 h20 Default gWnGuiClose, OK
 	Gui, Wn:Show, w%pw% h%ph%
+	BfWnShown := A_TickCount
+	SetTimer, WnReady, -1000
 	return true
 }
 
 ; it has no title bar: it is moved by the picture
+WnReady:
+GuiControl, Wn:Hide, BfWnWait
+return
+
 WnDrag:
 PostMessage, 0xA1, 2, , , ahk_id %hWnGui%
 return
@@ -30385,6 +30417,13 @@ return
 
 WnGuiClose:
 WnGuiEscape:
+if (BfWnPicName != "")
+	{
+	if (A_TickCount - BfWnShown < 1000)
+		return
+	IniWrite, %BfWnPicName%, %SettingsFile%, GUI, WhatsNewOk
+	BfWnPicName := ""
+	}
 Gui, Wn:Destroy
 return
 
@@ -30407,6 +30446,7 @@ if (IsObject(VersionNotes) and VersionNotes.Length())
 	return
 VersionNotes := []
 ; (a fourth value is a picture shown in place of the What's new window: BfWnPicture)
+VersionNotes.Push(["BlueFisch 2.8.17", ["The Bismuth window shows once for everybody"]])
 VersionNotes.Push(["BlueFisch 2.8.16", ["Bismuth is coming soon"
 	, "New app", "Better steering", "Works on sand and snow", "Special rods", "Runs on slow PCs", "Keeps your BlueFisch settings"
 	, "BlueFisch still works as normal"], 1, "BlueFisch.Bismuth.png"])
