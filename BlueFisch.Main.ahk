@@ -30292,7 +30292,7 @@ if (BfWnSeen = "")
 if (BfVerCmp(BfVer, BfWnSeen) <= 0)
 	return
 gosub, BfVersionNotesLoad
-BfWnText := "", BfWnBig := 0, BfWnSmall := 0
+BfWnText := "", BfWnBig := 0, BfWnSmall := 0, BfWnPic := ""
 for BfWnI, BfWnV in VersionNotes
 	{
 	BfWnNum := Trim(StrReplace(BfWnV[1], "BlueFisch"))
@@ -30304,6 +30304,8 @@ for BfWnI, BfWnV in VersionNotes
 		continue
 		}
 	BfWnBig++
+	if (BfWnPic = "" and BfWnV[4] != "" and FileExist(A_ScriptDir . "\" . BfWnV[4]))
+		BfWnPic := A_ScriptDir . "\" . BfWnV[4]
 	if (BfWnBig > 3)
 		continue
 	BfWnText .= BfWnV[1] . "`r`n"
@@ -30313,6 +30315,8 @@ for BfWnI, BfWnV in VersionNotes
 	}
 IniWrite, %BfVer%, %SettingsFile%, GUI, WhatsNewSeen
 if (!BfWnBig)
+	return
+if (BfWnPic != "" and BfWnPicture(BfWnPic, 500, 400))
 	return
 if (BfWnSmall)
 	BfWnText .= "+ " . BfWnSmall . " smaller fix" . (BfWnSmall = 1 ? "" : "es") . " and improvement" . (BfWnSmall = 1 ? "" : "s") . " - all of them on the Versions page."
@@ -30331,6 +30335,42 @@ Gui, Wn:Add, Button, x424 y356 w120 h32 Default gWnGuiClose, Nice
 Gui, Wn:Show, w568 h404
 ; the text isn't left selected
 SendMessage, 0xB1, 0, 0, , ahk_id %hWnText%
+return
+
+; What's new as a picture (twice as large as it is shown: sharp with Windows' scaling too). Its OK button is drawn in it, the
+;   click lies over it; Enter and Esc close it as well. false: it couldn't be shown, then the words are
+BfWnPicture(file, w, h) {
+	global hWnGui
+	if (!HudGdipStart())
+		return false
+	pIn := 0, pOut := 0, pG := 0, hPic := 0, k := A_ScreenDPI / 96, pw := Round(w * k), ph := Round(h * k)
+	DllCall("gdiplus\GdipCreateBitmapFromFile", "WStr", file, "Ptr*", pIn)
+	if (!pIn)
+		return false
+	DllCall("gdiplus\GdipCreateBitmapFromScan0", "Int", pw, "Int", ph, "Int", 0, "Int", 0x26200A, "Ptr", 0, "Ptr*", pOut)
+	DllCall("gdiplus\GdipGetImageGraphicsContext", "Ptr", pOut, "Ptr*", pG)
+	DllCall("gdiplus\GdipSetInterpolationMode", "Ptr", pG, "Int", 7)
+	DllCall("gdiplus\GdipSetPixelOffsetMode", "Ptr", pG, "Int", 2)
+	DllCall("gdiplus\GdipDrawImageRectI", "Ptr", pG, "Ptr", pIn, "Int", 0, "Int", 0, "Int", pw, "Int", ph)
+	DllCall("gdiplus\GdipCreateHBITMAPFromBitmap", "Ptr", pOut, "Ptr*", hPic, "UInt", 0xFF091120)
+	DllCall("gdiplus\GdipDeleteGraphics", "Ptr", pG), DllCall("gdiplus\GdipDisposeImage", "Ptr", pOut), DllCall("gdiplus\GdipDisposeImage", "Ptr", pIn)
+	if (!hPic)
+		return false
+	Gui, Wn:New, +Owner1 +AlwaysOnTop -Caption -DPIScale +HwndhWnGui, BlueFisch
+	Gui, Wn:Margin, 0, 0
+	Gui, Wn:Color, 091120
+	; the OK first: of two on the same spot the first one gets the click
+	x := Round(374 * k), y := Round(337 * k), bw := Round(90 * k), bh := Round(36 * k)
+	Gui, Wn:Add, Text, x%x% y%y% w%bw% h%bh% BackgroundTrans gWnGuiClose
+	Gui, Wn:Add, Picture, x0 y0 w%pw% h%ph% gWnDrag, HBITMAP:%hPic%
+	Gui, Wn:Add, Button, x-300 y0 w50 h20 Default gWnGuiClose, OK
+	Gui, Wn:Show, w%pw% h%ph%
+	return true
+}
+
+; it has no title bar: it is moved by the picture
+WnDrag:
+PostMessage, 0xA1, 2, , , ahk_id %hWnGui%
 return
 
 WnAll:
@@ -30366,14 +30406,11 @@ BfVersionNotesLoad:
 if (IsObject(VersionNotes) and VersionNotes.Length())
 	return
 VersionNotes := []
-VersionNotes.Push(["BlueFisch 2.8.15", ["BISMUTH IS COMING SOON!"
-	, "Bismuth is the next BlueFisch: the same macro by 816, rebuilt from scratch"
-	, "A new app window, faster and lighter, made to run well on slow PCs too"
-	, "It measures how each rod's bar moves and steers every rod its own way"
-	, "It also reads the minigame over bright ground like sand and snow"
-	, "Your BlueFisch hotkeys, profiles and webhook come along by themselves"
-	, "It is being tested right now. There is nothing you need to do: BlueFisch keeps working, and you will read it here when Bismuth is ready"
-	, "Thank you for fishing with BlueFisch - you made this possible!"], 1])
+; (a fourth value is a picture shown in place of the What's new window: BfWnPicture)
+VersionNotes.Push(["BlueFisch 2.8.16", ["Bismuth is coming soon"
+	, "New app", "Better steering", "Works on sand and snow", "Special rods", "Runs on slow PCs", "Keeps your BlueFisch settings"
+	, "BlueFisch still works as normal"], 1, "BlueFisch.Bismuth.png"])
+VersionNotes.Push(["BlueFisch 2.8.15", ["Bismuth is coming soon"]])
 VersionNotes.Push(["BlueFisch 2.8.14", ["A major overhaul of BlueFisch is coming soon", "Until then BlueFisch keeps working as before - there is nothing you need to do"], 1])
 VersionNotes.Push(["BlueFisch 2.8.6", ["When a rod is equipped, a note says how well it is supported: supported, not fully supported (still being improved), not supported yet, or not tested much yet", "Rod support.txt in the download lists every rod's support level"]])
 VersionNotes.Push(["BlueFisch 2.8.3", ["Lullaby: a fight no longer ends after a few seconds when the glow hides the metronome - it ends when the bar has gone for 1.2 s; while the metronome can't be seen, presses aren't held back", "Lullaby: the catch picture after a fight is no longer taken for the bar"]])
